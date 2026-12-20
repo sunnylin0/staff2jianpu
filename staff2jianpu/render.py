@@ -4,23 +4,7 @@ from fractions import Fraction as F
 
 import pymupdf
 
-SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]  # F C G D A E B（字母索引 C=0）
-FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]   # B E A D G C F
-KEY_TONIC = {0: (0, 'C'), 1: (4, 'G'), 2: (1, 'D'), 3: (5, 'A'), 4: (2, 'E'),
-             5: (6, 'B'), 6: (3, '#F'), 7: (0, '#C'),
-             -1: (3, 'F'), -2: (6, 'bB'), -3: (2, 'bE'), -4: (5, 'bA'),
-             -5: (1, 'bD'), -6: (4, 'bG'), -7: (0, 'bC')}
-
-
-def key_alter(key):
-    alt = [0] * 7
-    if key > 0:
-        for l in SHARP_ORDER[:key]:
-            alt[l] = 1
-    else:
-        for l in FLAT_ORDER[:-key]:
-            alt[l] = -1
-    return alt
+from staff2jianpu.theory import FLAT_ORDER, KEY_TONIC, SHARP_ORDER, key_alter  # noqa: F401
 
 
 def jianpu(step, key, measure_acc, local):

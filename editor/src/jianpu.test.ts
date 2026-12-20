@@ -1,0 +1,359 @@
+import { describe, expect, it } from 'vitest';
+import { keySignatureLabel, pitchToJianpu, renderPartPagesSvg } from './jianpu';
+import type { JianpuProject } from './types';
+
+describe('pitchToJianpu', () => {
+  it('converts canonical pitches in C major relative to C4 base', () => {
+    expect(pitchToJianpu({ step: 'C', octave: 4, alter: 0 }, 0, 'C4', 0)).toEqual({
+      degree: 1,
+      octave: 0,
+      accidental: '',
+    });
+    expect(pitchToJianpu({ step: 'E', octave: 5, alter: 0 }, 0, 'C4', 0)).toEqual({
+      degree: 3,
+      octave: 1,
+      accidental: '',
+    });
+    expect(pitchToJianpu({ step: 'F', octave: 4, alter: 1 }, 0, 'C4', 0)).toEqual({
+      degree: 4,
+      octave: 0,
+      accidental: '♯',
+    });
+  });
+
+  it('handles key signatures and movable-do accidentals', () => {
+    // 1=G (key=1): F#4 is 7 (no accidental), F4 is b7
+    expect(pitchToJianpu({ step: 'F', octave: 4, alter: 1 }, 1, 'C4', 0)).toEqual({
+      degree: 7,
+      octave: -1,
+      accidental: '',
+    });
+    expect(pitchToJianpu({ step: 'F', octave: 4, alter: 0 }, 1, 'C4', 0)).toEqual({
+      degree: 7,
+      octave: -1,
+      accidental: '♭',
+    });
+    // 1=Eb (key=-3): Eb4 is 1
+    expect(pitchToJianpu({ step: 'E', octave: 4, alter: -1 }, -3, 'C4', 0)).toEqual({
+      degree: 1,
+      octave: 0,
+      accidental: '',
+    });
+    expect(keySignatureLabel(-3)).toBe('♭E');
+  });
+});
+
+describe('renderPartPagesSvg', () => {
+  it('renders readable SVG page with 3-column header, page info bar, and jianpu notes', () => {
+    const project: JianpuProject = {
+      format: 'jianpu-project',
+      version: 1,
+      meta: { title: '繁花', composer: '盧亮輝 編曲', source: 'pipa.pdf', sourceApp: 'Encore' },
+      global: {
+        measures: [
+          {
+            no: 1,
+            time: [4, 4],
+            key: 0,
+            tempo: { beat: 'quarter', bpm: 132 },
+            barLeft: 'normal',
+            barRight: 'normal',
+            volta: null,
+            section: null,
+          },
+          {
+            no: 2,
+            time: [4, 4],
+            key: 0,
+            tempo: null,
+            barLeft: 'normal',
+            barRight: 'final',
+            volta: null,
+            section: null,
+          },
+        ],
+      },
+      parts: [
+        {
+          id: 'pipa',
+          name: '琵琶',
+          octaveBase: 'C4',
+          octaveShift: 0,
+          jianpuKey: [{ from: 1, mode: 'follow' }],
+          measures: [
+            {
+              no: 1,
+              multiRest: null,
+              voices: [
+                {
+                  events: [
+                    {
+                      type: 'note',
+                      pitches: [{ step: 'E', octave: 5, alter: 0 }],
+                      duration: '4',
+                      dots: 0,
+                      tuplet: null,
+                      tieStart: false,
+                      slurStart: [],
+                      slurEnd: [],
+                      articulations: [],
+                      tremolo: 0,
+                      techniques: [],
+                      lyrics: [],
+                      grace: false,
+                    },
+                    {
+                      type: 'rest',
+                      pitches: [],
+                      duration: '2',
+                      dots: 0,
+                      tuplet: null,
+                      tieStart: false,
+                      slurStart: [],
+                      slurEnd: [],
+                      articulations: [],
+                      tremolo: 0,
+                      techniques: [],
+                      lyrics: [],
+                      grace: false,
+                    },
+                    {
+                      type: 'note',
+                      pitches: [{ step: 'C', octave: 4, alter: 0 }],
+                      duration: '8',
+                      dots: 0,
+                      tuplet: null,
+                      tieStart: false,
+                      slurStart: [],
+                      slurEnd: [],
+                      articulations: [],
+                      tremolo: 0,
+                      techniques: [],
+                      lyrics: [],
+                      grace: false,
+                    },
+                    {
+                      type: 'note',
+                      pitches: [{ step: 'D', octave: 4, alter: 0 }],
+                      duration: '8',
+                      dots: 0,
+                      tuplet: null,
+                      tieStart: false,
+                      slurStart: [],
+                      slurEnd: [],
+                      articulations: [],
+                      tremolo: 0,
+                      techniques: [],
+                      lyrics: [],
+                      grace: false,
+                    },
+                  ],
+                },
+              ],
+              dynamics: [],
+              texts: [],
+            },
+            {
+              no: 2,
+              multiRest: null,
+              voices: [
+                {
+                  events: [
+                    {
+                      type: 'note',
+                      pitches: [{ step: 'G', octave: 4, alter: 0 }],
+                      duration: '1',
+                      dots: 0,
+                      tuplet: null,
+                      tieStart: false,
+                      slurStart: [],
+                      slurEnd: [],
+                      articulations: [],
+                      tremolo: 0,
+                      techniques: [],
+                      lyrics: [],
+                      grace: false,
+                    },
+                  ],
+                },
+              ],
+              dynamics: [],
+              texts: [],
+            },
+          ],
+        },
+      ],
+      texts: [],
+      styles: {},
+      layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+    };
+
+    const pages = renderPartPagesSvg(project, 0);
+    expect(pages).toHaveLength(1);
+    const svg = pages[0]!;
+    expect(svg).toContain('<svg');
+    expect(svg).toContain('繁　花');
+    expect(svg).toContain('琵琶簡譜');
+    expect(svg).toContain('盧亮輝 編曲');
+    expect(svg).toContain('1 = C');
+    expect(svg).toContain('1 / 1');
+    expect(svg).toContain('>3<');
+    expect(svg).toContain('>0<');
+    expect(svg).toContain('>1<');
+    expect(svg).toContain('>5<');
+  });
+
+  it('renders dotted half rests as 3 zeros, octave-scoped naturals, and non-overlapping chord dots', () => {
+    const project: JianpuProject = {
+      format: 'jianpu-project',
+      version: 1,
+      meta: { title: '測試', composer: '', source: '', sourceApp: 'Encore' },
+      global: {
+        measures: [
+          {
+            no: 1,
+            time: [3, 4],
+            key: 0,
+            tempo: null,
+            barLeft: 'normal',
+            barRight: 'normal',
+            volta: null,
+            section: null,
+          },
+          {
+            no: 2,
+            time: [3, 4],
+            key: 0,
+            tempo: null,
+            barLeft: 'normal',
+            barRight: 'final',
+            volta: null,
+            section: null,
+          },
+        ],
+      },
+      parts: [
+        {
+          id: 'p1',
+          name: '主奏',
+          octaveBase: 'C4',
+          octaveShift: 0,
+          jianpuKey: [{ from: 1, mode: 'follow' }],
+          measures: [
+            {
+              no: 1,
+              multiRest: null,
+              voices: [
+                {
+                  events: [
+                    {
+                      type: 'rest',
+                      pitches: [],
+                      duration: '2',
+                      dots: 1,
+                      tuplet: null,
+                      tieStart: false,
+                      slurStart: [],
+                      slurEnd: [],
+                      articulations: [],
+                      tremolo: 0,
+                      techniques: [],
+                      lyrics: [],
+                      grace: false,
+                    },
+                  ],
+                },
+              ],
+              dynamics: [],
+              texts: [],
+            },
+            {
+              no: 2,
+              multiRest: null,
+              voices: [
+                {
+                  events: [
+                    {
+                      type: 'note',
+                      pitches: [{ step: 'F', octave: 5, alter: 1 }],
+                      duration: '4',
+                      dots: 0,
+                      tuplet: null,
+                      tieStart: false,
+                      slurStart: [],
+                      slurEnd: [],
+                      articulations: [],
+                      tremolo: 0,
+                      techniques: [],
+                      lyrics: [],
+                      grace: false,
+                    },
+                    {
+                      type: 'note',
+                      pitches: [{ step: 'F', octave: 4, alter: 0 }],
+                      duration: '4',
+                      dots: 0,
+                      tuplet: null,
+                      tieStart: false,
+                      slurStart: [],
+                      slurEnd: [],
+                      articulations: [],
+                      tremolo: 0,
+                      techniques: [],
+                      lyrics: [],
+                      grace: false,
+                    },
+                    {
+                      type: 'chord',
+                      pitches: [
+                        { step: 'C', octave: 5, alter: 0 },
+                        { step: 'E', octave: 5, alter: 0 },
+                      ],
+                      duration: '4',
+                      dots: 0,
+                      tuplet: null,
+                      tieStart: false,
+                      slurStart: [],
+                      slurEnd: [],
+                      articulations: [],
+                      tremolo: 0,
+                      techniques: [],
+                      lyrics: [],
+                      grace: false,
+                    },
+                  ],
+                },
+              ],
+              dynamics: [],
+              texts: [],
+            },
+          ],
+        },
+      ],
+      texts: [],
+      styles: {},
+      layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+    };
+
+    const svg = renderPartPagesSvg(project, 0)[0]!;
+    // 附點二分休止符應為 3 個 0
+    expect(svg.match(/>0</g)).toHaveLength(3);
+    // F#5 後跨八度的 F4 不得誤加 ♮
+    expect(svg).not.toContain('>♮<');
+    // 同八度 F#4 後接 F4 應標示 ♮
+    project.parts[0]!.measures[1]!.voices[0]!.events[0]!.pitches[0]!.octave = 4;
+    const svgSameOctave = renderPartPagesSvg(project, 0)[0]!;
+    expect(svgSameOctave).toContain('>♮<');
+    // 和弦下層音 C5 的高音點不可和上層音 E5 的數字位置重疊
+    const chordNoteYs = [
+      ...svgSameOctave.matchAll(/<text[^>]*y="([\d.]+)"[^>]*font-size="12\.5"[^>]*>[13]<\/text>/g),
+    ].map((m) => Number(m[1]));
+    const dotCys = [...svgSameOctave.matchAll(/<circle[^>]*cy="([\d.]+)"[^>]*>/g)].map((m) => Number(m[1]));
+    expect(chordNoteYs).toHaveLength(2);
+    expect(dotCys).toHaveLength(2);
+    const [lowerNoteY, upperNoteY] = [Math.max(...chordNoteYs), Math.min(...chordNoteYs)];
+    const lowerHighDotY = Math.max(...dotCys);
+    expect(lowerHighDotY).toBeLessThan(lowerNoteY);
+    expect(lowerHighDotY - upperNoteY).toBeGreaterThan(4);
+  });
+});

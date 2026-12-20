@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>簡譜編輯器 — staff2jianpu</title>
+  </head>
+  <body>
+    <header class="toolbar">
+      <strong class="brand">簡譜編輯器</strong>
+      <label class="control">
+        專案檔：
+        <select id="project-select"></select>
+      </label>
+      <input id="path-input" class="path-input" type="text" placeholder="或輸入 .json 路徑" />
+      <button id="open-path-btn" type="button">開啟</button>
+      <button id="reload-btn" type="button">重新整理</button>
+      <label class="control">
+        分部：
+        <select id="part-select"></select>
+      </label>
+      <span id="meta-badge" class="badge"></span>
+    </header>
+    <main id="canvas" class="canvas"></main>
+    <footer id="status-bar" class="status-bar">準備就緒</footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

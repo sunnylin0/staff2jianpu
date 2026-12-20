@@ -1,0 +1,286 @@
+"""將 parse() 解析結果轉換為 jianpu-project (.json) 專案檔。"""
+
+from __future__ import annotations
+
+import json
+import re
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+from staff2jianpu.parse import parse, split_parts
+from staff2jianpu.theory import key_alter
+
+_LETTERS = 'CDEFGAB'
+_DUR_STR: dict[Fraction, tuple[str, int]] = {
+    Fraction(4): ('1', 0),
+    Fraction(6): ('1', 1),
+    Fraction(2): ('2', 0),
+    Fraction(3): ('2', 1),
+    Fraction(1): ('4', 0),
+    Fraction(3, 2): ('4', 1),
+    Fraction(1, 2): ('8', 0),
+    Fraction(3, 4): ('8', 1),
+    Fraction(1, 4): ('16', 0),
+    Fraction(3, 8): ('16', 1),
+    Fraction(1, 8): ('32', 0),
+    Fraction(3, 16): ('32', 1),
+    Fraction(1, 16): ('64', 0),
+    Fraction(3, 32): ('64', 1),
+}
+_BAR_RIGHT_MAP = {
+    'repeat_end': 'repeatEnd',
+    'double': 'double',
+    'thickthin': 'double',
+    'thinthick': 'double',
+    'bar': 'normal',
+    'end': 'normal',
+}
+_TEMPO_RE = re.compile(r'♩\s*=\s*(\d+)')
+
+
+def _duration_fields(ev: dict[str, Any]) -> tuple[str, int]:
+    """將 Fraction 拍長換算成 (duration 字串, 附點數)。"""
+    dur: Fraction = ev['dur']
+    if ev.get('tuplet'):
+        dur = dur * Fraction(3, 2)
+    if dur in _DUR_STR:
+        return _DUR_STR[dur]
+    base = dur * Fraction(2, 3) if ev.get('dotted') else dur
+    if base in _DUR_STR:
+        return _DUR_STR[base][0], 1 if ev.get('dotted') else 0
+    return '4', 0
+
+
+def _make_event(
+    ev_type: str,
+    duration: str,
+    dots: int = 0,
+    pitches: list[dict[str, Any]] | None = None,
+    tuplet: dict[str, Any] | None = None,
+    articulations: list[str] | None = None,
+    tremolo: int = 0,
+) -> dict[str, Any]:
+    return {
+        'type': ev_type,
+        'pitches': pitches or [],
+        'duration': duration,
+        'dots': dots,
+        'tuplet': tuplet,
+        'tieStart': False,
+        'slurStart': [],
+        'slurEnd': [],
+        'articulations': articulations or [],
+        'tremolo': tremolo,
+        'techniques': [],
+        'lyrics': [],
+        'grace': False,
+    }
+
+
+def _parse_tempo(marks: list[tuple[Any, ...]]) -> dict[str, Any] | None:
+    for mk in marks:
+        if mk[0] == 'text':
+            m = _TEMPO_RE.search(str(mk[2]))
+            if m:
+                return {'beat': 'quarter', 'bpm': int(m.group(1))}
+    return None
+
+
+def _convert_measure_events(m: dict[str, Any]) -> list[dict[str, Any]]:
+    kalt = key_alter(m['key'])
+    acc_state: dict[int, int] = {}
+    out: list[dict[str, Any]] = []
+    for e in m['events']:
+        dur_str, dots = _duration_fields(e)
+        tuplet = {'actual': 3, 'normal': 2, 'id': ''} if e.get('tuplet') else None
+        arts = list(e.get('arts', []))
+        if e['kind'] == 'rest':
+            out.append(_make_event('rest', dur_str, dots=dots, tuplet=tuplet, articulations=arts))
+            continue
+
+        pitches: list[dict[str, Any]] = []
+        ev_acc = e.get('acc') or {}
+        for st in e['steps']:
+            d = 30 + st
+            if st in ev_acc:
+                acc_state[d] = ev_acc[st]
+            elif str(st) in ev_acc:
+                acc_state[d] = ev_acc[str(st)]
+            alter = acc_state.get(d, kalt[d % 7])
+            pitches.append({'step': _LETTERS[d % 7], 'octave': d // 7, 'alter': alter})
+
+        out.append(
+            _make_event(
+                'chord' if len(pitches) > 1 else 'note',
+                dur_str,
+                dots=dots,
+                pitches=pitches,
+                tuplet=tuplet,
+                articulations=arts,
+                tremolo=3 if e.get('trem') else 0,
+            )
+        )
+    return out
+
+
+def _blank_rest_measure(no: int, ts: tuple[int, int]) -> dict[str, Any]:
+    beat_dur = Fraction(ts[0] * 4, ts[1])
+    dur_str, dots = _DUR_STR.get(beat_dur, ('1', 0))
+    return {
+        'no': no,
+        'multiRest': None,
+        'voices': [{'events': [_make_event('rest', dur_str, dots=dots)]}],
+        'dynamics': [],
+        'texts': [],
+        'sysBreak': False,
+    }
+
+
+def _slug_part_id(name: str, idx: int) -> str:
+    ascii_slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+    return ascii_slug or f'part-{idx + 1}'
+
+
+def measures_to_project(
+    measures: list[dict[str, Any]],
+    meta: dict[str, Any],
+    source_name: str = '',
+) -> dict[str, Any]:
+    """將 parse() 的小節與詮釋資料轉成 jianpu-project v1 結構。"""
+    parts_raw = split_parts(measures)
+    total_measures = max((pm[-1]['no'] + pm[-1].get('multirest', 1) - 1 for _, pm in parts_raw if pm), default=0)
+
+    # 先收集每個小節號的代表資訊，並記錄多小節休止末尾對應的小節線
+    skel_by_no: dict[int, dict[str, Any]] = {}
+    end_bar_by_no: dict[int, str] = {}
+    for _, pm in parts_raw:
+        for m in pm:
+            no = m['no']
+            span = m.get('multirest') or 1
+            cur = skel_by_no.get(no)
+            if cur is None or ('multirest' in cur and 'multirest' not in m):
+                skel_by_no[no] = m
+            end_no = no + span - 1
+            if end_no not in end_bar_by_no or span == 1:
+                end_bar_by_no[end_no] = m.get('right', 'bar')
+
+    global_measures: list[dict[str, Any]] = []
+    cur_time = [4, 4]
+    cur_key = 0
+    for no in range(1, total_measures + 1):
+        src = skel_by_no.get(no)
+        if src is not None:
+            cur_time = [src['ts'][0], src['ts'][1]]
+            cur_key = src['key']
+            tempo = _parse_tempo(src['marks'])
+            bar_left = 'repeatStart' if src.get('left') == 'repeat_start' else 'normal'
+            volta = src.get('volta')
+        else:
+            tempo = None
+            bar_left = 'normal'
+            volta = None
+
+        raw_right = end_bar_by_no.get(no, 'bar')
+        bar_right = 'final' if raw_right == 'thinthick' and no == total_measures else _BAR_RIGHT_MAP.get(raw_right, 'normal')
+
+        global_measures.append(
+            {
+                'no': no,
+                'time': list(cur_time),
+                'key': cur_key,
+                'tempo': tempo,
+                'barLeft': bar_left,
+                'barRight': bar_right,
+                'volta': volta,
+                'section': None,
+            }
+        )
+
+    parts_out: list[dict[str, Any]] = []
+    for idx, (name, pm) in enumerate(parts_raw):
+        part_measures: list[dict[str, Any]] = []
+        prev_sys: tuple[int, float] | None = None
+        for m in pm:
+            no = m['no']
+            m_rest = m.get('multirest')
+            cur_sys = (m['page'], m['sys'])
+            sys_break = prev_sys is not None and cur_sys != prev_sys
+            prev_sys = cur_sys
+
+            dyns = [{'at': 0, 'text': mk[2]} for mk in m['marks'] if mk[0] == 'dyn']
+            texts = [
+                {'at': 0, 'text': mk[2], 'class': 'expression'}
+                for mk in m['marks']
+                if mk[0] == 'text' and not _TEMPO_RE.search(str(mk[2]))
+            ]
+            events = _convert_measure_events(m) if m_rest is None else _blank_rest_measure(no, m['ts'])['voices'][0]['events']
+            part_measures.append(
+                {
+                    'no': no,
+                    'multiRest': m_rest,
+                    'voices': [{'events': events}],
+                    'dynamics': dyns,
+                    'texts': texts,
+                    'sysBreak': sys_break,
+                }
+            )
+            if m_rest is not None and m_rest > 1:
+                for extra_no in range(no + 1, no + m_rest):
+                    part_measures.append(_blank_rest_measure(extra_no, m['ts']))
+
+        parts_out.append(
+            {
+                'id': _slug_part_id(name, idx),
+                'name': name,
+                'octaveBase': 'C4',
+                'octaveShift': 0,
+                'jianpuKey': [{'from': 1, 'mode': 'follow'}],
+                'measures': part_measures,
+            }
+        )
+
+    return {
+        'format': 'jianpu-project',
+        'version': 1,
+        'meta': {
+            'title': meta.get('title') or '',
+            'composer': meta.get('composer') or '',
+            'source': source_name,
+            'sourceApp': 'Encore',
+        },
+        'global': {'measures': global_measures},
+        'parts': parts_out,
+        'texts': [],
+        'styles': {
+            'noteSize': 12.5,
+            'measureNoSize': 7.5,
+            'titleSize': 22.0,
+            'partNameSize': 11.0,
+            'composerSize': 10.0,
+            'infoSize': 10.0,
+            'lyricSize': 9.5,
+            'footerSize': 8.0,
+        },
+        'layout': {
+            'paper': 'A4',
+            'orientation': 'portrait',
+            'lineBreakMode': 'source',
+        },
+    }
+
+
+def pdf_to_project(pdf_path: str) -> dict[str, Any]:
+    """解析 Encore PDF 並輸出 jianpu-project 字典。"""
+    p = Path(pdf_path)
+    ms, meta = parse(str(p))
+    return measures_to_project(ms, meta, source_name=p.name)
+
+
+def export_project_file(pdf_path: str, out_path: str) -> dict[str, Any]:
+    """解析 Encore PDF 並將專案檔寫入磁碟 .json。"""
+    proj = pdf_to_project(pdf_path)
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(proj, ensure_ascii=False, indent=2), encoding='utf-8')
+    return proj

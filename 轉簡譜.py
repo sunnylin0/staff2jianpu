@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from staff2jianpu.parse import UnsupportedScore, check, describe, parse, split_parts  # noqa: E402
+from staff2jianpu.project import measures_to_project  # noqa: E402
 from staff2jianpu.render import render  # noqa: E402
 
 SUFFIX = '_簡譜'
@@ -32,23 +33,37 @@ def collect(inputs):
     return files
 
 
-def convert(pdf, outdir, dump):
+def convert(pdf, outdir, dump, emit_json=False):
     """轉換一份 PDF；回傳 (每個分部的 (名稱, 輸出檔, 小節數, 拍數問題)), 檢查報告路徑)"""
+    import json
+
     folder = outdir or pdf.parent
     report = folder / f'{pdf.stem}{SUFFIX}_檢查.txt'
     ms, meta = parse(str(pdf))
     parts = split_parts(ms)
     lines = [f'來源：{pdf.name}',
              f'曲名：{meta.get("title") or "（未抓到）"}　{meta.get("composer") or ""}',
-             f'分部：{"、".join(name for name, _ in parts)}', '']
+             f'分部：{"、".join(name for name, _ in parts)}']
+    json_out = None
+    if emit_json:
+        proj = measures_to_project(ms, meta, source_name=pdf.name)
+        json_out = folder / f'{pdf.stem}.jianpu.json'
+        json_out.write_text(json.dumps(proj, ensure_ascii=False, indent=2), encoding='utf-8')
+        lines.append(f'專案檔：{json_out.name}')
+    lines.append('')
+
     results = []
     for name, pm in parts:
-        # 單一分部沿用原本的檔名；多分部時加上分部名稱
-        out = folder / (f'{pdf.stem}{SUFFIX}.pdf' if len(parts) == 1 else f'{pdf.stem}{SUFFIX}_{name}.pdf')
         issues = check(pm)
-        pages = render(pm, dict(meta, instrument=name), str(out))
         total = pm[-1]['no'] + pm[-1].get('multirest', 1) - 1 if pm else 0
-        lines.append(f'【{name}】共 {total} 小節，輸出 {pages} 頁：{out.name}')
+        if json_out is not None:
+            out = json_out
+            lines.append(f'【{name}】共 {total} 小節')
+        else:
+            # 單一分部沿用原本的檔名；多分部時加上分部名稱
+            out = folder / (f'{pdf.stem}{SUFFIX}.pdf' if len(parts) == 1 else f'{pdf.stem}{SUFFIX}_{name}.pdf')
+            pages = render(pm, dict(meta, instrument=name), str(out))
+            lines.append(f'【{name}】共 {total} 小節，輸出 {pages} 頁：{out.name}')
         if issues:
             lines.append(f'  ⚠ 有 {len(issues)} 個小節拍數對不上，請對照原譜確認：')
             lines += ['    ' + x for x in issues]
@@ -69,6 +84,7 @@ def main():
     ap.add_argument('inputs', nargs='+', help='PDF 檔或資料夾')
     ap.add_argument('-o', '--outdir', help='輸出資料夾（預設與原檔相同）')
     ap.add_argument('--dump', action='store_true', help='在檢查報告中附上逐小節解析內容')
+    ap.add_argument('--json', action='store_true', help='改為輸出新版編輯器用 .jianpu.json 專案檔')
     a = ap.parse_args()
     outdir = Path(a.outdir) if a.outdir else None
     if outdir:
@@ -81,7 +97,7 @@ def main():
     for pdf in files:
         print(f'▶ {pdf.name}')
         try:
-            results, report = convert(pdf, outdir, a.dump)
+            results, report = convert(pdf, outdir, a.dump, emit_json=a.json)
         except UnsupportedScore as e:
             print(f'  ✘ 無法轉換：{e}')
             failed += 1
