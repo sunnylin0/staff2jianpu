@@ -3,7 +3,7 @@
 ## 檢查指令
 - `ruff check .` — 語法 / lint 檢查
 - `mypy staff2jianpu` — 型別檢查
-- `pytest` — 執行 `tests/` 回歸測試（依賴上層 `../12.繁花琵琶.pdf`、`../繁花笛/*.pdf`、`../繁花二胡/*.pdf` 等測試譜，無檔時自動 skip）
+- `pytest` — 執行 `tests/` 回歸測試（依賴 `musicnote/` 內測試譜，無檔時自動 skip）
 
 ## 檔案與職責
 - `轉簡譜.py`：CLI 入口與批次轉換報告
@@ -12,9 +12,10 @@
 - `設計規格.md`：新版 HTML/JS 簡譜編輯器規格（**已定稿、尚未實作**；實作前必讀）
 - `GLOSSARY.md`：領域詞彙（專案檔、分部、聲部、八度基準、簡譜調性模式……），命名與文件用詞以此為準
 - `docs/adr/`：架構決策紀錄（0001 本機伺服器與 PyMuPDF 輸出、0002 專案檔存原譜音高）
+- `docs/specs/`：功能實作規格（依 `to-spec` 產出之問題定義、使用者故事、測試 Seams 與邊界決策）
 - `使用說明.md`：終端使用者文件
 
-## 外部測試與參考資源
-- 驗證用 Encore 譜（《繁花》五個分部，皆 347 小節）：`../12.繁花琵琶.pdf`、`../繁花二胡/17.繁花二胡.pdf`、`../繁花笛/01.繁花梆笛.pdf`、`../繁花笛/02.繁花曲笛.pdf`、`../繁花笛/03.繁花新笛.pdf`
-- 「列印成 PDF」＋多行譜表（人聲＋鋼琴大譜表、低音譜號）測試譜：`../小星星/小星星.pdf`；標準答案為同資料夾 Encore 匯出的 `小星星.musicxml`（UTF-16，**漏記第 15 小節的調號變更**，比對調號時以 PDF 為準）
-- 設計規格版面參考 PDF：`../繁花笛/Fan-Hua-C-Octave-Up-Revised.pdf`
+## 測試譜與參考資源
+- 驗證用 Encore 譜（《繁花》五個分部，皆 347 小節）：`musicnote/12.繁花琵琶.pdf`、`musicnote/17.繁花二胡.pdf`、`musicnote/01.繁花梆笛.pdf`、`musicnote/02.繁花曲笛.pdf`、`musicnote/03.繁花新笛.pdf`
+- 「列印成 PDF」＋多行譜表（人聲＋鋼琴大譜表、低音譜號）與多格式對照測試集：`musicnote/小星星/` 同時具備 `.enc`、`.pdf`、`.musicxml`（UTF-16，第 15 小節 `<key><fifths>2</fifths></key>` 放在第二個 `<attributes>` 節點，且鋼琴含 `<backup>` 與兩 `<staff>`）與 `.mid`（3 軌，缺調號與第 15 小節速度變化），可作解析與 1c/1d 匯入匯出驗證。
+- 設計規格版面參考 PDF：`musicnote/01.繁花梆笛_簡譜chatGPT.pdf`

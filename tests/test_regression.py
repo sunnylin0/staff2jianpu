@@ -5,13 +5,14 @@ import pytest
 from staff2jianpu.parse import check, parse, split_parts
 from staff2jianpu.render import jianpu, key_alter, render
 
-PIPA_PDF = Path(__file__).resolve().parent.parent.parent / '12.繁花琵琶.pdf'
-BANGDI_PDF = Path(__file__).resolve().parent.parent.parent / '繁花笛' / '01.繁花梆笛.pdf'
-ERHU_PDF = Path(__file__).resolve().parent.parent.parent / '繁花二胡' / '17.繁花二胡.pdf'
-QUDI_PDF = Path(__file__).resolve().parent.parent.parent / '繁花笛' / '02.繁花曲笛.pdf'
-XINDI_PDF = Path(__file__).resolve().parent.parent.parent / '繁花笛' / '03.繁花新笛.pdf'
-STAR_PDF = Path(__file__).resolve().parent.parent.parent / '小星星' / '小星星.pdf'
-STAR_XML = Path(__file__).resolve().parent.parent.parent / '小星星' / '小星星.musicxml'
+MUSICNOTE_DIR = Path(__file__).resolve().parent.parent / 'musicnote'
+PIPA_PDF = MUSICNOTE_DIR / '12.繁花琵琶.pdf'
+BANGDI_PDF = MUSICNOTE_DIR / '01.繁花梆笛.pdf'
+ERHU_PDF = MUSICNOTE_DIR / '17.繁花二胡.pdf'
+QUDI_PDF = MUSICNOTE_DIR / '02.繁花曲笛.pdf'
+XINDI_PDF = MUSICNOTE_DIR / '03.繁花新笛.pdf'
+STAR_PDF = MUSICNOTE_DIR / '小星星' / '小星星.pdf'
+STAR_XML = MUSICNOTE_DIR / '小星星' / '小星星.musicxml'
 
 
 def _measure(ms, no):
@@ -64,6 +65,16 @@ def test_bangdi_multidigit_multirest():
     assert {15, 31, 14, 20} <= set(rests)
     total = ms[-1]['no'] + ms[-1].get('multirest', 1) - 1
     assert total == 347  # 與琵琶分部、參考簡譜（mm. 327 – 347）一致
+
+
+@pytest.mark.skipif(not BANGDI_PDF.exists(), reason='測試譜 01.繁花梆笛.pdf 不存在')
+def test_bangdi_articulations_and_tuplets():
+    from collections import Counter
+
+    ms, _ = parse(str(BANGDI_PDF))
+    arts = Counter(a for m in ms for e in m['events'] if e['kind'] == 'note' for a in e.get('arts', []))
+    assert arts == {'staccato': 143, 'accent': 46, 'tenuto': 74, 'fermata': 1}
+    assert sum(1 for m in ms for e in m['events'] if e.get('tuplet')) == 15  # 5 組三連音
 
 
 @pytest.mark.skipif(not ERHU_PDF.exists(), reason='測試譜 17.繁花二胡.pdf 不存在')
@@ -166,7 +177,7 @@ def test_star_print_to_pdf_multistaff_matches_musicxml():
     # 第 10、24 小節原譜本身只有 3 拍（MusicXML 也一樣），要由檢查報告標出
     assert [x.split('：')[1].split('（')[0] for x in check(parts['人聲'])] == ['第10小節', '第24小節']
     assert check(parts['鋼琴（上）']) == [] and check(parts['鋼琴（下）']) == []
-    # 第 15 小節起改 D 大調（MusicXML 匯出漏了這個調號變更，PDF 是對的）
+    # 第 15 小節起改 D 大調（Encore MusicXML 把 <key> 放在同小節第二個 <attributes> 裡，兩邊都應為 2）
     assert all(m['key'] == 2 for pm in parts.values() for m in pm if m['no'] >= 15)
     # 大譜表的小節線是多段疊在一起的，不可被當成雙小節線
     assert not any(m['right'] == 'double' for m in parts['鋼琴（下）'])

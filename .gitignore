@@ -5,6 +5,7 @@ __pycache__/
 .ruff_cache/
 .venv/
 *_簡譜.pdf
+*_簡譜_*.pdf
 *_簡譜_檢查.txt
 待轉換/*.pdf
 !待轉換/.gitkeep
