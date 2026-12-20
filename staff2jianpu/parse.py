@@ -189,7 +189,10 @@ def parse(pdf_path):
                 if m['right'] == 'thinthick' and any(abs(d - x1) < 12 for d in dots7b):
                     m['right'] = 'repeat_end'
                 if multi:
-                    m['multirest'] = int(multi[0]['ch'])
+                    # 數字可能是多位數（如 15、31），同一列的數字字元依 x 排序後串起來
+                    y0 = multi[0]['y']
+                    digits = sorted((t for t in multi if abs(t['y'] - y0) < 1 and t['ch'].isdigit()), key=lambda t: t['x'])
+                    m['multirest'] = int(''.join(t['ch'] for t in digits))
                     measures.append(m)
                     continue
                 # 依符桿 x 分組
@@ -332,6 +335,16 @@ def parse(pdf_path):
                 tgt = [m for m in cands if m['x0'] - 3 <= cx < m['x1']]
                 if tgt:
                     tgt[0]['marks'].append(('text', cx, ttxt))
+    # 讀不到編號的反覆跳房：同一組內接續前一個編號（1 → 2），新的一組從 1 開始
+    last = None
+    for m in measures:
+        v = m.get('volta')
+        if v is None:
+            last = None
+            continue
+        if v == '?':
+            m['volta'] = str(int(last) + 1) if last and last.isdigit() else '1'
+        last = m['volta']
     # 實際小節號（多小節休止算多個小節）
     no = 1
     for m in measures:

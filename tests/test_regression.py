@@ -6,6 +6,7 @@ from staff2jianpu.parse import check, parse
 from staff2jianpu.render import jianpu, render
 
 PIPA_PDF = Path(__file__).resolve().parent.parent.parent / '12.繁花琵琶.pdf'
+BANGDI_PDF = Path(__file__).resolve().parent.parent.parent / '繁花笛' / '01.繁花梆笛.pdf'
 
 
 def test_jianpu_c_major_and_accidentals():
@@ -39,3 +40,14 @@ def test_pipa_score_regression(tmp_path):
     pages = render(ms, meta, str(out_pdf))
     assert pages > 0
     assert out_pdf.exists() and out_pdf.stat().st_size > 0
+
+
+@pytest.mark.skipif(not BANGDI_PDF.exists(), reason='測試譜 01.繁花梆笛.pdf 不存在')
+def test_bangdi_multidigit_multirest():
+    # 梆笛有 15、31、14、15、20 等兩位數的數小節休止，不可只讀第一位數
+    ms, _ = parse(str(BANGDI_PDF))
+    assert check(ms) == []
+    rests = [m['multirest'] for m in ms if 'multirest' in m]
+    assert {15, 31, 14, 20} <= set(rests)
+    total = ms[-1]['no'] + ms[-1].get('multirest', 1) - 1
+    assert total == 347  # 與琵琶分部、參考簡譜（mm. 327 – 347）一致
