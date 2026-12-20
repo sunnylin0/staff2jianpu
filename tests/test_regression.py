@@ -2,11 +2,24 @@ from pathlib import Path
 
 import pytest
 
-from staff2jianpu.parse import check, parse
-from staff2jianpu.render import jianpu, render
+from staff2jianpu.parse import check, parse, split_parts
+from staff2jianpu.render import jianpu, key_alter, render
 
 PIPA_PDF = Path(__file__).resolve().parent.parent.parent / '12.繁花琵琶.pdf'
 BANGDI_PDF = Path(__file__).resolve().parent.parent.parent / '繁花笛' / '01.繁花梆笛.pdf'
+ERHU_PDF = Path(__file__).resolve().parent.parent.parent / '繁花二胡' / '17.繁花二胡.pdf'
+QUDI_PDF = Path(__file__).resolve().parent.parent.parent / '繁花笛' / '02.繁花曲笛.pdf'
+XINDI_PDF = Path(__file__).resolve().parent.parent.parent / '繁花笛' / '03.繁花新笛.pdf'
+STAR_PDF = Path(__file__).resolve().parent.parent.parent / '小星星' / '小星星.pdf'
+STAR_XML = Path(__file__).resolve().parent.parent.parent / '小星星' / '小星星.musicxml'
+
+
+def _measure(ms, no):
+    return next(m for m in ms if m['no'] == no)
+
+
+def _total(ms):
+    return ms[-1]['no'] + ms[-1].get('multirest', 1) - 1
 
 
 def test_jianpu_c_major_and_accidentals():
@@ -51,3 +64,112 @@ def test_bangdi_multidigit_multirest():
     assert {15, 31, 14, 20} <= set(rests)
     total = ms[-1]['no'] + ms[-1].get('multirest', 1) - 1
     assert total == 347  # 與琵琶分部、參考簡譜（mm. 327 – 347）一致
+
+
+@pytest.mark.skipif(not ERHU_PDF.exists(), reason='測試譜 17.繁花二胡.pdf 不存在')
+def test_erhu_second_interval_chords():
+    # 和弦中有二度音程時，Encore 把其中一個頭符移到符桿另一側；要併回同一個和弦
+    ms, _ = parse(str(ERHU_PDF))
+    assert check(ms) == []
+    assert _total(ms) == 347
+    m66 = _measure(ms, 66)  # 兩個全音符錯開排列的二度和弦
+    assert [(e['steps'], e['dur']) for e in m66['events']] == [([0, 1], 4)]
+    m256 = _measure(ms, 256)  # 附點二分和弦 + 錯開的二度四分和弦
+    assert [len(e['steps']) for e in m256['events']] == [2, 2]
+
+
+@pytest.mark.skipif(not ERHU_PDF.exists(), reason='測試譜 17.繁花二胡.pdf 不存在')
+def test_erhu_slur_fill_is_not_beam():
+    # 圓滑線底下的填色不可被當成符槓：第 72 小節最後一個音是四分音符
+    ms, _ = parse(str(ERHU_PDF))
+    assert _measure(ms, 72)['events'][-1]['dur'] == 1
+
+
+@pytest.mark.skipif(not QUDI_PDF.exists(), reason='測試譜 02.繁花曲笛.pdf 不存在')
+def test_qudi_beams_dots_and_triplets():
+    ms, _ = parse(str(QUDI_PDF))
+    assert _total(ms) == 347
+    # 下一個音的斷奏點不可被當成前一個音的附點
+    assert not any(e.get('dotted') for e in _measure(ms, 4)['events'][:8])
+    # 下一行譜的符槓不可算進來：第 329 小節是 32 個三十二分音符
+    assert [str(e['dur']) for e in _measure(ms, 329)['events']] == ['1/8'] * 32
+    # 三連音「3」要對到它正上方的三個八分音符（小節最後三個音）
+    m346 = _measure(ms, 346)
+    assert [bool(e.get('tuplet')) for e in m346['events'][-4:]] == [False, True, True, True]
+    # 第 343、344 小節是原譜本身的排版重疊（兩個相鄰音畫在同一個位置），維持由檢查報告標出
+    assert [m['no'] for m in ms if any(f"第{m['no']}小節" in x for x in check(ms))] == [343, 344]
+
+
+@pytest.mark.skipif(not XINDI_PDF.exists(), reason='測試譜 03.繁花新笛.pdf 不存在')
+def test_xindi_clean():
+    ms, _ = parse(str(XINDI_PDF))
+    assert check(ms) == []
+    assert _total(ms) == 347
+
+
+def _musicxml_notes(path):
+    """讀 Encore 匯出的 MusicXML（UTF-16）：{(分部名, staff): {小節號: [(音名, 拍數)]}}"""
+    import xml.etree.ElementTree as ET
+    from fractions import Fraction
+    root = ET.parse(path).getroot()
+    names = {sp.get('id'): sp.findtext('part-name') for sp in root.iter('score-part')}
+    out: dict = {}
+    for part in root.iter('part'):
+        div = 1
+        for m in part.findall('measure'):
+            at = m.find('attributes')
+            if at is not None and at.findtext('divisions'):
+                div = int(at.findtext('divisions'))
+            for n in m.findall('note'):
+                if n.find('rest') is not None:
+                    pn = 'R'
+                else:
+                    p = n.find('pitch')
+                    pn = p.findtext('step') + {'1': '#', '-1': 'b'}.get(p.findtext('alter') or '', '') + p.findtext('octave')
+                key = (names[part.get('id')], n.findtext('staff') or '1')
+                out.setdefault(key, {}).setdefault(int(m.get('number')), []).append((pn, Fraction(int(n.findtext('duration')), div)))
+    return out
+
+
+def _parsed_notes(m):
+    """解析結果的一個小節 → [(音名, 拍數)]（和弦拆成多個音，套用調號與小節內臨時記號）"""
+    kalt, acc, got = key_alter(m['key']), {}, []
+    for e in m['events']:
+        if e['kind'] == 'rest':
+            got.append(('R', e['dur']))
+            continue
+        for st in e['steps']:
+            d = 30 + st
+            if e['acc'] and st in e['acc']:
+                acc[d] = e['acc'][st]
+            alt = acc.get(d, kalt[d % 7])
+            got.append(('CDEFGAB'[d % 7] + {1: '#', -1: 'b', 0: ''}[alt] + str(d // 7), e['dur']))
+    return got
+
+
+@pytest.mark.skipif(not (STAR_PDF.exists() and STAR_XML.exists()), reason='測試譜 小星星 不存在')
+def test_star_print_to_pdf_multistaff_matches_musicxml():
+    # 「Microsoft 列印成 PDF」輸出的 Encore 譜：字型改名、符號碼在 U+F0xx、譜表字級 24；
+    # 一個系統有人聲＋鋼琴大譜表（含低音譜號）。每一小節要和 Encore 匯出的 MusicXML 完全相同
+    from collections import Counter
+    ms, meta = parse(str(STAR_PDF))
+    assert meta['title'] == '小星星' and meta['composer'] == '民謠'
+    parts = dict(split_parts(ms))
+    assert list(parts) == ['人聲', '鋼琴（上）', '鋼琴（下）']
+    ref = _musicxml_notes(STAR_XML)
+    mapping = {'人聲': ('人聲', '1'), '鋼琴（上）': ('鋼琴', '1'), '鋼琴（下）': ('鋼琴', '2')}
+    for name, pm in parts.items():
+        assert len(pm) == 26
+        exp = ref[mapping[name]]
+        for m in pm:
+            assert Counter(_parsed_notes(m)) == Counter(exp[m['no']]), f'{name} 第 {m["no"]} 小節'
+    # 第 10、24 小節原譜本身只有 3 拍（MusicXML 也一樣），要由檢查報告標出
+    assert [x.split('：')[1].split('（')[0] for x in check(parts['人聲'])] == ['第10小節', '第24小節']
+    assert check(parts['鋼琴（上）']) == [] and check(parts['鋼琴（下）']) == []
+    # 第 15 小節起改 D 大調（MusicXML 匯出漏了這個調號變更，PDF 是對的）
+    assert all(m['key'] == 2 for pm in parts.values() for m in pm if m['no'] >= 15)
+    # 大譜表的小節線是多段疊在一起的，不可被當成雙小節線
+    assert not any(m['right'] == 'double' for m in parts['鋼琴（下）'])
+    # 力度要掛在正確的小節（Encore 把力度放在音符左下方、跨在小節線上）
+    dyn = [(m['no'], k[2]) for m in parts['人聲'] for k in m['marks'] if k[0] == 'dyn']
+    assert dyn[:3] == [(1, 'p'), (2, 'f'), (3, 'p')]

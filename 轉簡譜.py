@@ -5,12 +5,14 @@
 #   python 轉簡譜.py 資料夾                        轉換資料夾內所有 PDF（略過已轉出的 *_簡譜.pdf）
 #   python 轉簡譜.py 樂譜.pdf -o 輸出資料夾         指定輸出位置（預設與原檔同資料夾）
 #   python 轉簡譜.py 樂譜.pdf --dump               另外輸出逐小節解析內容（除錯用）
+#
+# 一個系統有多行譜表時（例如人聲＋鋼琴），每個分部各輸出一份：原檔名_簡譜_分部.pdf
 import argparse
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from staff2jianpu.parse import UnsupportedScore, check, describe, parse  # noqa: E402
+from staff2jianpu.parse import UnsupportedScore, check, describe, parse, split_parts  # noqa: E402
 from staff2jianpu.render import render  # noqa: E402
 
 SUFFIX = '_簡譜'
@@ -31,25 +33,34 @@ def collect(inputs):
 
 
 def convert(pdf, outdir, dump):
-    out = (outdir or pdf.parent) / f'{pdf.stem}{SUFFIX}.pdf'
-    report = out.with_name(f'{pdf.stem}{SUFFIX}_檢查.txt')
+    """轉換一份 PDF；回傳 (每個分部的 (名稱, 輸出檔, 小節數, 拍數問題)), 檢查報告路徑)"""
+    folder = outdir or pdf.parent
+    report = folder / f'{pdf.stem}{SUFFIX}_檢查.txt'
     ms, meta = parse(str(pdf))
-    issues = check(ms)
-    pages = render(ms, meta, str(out))
-    total = ms[-1]['no'] + ms[-1].get('multirest', 1) - 1 if ms else 0
+    parts = split_parts(ms)
     lines = [f'來源：{pdf.name}',
-             f'曲名：{meta.get("title") or "（未抓到）"}　樂器：{meta.get("instrument") or "—"}　{meta.get("composer") or ""}',
-             f'共 {total} 小節，輸出 {pages} 頁：{out.name}', '']
-    if issues:
-        lines.append(f'⚠ 有 {len(issues)} 個小節拍數對不上，請對照原譜確認：')
-        lines += ['  ' + x for x in issues]
-    else:
-        lines.append('✔ 每小節拍數都與拍號相符。')
-    if dump:
-        lines += ['', '── 逐小節解析內容（音高以 E4=0 的譜表位置表示，R=休止，~=震音，t=三連音）──']
-        lines += [describe(m) for m in ms]
+             f'曲名：{meta.get("title") or "（未抓到）"}　{meta.get("composer") or ""}',
+             f'分部：{"、".join(name for name, _ in parts)}', '']
+    results = []
+    for name, pm in parts:
+        # 單一分部沿用原本的檔名；多分部時加上分部名稱
+        out = folder / (f'{pdf.stem}{SUFFIX}.pdf' if len(parts) == 1 else f'{pdf.stem}{SUFFIX}_{name}.pdf')
+        issues = check(pm)
+        pages = render(pm, dict(meta, instrument=name), str(out))
+        total = pm[-1]['no'] + pm[-1].get('multirest', 1) - 1 if pm else 0
+        lines.append(f'【{name}】共 {total} 小節，輸出 {pages} 頁：{out.name}')
+        if issues:
+            lines.append(f'  ⚠ 有 {len(issues)} 個小節拍數對不上，請對照原譜確認：')
+            lines += ['    ' + x for x in issues]
+        else:
+            lines.append('  ✔ 每小節拍數都與拍號相符。')
+        if dump:
+            lines += ['  ── 逐小節解析內容（音高以 E4=0 的譜表位置表示，R=休止，~=震音，t=三連音）──']
+            lines += ['    ' + describe(m) for m in pm]
+        lines.append('')
+        results.append((name, out, total, issues))
     report.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-    return out, report, issues, total
+    return results, report
 
 
 def main():
@@ -70,7 +81,7 @@ def main():
     for pdf in files:
         print(f'▶ {pdf.name}')
         try:
-            out, report, issues, total = convert(pdf, outdir, a.dump)
+            results, report = convert(pdf, outdir, a.dump)
         except UnsupportedScore as e:
             print(f'  ✘ 無法轉換：{e}')
             failed += 1
@@ -79,9 +90,11 @@ def main():
             print(f'  ✘ 轉換時發生錯誤：{type(e).__name__}: {e}')
             failed += 1
             continue
-        print(f'  ✔ {total} 小節 → {out}')
-        if issues:
-            print(f'  ⚠ {len(issues)} 個小節拍數對不上，詳見 {report.name}')
+        for name, out, total, issues in results:
+            label = f'［{name}］' if len(results) > 1 else ''
+            print(f'  ✔ {label}{total} 小節 → {out}')
+            if issues:
+                print(f'  ⚠ {label}{len(issues)} 個小節拍數對不上，詳見 {report.name}')
     return 1 if failed else 0
 
 
