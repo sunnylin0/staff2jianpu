@@ -1,0 +1,89 @@
+# 五線譜 PDF → 簡譜 PDF 命令列入口
+#
+# 用法：
+#   python 轉簡譜.py 樂譜.pdf [樂譜2.pdf ...]     轉換指定檔案
+#   python 轉簡譜.py 資料夾                        轉換資料夾內所有 PDF（略過已轉出的 *_簡譜.pdf）
+#   python 轉簡譜.py 樂譜.pdf -o 輸出資料夾         指定輸出位置（預設與原檔同資料夾）
+#   python 轉簡譜.py 樂譜.pdf --dump               另外輸出逐小節解析內容（除錯用）
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from staff2jianpu.parse import UnsupportedScore, check, describe, parse  # noqa: E402
+from staff2jianpu.render import render  # noqa: E402
+
+SUFFIX = '_簡譜'
+
+
+def collect(inputs):
+    files = []
+    for s in inputs:
+        p = Path(s)
+        if p.is_dir():
+            # 略過本工具轉出的檔案（檔名含「_簡譜」）
+            files += sorted(f for f in p.glob('*.pdf') if SUFFIX not in f.stem)
+        elif p.suffix.lower() == '.pdf' and p.exists():
+            files.append(p)
+        else:
+            print(f'略過（不是 PDF 或不存在）：{s}')
+    return files
+
+
+def convert(pdf, outdir, dump):
+    out = (outdir or pdf.parent) / f'{pdf.stem}{SUFFIX}.pdf'
+    report = out.with_name(f'{pdf.stem}{SUFFIX}_檢查.txt')
+    ms, meta = parse(str(pdf))
+    issues = check(ms)
+    pages = render(ms, meta, str(out))
+    total = ms[-1]['no'] + ms[-1].get('multirest', 1) - 1 if ms else 0
+    lines = [f'來源：{pdf.name}',
+             f'曲名：{meta.get("title") or "（未抓到）"}　樂器：{meta.get("instrument") or "—"}　{meta.get("composer") or ""}',
+             f'共 {total} 小節，輸出 {pages} 頁：{out.name}', '']
+    if issues:
+        lines.append(f'⚠ 有 {len(issues)} 個小節拍數對不上，請對照原譜確認：')
+        lines += ['  ' + x for x in issues]
+    else:
+        lines.append('✔ 每小節拍數都與拍號相符。')
+    if dump:
+        lines += ['', '── 逐小節解析內容（音高以 E4=0 的譜表位置表示，R=休止，~=震音，t=三連音）──']
+        lines += [describe(m) for m in ms]
+    report.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    return out, report, issues, total
+
+
+def main():
+    sys.stdout.reconfigure(encoding='utf-8')
+    ap = argparse.ArgumentParser(description='把 Encore 輸出的五線譜 PDF 轉成簡譜 PDF')
+    ap.add_argument('inputs', nargs='+', help='PDF 檔或資料夾')
+    ap.add_argument('-o', '--outdir', help='輸出資料夾（預設與原檔相同）')
+    ap.add_argument('--dump', action='store_true', help='在檢查報告中附上逐小節解析內容')
+    a = ap.parse_args()
+    outdir = Path(a.outdir) if a.outdir else None
+    if outdir:
+        outdir.mkdir(parents=True, exist_ok=True)
+    files = collect(a.inputs)
+    if not files:
+        print('沒有可轉換的 PDF。')
+        return 1
+    failed = 0
+    for pdf in files:
+        print(f'▶ {pdf.name}')
+        try:
+            out, report, issues, total = convert(pdf, outdir, a.dump)
+        except UnsupportedScore as e:
+            print(f'  ✘ 無法轉換：{e}')
+            failed += 1
+            continue
+        except Exception as e:  # 單一檔案失敗不影響其他檔案
+            print(f'  ✘ 轉換時發生錯誤：{type(e).__name__}: {e}')
+            failed += 1
+            continue
+        print(f'  ✔ {total} 小節 → {out}')
+        if issues:
+            print(f'  ⚠ {len(issues)} 個小節拍數對不上，詳見 {report.name}')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

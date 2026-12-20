@@ -1,0 +1,26 @@
+[project]
+name = "staff2jianpu"
+version = "0.1.0"
+description = "Encore 五線譜 PDF 轉簡譜 PDF 工具"
+requires-python = ">=3.11"
+dependencies = ["pymupdf>=1.24"]
+
+[dependency-groups]
+dev = ["ruff", "mypy", "pytest"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+# E401: multiple imports on one line; E501: long lines in layout/drawing code; E741: ambiguous variable name
+ignore = ["E401", "E501", "E741"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
