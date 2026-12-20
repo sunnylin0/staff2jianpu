@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import sys
+import threading
 import urllib.parse
 import webbrowser
 from functools import partial
@@ -123,17 +125,24 @@ def create_server(
 
 
 def main() -> int:
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
     ap = argparse.ArgumentParser(description='啟動簡譜編輯器本機 HTTP 伺服器')
     ap.add_argument('--port', type=int, default=8765, help='監聽埠號（預設 8765）')
     ap.add_argument('--root', default='.', help='專案檔搜尋根目錄')
     ap.add_argument('--no-browser', action='store_true', help='不自動開啟瀏覽器')
     args = ap.parse_args()
 
-    srv = create_server(project_root=Path(args.root), port=args.port)
+    try:
+        srv = create_server(project_root=Path(args.root), port=args.port)
+    except OSError:
+        srv = create_server(project_root=Path(args.root), port=0)
+
     url = f'http://127.0.0.1:{srv.server_address[1]}/'
-    print(f'簡譜編輯器伺服器已啟動：{url}')
+    print(f'簡譜編輯器伺服器已啟動：{url}', flush=True)
+    print('按 Ctrl+C 可停止伺服器。', flush=True)
     if not args.no_browser:
-        webbrowser.open(url)
+        threading.Timer(0.2, webbrowser.open, args=(url,)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
