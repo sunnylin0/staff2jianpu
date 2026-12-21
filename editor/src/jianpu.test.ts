@@ -356,4 +356,89 @@ describe('renderPartPagesSvg', () => {
     expect(lowerHighDotY).toBeLessThan(lowerNoteY);
     expect(lowerHighDotY - upperNoteY).toBeGreaterThan(4);
   });
+
+  it('beams underlines together within the same beat but splits across beats', () => {
+    const eighth = (step: 'C' | 'D' | 'E' | 'F') => ({
+      type: 'note' as const,
+      pitches: [{ step, octave: 4, alter: 0 }],
+      duration: '8' as const,
+      dots: 0,
+      tuplet: null,
+      tieStart: false,
+      slurStart: [],
+      slurEnd: [],
+      articulations: [],
+      tremolo: 0,
+      techniques: [],
+      lyrics: [],
+      grace: false,
+    });
+    const project: JianpuProject = {
+      format: 'jianpu-project',
+      version: 1,
+      meta: { title: '連線測試', composer: '', source: '', sourceApp: 'Encore' },
+      global: {
+        measures: [
+          {
+            no: 1,
+            time: [2, 4],
+            key: 0,
+            tempo: null,
+            barLeft: 'normal',
+            barRight: 'final',
+            volta: null,
+            section: null,
+          },
+        ],
+      },
+      parts: [
+        {
+          id: 'p1',
+          name: '主奏',
+          octaveBase: 'C4',
+          octaveShift: 0,
+          jianpuKey: [{ from: 1, mode: 'follow' }],
+          measures: [
+            {
+              no: 1,
+              multiRest: null,
+              voices: [{ events: [eighth('C'), eighth('D'), eighth('E'), eighth('F')] }],
+              dynamics: [],
+              texts: [],
+            },
+          ],
+        },
+      ],
+      texts: [],
+      styles: {},
+      layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+    };
+
+    const svg = renderPartPagesSvg(project, 0)[0]!;
+    // 第 1 層減時線（水平且 stroke-width="0.9"）：4 個八分音符分成 2 拍，應合併為 2 條橫線而非 4 條斷線
+    const underlines = [
+      ...svg.matchAll(/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)" stroke="#111" stroke-width="0\.9" \/>/g),
+    ].filter((m) => m[2] === m[4]);
+    expect(underlines).toHaveLength(2);
+    expect(Number(underlines[0]![3]) - Number(underlines[0]![1])).toBeGreaterThan(20);
+    expect(Number(underlines[1]![3]) - Number(underlines[1]![1])).toBeGreaterThan(20);
+
+    // 混合節奏：第 1 拍為「八分 + 兩十六分」→ 第 1 層貫穿 3 音，第 2 層僅連後兩音
+    const sixteenth = (step: 'C' | 'D' | 'E' | 'F') => ({ ...eighth(step), duration: '16' as const });
+    project.parts[0]!.measures[0]!.voices[0]!.events = [
+      eighth('C'),
+      sixteenth('D'),
+      sixteenth('E'),
+      eighth('F'),
+      eighth('C'),
+    ];
+    const mixedSvg = renderPartPagesSvg(project, 0)[0]!;
+    const mixedUnderlines = [
+      ...mixedSvg.matchAll(
+        /<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)" stroke="#111" stroke-width="0\.9" \/>/g,
+      ),
+    ].filter((m) => m[2] === m[4]);
+    // 應有 2 條第 1 層線（分別在 y1 與 y2）＋ 1 條第 2 層線（僅連兩個十六分）＝ 共 3 條
+    expect(mixedUnderlines).toHaveLength(3);
+  });
 });

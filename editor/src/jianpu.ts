@@ -41,6 +41,38 @@ const UNDERLINE_MAP: Record<DurationValue, number> = {
   '64': 4,
 };
 
+const DURATION_TICKS: Record<DurationValue, number> = {
+  '1': 768,
+  '2': 384,
+  '4': 192,
+  '8': 96,
+  '16': 48,
+  '32': 24,
+  '64': 12,
+};
+
+function eventDurationTicks(ev: NoteEvent): number {
+  let ticks = DURATION_TICKS[ev.duration] ?? 192;
+  if (ev.dots > 0) ticks = Math.round(ticks * 1.5);
+  if (ev.tuplet) ticks = Math.round((ticks * ev.tuplet.normal) / ev.tuplet.actual);
+  return ticks;
+}
+
+interface PlacedUnderlineItem {
+  centerX: number;
+  underlineLevels: number;
+  beatIndex: number;
+  isTuplet: boolean;
+  tupletKey: string | null;
+}
+
+function sameUnderlineGroup(a: PlacedUnderlineItem, b: PlacedUnderlineItem): boolean {
+  if (a.isTuplet || b.isTuplet) {
+    return a.tupletKey !== null && a.tupletKey === b.tupletKey;
+  }
+  return a.beatIndex === b.beatIndex;
+}
+
 export interface JianpuDigit {
   degree: number;
   octave: number;
@@ -352,6 +384,11 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
         let tokenX = measureX0 + 4 * unit;
         const prevAccByPitch = new Map<string, number>();
         const keyScaleAlter = keyAlter(slot.globalMeasure.key);
+        const [tsBeats, tsBeatType] = slot.globalMeasure.time;
+        const ticksPerBeat = tsBeatType === 8 && tsBeats % 3 === 0 ? 288 : 192;
+        let onsetTicks = 0;
+        let tupletOrdinal = 0;
+        const placedForUnderlines: PlacedUnderlineItem[] = [];
 
         for (const token of slot.tokens) {
           const tokenWidth = token.weight * unit;
@@ -381,6 +418,21 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
           } else if (token.event) {
             const ev = token.event;
             const underlineLevels = UNDERLINE_MAP[ev.duration];
+            const beatIndex = Math.floor(onsetTicks / ticksPerBeat);
+            let tupletKey: string | null = null;
+            if (ev.tuplet) {
+              tupletKey = ev.tuplet.id || `auto-${Math.floor(tupletOrdinal / ev.tuplet.actual)}`;
+              tupletOrdinal += 1;
+            }
+            placedForUnderlines.push({
+              centerX,
+              underlineLevels,
+              beatIndex,
+              isTuplet: Boolean(ev.tuplet),
+              tupletKey,
+            });
+            onsetTicks += eventDurationTicks(ev);
+
             if (ev.type === 'rest') {
               els.push(renderZeroSvg(centerX, baselineY, fontSize));
             } else {
@@ -436,14 +488,37 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
                 `<circle cx="${(centerX + fontSize * 0.45).toFixed(1)}" cy="${(baselineY - fontSize * 0.32).toFixed(1)}" r="1.1" fill="#111" />`,
               );
             }
-            for (let lv = 0; lv < underlineLevels; lv += 1) {
-              const uy = baselineY + 2.5 + lv * 2.6;
-              els.push(
-                `<line x1="${(centerX - fontSize * 0.32).toFixed(1)}" y1="${uy.toFixed(1)}" x2="${(centerX + fontSize * 0.32).toFixed(1)}" y2="${uy.toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
-              );
-            }
           }
           tokenX += tokenWidth;
+        }
+
+        // 依拍／三連音群組分層相連減時線
+        const halfDigit = fontSize * 0.32;
+        const maxUnderlineLevels = Math.max(0, ...placedForUnderlines.map((p) => p.underlineLevels));
+        for (let lv = 0; lv < maxUnderlineLevels; lv += 1) {
+          const uy = baselineY + 2.5 + lv * 2.6;
+          let idx = 0;
+          while (idx < placedForUnderlines.length) {
+            const start = placedForUnderlines[idx]!;
+            if (start.underlineLevels <= lv) {
+              idx += 1;
+              continue;
+            }
+            let endIdx = idx;
+            while (endIdx + 1 < placedForUnderlines.length) {
+              const curItem = placedForUnderlines[endIdx]!;
+              const nextItem = placedForUnderlines[endIdx + 1]!;
+              if (nextItem.underlineLevels <= lv || !sameUnderlineGroup(curItem, nextItem)) {
+                break;
+              }
+              endIdx += 1;
+            }
+            const end = placedForUnderlines[endIdx]!;
+            els.push(
+              `<line x1="${(start.centerX - halfDigit).toFixed(1)}" y1="${uy.toFixed(1)}" x2="${(end.centerX + halfDigit).toFixed(1)}" y2="${uy.toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
+            );
+            idx = endIdx + 1;
+          }
         }
 
         els.push(renderBarline(measureX0 + measureWidth, baselineY - fontSize - 2, baselineY + 8, slot.globalMeasure.barRight));
