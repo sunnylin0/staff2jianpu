@@ -7,8 +7,21 @@ import {
   renderPartPagesSvg,
   setPartJianpuKeySegment,
 } from './jianpu';
+import {
+  STYLE_CATEGORIES,
+  applyStyleTemplate,
+  clampFinite,
+  createStyleTemplate,
+  deleteStyleTemplateFromStorage,
+  listStyleTemplates,
+  resolveLayout,
+  resolveStyles,
+  saveStyleTemplateToStorage,
+  setCategoryStyle,
+  toggleMeasureBreak,
+} from './styles';
 import { KEY_TONICS } from './theory';
-import type { JianpuKeySegment, JianpuProject, Part } from './types';
+import type { ElementStyle, JianpuKeySegment, JianpuProject, Part, StyleCategoryKey } from './types';
 
 interface ProjectListItem {
   name: string;
@@ -33,9 +46,47 @@ const partSelect = document.getElementById('part-select') as HTMLSelectElement;
 const reloadBtn = document.getElementById('reload-btn') as HTMLButtonElement;
 const importEncBtn = document.getElementById('import-enc-btn') as HTMLButtonElement;
 const encFileInput = document.getElementById('enc-file-input') as HTMLInputElement;
+const saveProjectBtn = document.getElementById('save-project-btn') as HTMLButtonElement;
+const togglePanelBtn = document.getElementById('toggle-panel-btn') as HTMLButtonElement;
 const metaBadge = document.getElementById('meta-badge') as HTMLSpanElement;
 const canvas = document.getElementById('canvas') as HTMLElement;
+const stylePanel = document.getElementById('style-panel') as HTMLElement;
 const statusBar = document.getElementById('status-bar') as HTMLElement;
+
+const styleCategorySelect = document.getElementById('style-category-select') as HTMLSelectElement;
+const styleSizeRange = document.getElementById('style-size-range') as HTMLInputElement;
+const styleSizeNum = document.getElementById('style-size-num') as HTMLInputElement;
+const styleFontSelect = document.getElementById('style-font-select') as HTMLSelectElement;
+const styleColorInput = document.getElementById('style-color-input') as HTMLInputElement;
+const styleBoldChk = document.getElementById('style-bold-chk') as HTMLInputElement;
+const styleItalicChk = document.getElementById('style-italic-chk') as HTMLInputElement;
+const singleTextSelect = document.getElementById('single-text-select') as HTMLSelectElement;
+const singleTextSizeInput = document.getElementById('single-text-size') as HTMLInputElement;
+const applySingleSizeBtn = document.getElementById('apply-single-size-btn') as HTMLButtonElement;
+const clearSingleSizeBtn = document.getElementById('clear-single-size-btn') as HTMLButtonElement;
+
+const showHeaderChk = document.getElementById('show-header-chk') as HTMLInputElement;
+const showFooterChk = document.getElementById('show-footer-chk') as HTMLInputElement;
+const lineBreakModeSelect = document.getElementById('linebreak-mode-select') as HTMLSelectElement;
+const barsPerLineRow = document.getElementById('bars-per-line-row') as HTMLElement;
+const barsPerLineNum = document.getElementById('bars-per-line-num') as HTMLInputElement;
+const marginTopNum = document.getElementById('margin-top-num') as HTMLInputElement;
+const marginBottomNum = document.getElementById('margin-bottom-num') as HTMLInputElement;
+const marginLeftNum = document.getElementById('margin-left-num') as HTMLInputElement;
+const marginRightNum = document.getElementById('margin-right-num') as HTMLInputElement;
+const lineGapNum = document.getElementById('line-gap-num') as HTMLInputElement;
+const lyricSpacingNum = document.getElementById('lyric-spacing-num') as HTMLInputElement;
+
+const templateNameInput = document.getElementById('template-name-input') as HTMLInputElement;
+const saveTemplateBtn = document.getElementById('save-template-btn') as HTMLButtonElement;
+const templateSelect = document.getElementById('template-select') as HTMLSelectElement;
+const applyTemplateBtn = document.getElementById('apply-template-btn') as HTMLButtonElement;
+const deleteTemplateBtn = document.getElementById('delete-template-btn') as HTMLButtonElement;
+
+const contextMenu = document.getElementById('measure-context-menu') as HTMLElement;
+const ctxMeasureTitle = document.getElementById('ctx-measure-title') as HTMLElement;
+const ctxSysBreakBtn = document.getElementById('ctx-sysbreak-btn') as HTMLButtonElement;
+const ctxPageBreakBtn = document.getElementById('ctx-pagebreak-btn') as HTMLButtonElement;
 
 const partSettingsEl = document.getElementById('part-settings') as HTMLElement;
 const octaveBaseSelect = document.getElementById('octave-base-select') as HTMLSelectElement;
@@ -47,7 +98,23 @@ const keySegmentsEl = document.getElementById('key-segments') as HTMLElement;
 
 let currentProject: JianpuProject | null = null;
 let currentPath = '';
+let currentDiskPath = '';
 let loadSeq = 0;
+let contextMeasureNo: number | null = null;
+
+interface SingleTextRef {
+  label: string;
+  getSize: () => number | null | undefined;
+  setSize: (size: number | null) => void;
+}
+let singleTextRefs: SingleTextRef[] = [];
+
+STYLE_CATEGORIES.forEach((cat) => {
+  const opt = document.createElement('option');
+  opt.value = cat.key;
+  opt.textContent = cat.label;
+  styleCategorySelect.appendChild(opt);
+});
 
 KEY_MODE_CHOICES.forEach((item, idx) => {
   const opt = document.createElement('option');
@@ -126,6 +193,123 @@ function renderCurrentPart(): void {
   statusBar.textContent = `已開啟：${currentPath}｜分部：${part?.name ?? '—'}｜共 ${measureCount} 小節｜${pages.length} 頁`;
 }
 
+function getStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function syncStyleControls(): void {
+  if (!currentProject) return;
+  const key = (styleCategorySelect.value || 'note') as StyleCategoryKey;
+  const st = resolveStyles(currentProject.styles)[key];
+  styleSizeRange.value = String(st.size);
+  styleSizeNum.value = String(st.size);
+  if ([...styleFontSelect.options].some((o) => o.value === st.font)) {
+    styleFontSelect.value = st.font;
+  } else {
+    const opt = document.createElement('option');
+    opt.value = st.font;
+    opt.textContent = st.font;
+    styleFontSelect.appendChild(opt);
+    styleFontSelect.value = st.font;
+  }
+  styleColorInput.value = /^#[0-9a-fA-F]{6}$/.test(st.color) ? st.color : '#111111';
+  styleBoldChk.checked = st.bold;
+  styleItalicChk.checked = st.italic;
+}
+
+function syncSingleTextSelect(): void {
+  singleTextRefs = [];
+  singleTextSelect.replaceChildren();
+  const part = activePart();
+  if (currentProject && part) {
+    part.measures.forEach((pm) => {
+      pm.texts.forEach((tx, idx) => {
+        singleTextRefs.push({
+          label: `m.${pm.no} 表情#${idx + 1}「${tx.text}」`,
+          getSize: () => tx.size,
+          setSize: (sz) => {
+            tx.size = sz;
+          },
+        });
+      });
+      pm.dynamics.forEach((dy, idx) => {
+        singleTextRefs.push({
+          label: `m.${pm.no} 力度#${idx + 1}「${dy.text}」`,
+          getSize: () => dy.size,
+          setSize: (sz) => {
+            dy.size = sz;
+          },
+        });
+      });
+    });
+    (currentProject.texts ?? []).forEach((it, idx) => {
+      if (it.part && it.part !== part.id) return;
+      singleTextRefs.push({
+        label: `插入文字#${idx + 1}「${it.text}」`,
+        getSize: () => it.size,
+        setSize: (sz) => {
+          it.size = sz;
+        },
+      });
+    });
+  }
+
+  if (singleTextRefs.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '（無可覆寫文字）';
+    singleTextSelect.appendChild(opt);
+    singleTextSizeInput.value = '';
+    return;
+  }
+  singleTextRefs.forEach((item, idx) => {
+    const opt = document.createElement('option');
+    opt.value = String(idx);
+    opt.textContent = item.label;
+    singleTextSelect.appendChild(opt);
+  });
+  const firstSize = singleTextRefs[0]?.getSize();
+  singleTextSizeInput.value = firstSize != null ? String(firstSize) : '';
+}
+
+function syncLayoutControls(): void {
+  if (!currentProject) return;
+  const ly = resolveLayout(currentProject.layout);
+  showHeaderChk.checked = ly.showHeader;
+  showFooterChk.checked = ly.showFooter;
+  lineBreakModeSelect.value = ly.lineBreakMode;
+  barsPerLineRow.hidden = ly.lineBreakMode !== 'fixed';
+  barsPerLineNum.value = String(ly.barsPerLine);
+  marginTopNum.value = String(ly.margins.top);
+  marginBottomNum.value = String(ly.margins.bottom);
+  marginLeftNum.value = String(ly.margins.left);
+  marginRightNum.value = String(ly.margins.right);
+  lineGapNum.value = String(ly.lineGap);
+  lyricSpacingNum.value = String(ly.lyricSpacing);
+}
+
+function syncTemplateSelect(): void {
+  const tpls = listStyleTemplates(getStorage());
+  templateSelect.replaceChildren();
+  if (tpls.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '（尚未儲存範本）';
+    templateSelect.appendChild(opt);
+    return;
+  }
+  for (const tpl of tpls) {
+    const opt = document.createElement('option');
+    opt.value = tpl.name;
+    opt.textContent = tpl.name;
+    templateSelect.appendChild(opt);
+  }
+}
+
 function applyLoadedProject(
   project: JianpuProject,
   displayLabel: string,
@@ -133,6 +317,7 @@ function applyLoadedProject(
 ): void {
   currentProject = project;
   currentPath = displayLabel;
+  currentDiskPath = diskPath;
   pathInput.value = diskPath;
 
   partSelect.replaceChildren();
@@ -143,8 +328,13 @@ function applyLoadedProject(
     partSelect.appendChild(opt);
   });
   partSelect.disabled = project.parts.length <= 1;
+  contextMenu.hidden = true;
 
   syncPartControls(activePart());
+  syncStyleControls();
+  syncLayoutControls();
+  syncSingleTextSelect();
+  syncTemplateSelect();
   renderCurrentPart();
 }
 
@@ -212,11 +402,83 @@ async function refreshProjectList(): Promise<void> {
     projectSelect.appendChild(opt);
   }
 
-  const target = data.projects.some((p) => p.path === currentPath)
-    ? currentPath
+  const target = data.projects.some((p) => p.path === currentDiskPath)
+    ? currentDiskPath
     : data.projects[0]!.path;
   projectSelect.value = target;
   await openProject(target);
+}
+
+function parseFiniteInput(el: HTMLInputElement, fallback: number): number {
+  const raw = el.value.trim();
+  if (!raw) return fallback;
+  const val = Number(raw);
+  return Number.isFinite(val) ? val : fallback;
+}
+
+function commitLayoutChange(): void {
+  if (!currentProject) return;
+  const prev = resolveLayout(currentProject.layout);
+  const mode = lineBreakModeSelect.value;
+  currentProject.layout = resolveLayout({
+    ...prev,
+    showHeader: showHeaderChk.checked,
+    showFooter: showFooterChk.checked,
+    lineBreakMode: mode === 'fixed' || mode === 'auto' ? mode : 'source',
+    barsPerLine: parseFiniteInput(barsPerLineNum, prev.barsPerLine),
+    margins: {
+      top: parseFiniteInput(marginTopNum, prev.margins.top),
+      bottom: parseFiniteInput(marginBottomNum, prev.margins.bottom),
+      left: parseFiniteInput(marginLeftNum, prev.margins.left),
+      right: parseFiniteInput(marginRightNum, prev.margins.right),
+    },
+    lineGap: parseFiniteInput(lineGapNum, prev.lineGap),
+    lyricSpacing: parseFiniteInput(lyricSpacingNum, prev.lyricSpacing),
+  });
+  barsPerLineRow.hidden = currentProject.layout.lineBreakMode !== 'fixed';
+  renderCurrentPart();
+}
+
+async function saveCurrentProject(): Promise<void> {
+  if (!currentProject) {
+    statusBar.textContent = '目前沒有可儲存的專案檔';
+    return;
+  }
+  const payload = JSON.stringify(currentProject, null, 2);
+  if (currentDiskPath) {
+    try {
+      const resp = await fetch(`/api/project?path=${encodeURIComponent(currentDiskPath)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      if (!resp.ok) {
+        let detail = `HTTP ${resp.status}`;
+        try {
+          const errJson = (await resp.json()) as { error?: string };
+          if (errJson.error) detail = `${detail} - ${errJson.error}`;
+        } catch {
+          // 忽略非 JSON 錯誤回應
+        }
+        statusBar.textContent = `儲存失敗（${detail}）：${currentDiskPath}`;
+        return;
+      }
+      statusBar.textContent = `已寫回專案檔：${currentDiskPath}`;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      statusBar.textContent = `儲存失敗：${msg}`;
+    }
+    return;
+  }
+
+  const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${currentProject.meta.title || 'score'}.jianpu.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  statusBar.textContent = `已下載專案檔：${a.download}`;
 }
 
 projectSelect.addEventListener('change', () => {
@@ -230,6 +492,7 @@ openPathBtn.addEventListener('click', () => {
 
 partSelect.addEventListener('change', () => {
   syncPartControls(activePart());
+  syncSingleTextSelect();
   renderCurrentPart();
 });
 
@@ -271,6 +534,171 @@ reloadBtn.addEventListener('click', () => {
 importEncBtn.addEventListener('click', () => {
   encFileInput.value = '';
   encFileInput.click();
+});
+
+saveProjectBtn.addEventListener('click', () => {
+  void saveCurrentProject();
+});
+
+togglePanelBtn.addEventListener('click', () => {
+  stylePanel.hidden = !stylePanel.hidden;
+});
+
+styleCategorySelect.addEventListener('change', () => {
+  syncStyleControls();
+});
+
+const applySelectedStyle = (patch: Partial<ElementStyle>): void => {
+  if (!currentProject) return;
+  const key = (styleCategorySelect.value || 'note') as StyleCategoryKey;
+  setCategoryStyle(currentProject, key, patch);
+  syncStyleControls();
+  renderCurrentPart();
+};
+
+styleSizeRange.addEventListener('input', () => {
+  applySelectedStyle({ size: Number(styleSizeRange.value) });
+});
+styleSizeNum.addEventListener('change', () => {
+  applySelectedStyle({ size: Number(styleSizeNum.value) });
+});
+styleFontSelect.addEventListener('change', () => {
+  applySelectedStyle({ font: styleFontSelect.value });
+});
+styleColorInput.addEventListener('input', () => {
+  applySelectedStyle({ color: styleColorInput.value });
+});
+styleBoldChk.addEventListener('change', () => {
+  applySelectedStyle({ bold: styleBoldChk.checked });
+});
+styleItalicChk.addEventListener('change', () => {
+  applySelectedStyle({ italic: styleItalicChk.checked });
+});
+
+singleTextSelect.addEventListener('change', () => {
+  const ref = singleTextRefs[Number(singleTextSelect.value)];
+  const sz = ref?.getSize();
+  singleTextSizeInput.value = sz != null ? String(sz) : '';
+});
+
+applySingleSizeBtn.addEventListener('click', () => {
+  const ref = singleTextRefs[Number(singleTextSelect.value)];
+  const rawVal = Number(singleTextSizeInput.value);
+  if (!ref || !Number.isFinite(rawVal)) return;
+  const clamped = clampFinite(rawVal, 4, 72, 12);
+  singleTextSizeInput.value = String(clamped);
+  ref.setSize(clamped);
+  renderCurrentPart();
+});
+
+clearSingleSizeBtn.addEventListener('click', () => {
+  const ref = singleTextRefs[Number(singleTextSelect.value)];
+  if (!ref) return;
+  ref.setSize(null);
+  singleTextSizeInput.value = '';
+  renderCurrentPart();
+});
+
+[
+  showHeaderChk,
+  showFooterChk,
+  lineBreakModeSelect,
+  barsPerLineNum,
+  marginTopNum,
+  marginBottomNum,
+  marginLeftNum,
+  marginRightNum,
+  lineGapNum,
+  lyricSpacingNum,
+].forEach((el) => {
+  el.addEventListener('change', commitLayoutChange);
+});
+
+saveTemplateBtn.addEventListener('click', () => {
+  if (!currentProject) return;
+  const name = templateNameInput.value.trim() || `範本 ${new Date().toLocaleTimeString('zh-TW', { hour12: false })}`;
+  const tpl = createStyleTemplate(name, currentProject.styles, currentProject.layout);
+  saveStyleTemplateToStorage(getStorage(), tpl);
+  syncTemplateSelect();
+  templateSelect.value = tpl.name;
+  templateNameInput.value = '';
+  statusBar.textContent = `已儲存樣式範本：${tpl.name}`;
+});
+
+applyTemplateBtn.addEventListener('click', () => {
+  if (!currentProject || !templateSelect.value) return;
+  const tpl = listStyleTemplates(getStorage()).find((t) => t.name === templateSelect.value);
+  if (!tpl) return;
+  applyStyleTemplate(currentProject, tpl);
+  syncStyleControls();
+  syncLayoutControls();
+  renderCurrentPart();
+  statusBar.textContent = `已套用樣式範本：${tpl.name}`;
+});
+
+deleteTemplateBtn.addEventListener('click', () => {
+  if (!templateSelect.value) return;
+  const removed = templateSelect.value;
+  deleteStyleTemplateFromStorage(getStorage(), removed);
+  syncTemplateSelect();
+  statusBar.textContent = `已刪除樣式範本：${removed}`;
+});
+
+function hasActiveLineBreak(pm: Part['measures'][number]): boolean {
+  const mode = resolveLayout(currentProject?.layout).lineBreakMode;
+  return mode === 'source' ? Boolean(pm.manualBreak ?? pm.sysBreak) : pm.manualBreak === true;
+}
+
+canvas.addEventListener('contextmenu', (e) => {
+  const target = e.target as Element | null;
+  const group = target?.closest('[data-measure-no]');
+  const part = activePart();
+  if (!group || !part) {
+    contextMenu.hidden = true;
+    return;
+  }
+  const measureNo = Number(group.getAttribute('data-measure-no'));
+  const pm = part.measures.find((m) => m.no === measureNo);
+  if (!pm) return;
+  e.preventDefault();
+  contextMeasureNo = measureNo;
+  ctxMeasureTitle.textContent = `第 ${measureNo} 小節`;
+  const hasManualLineBreak = hasActiveLineBreak(pm);
+  const hasPageBreak = Boolean(pm.pageBreak);
+  ctxSysBreakBtn.textContent = hasManualLineBreak ? '取消手動換行' : '設定手動換行';
+  ctxPageBreakBtn.textContent = hasPageBreak ? '取消手動換頁' : '設定手動換頁';
+  contextMenu.style.left = `${Math.max(4, Math.min(window.innerWidth - 180, e.clientX))}px`;
+  contextMenu.style.top = `${Math.max(4, Math.min(window.innerHeight - 110, e.clientY))}px`;
+  contextMenu.hidden = false;
+});
+
+ctxSysBreakBtn.addEventListener('click', () => {
+  const part = activePart();
+  if (!part || contextMeasureNo === null) return;
+  const pm = part.measures.find((m) => m.no === contextMeasureNo);
+  if (!pm) return;
+  toggleMeasureBreak(part, contextMeasureNo, 'sysBreak', !hasActiveLineBreak(pm));
+  contextMenu.hidden = true;
+  renderCurrentPart();
+});
+
+ctxPageBreakBtn.addEventListener('click', () => {
+  const part = activePart();
+  if (!part || contextMeasureNo === null) return;
+  const pm = part.measures.find((m) => m.no === contextMeasureNo);
+  if (!pm) return;
+  toggleMeasureBreak(part, contextMeasureNo, 'pageBreak', !pm.pageBreak);
+  contextMenu.hidden = true;
+  renderCurrentPart();
+});
+
+document.addEventListener('click', (e) => {
+  if (!contextMenu.hidden && !contextMenu.contains(e.target as Node)) {
+    contextMenu.hidden = true;
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') contextMenu.hidden = true;
 });
 
 encFileInput.addEventListener('change', () => {

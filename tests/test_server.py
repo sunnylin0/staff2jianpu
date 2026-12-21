@@ -66,3 +66,70 @@ def test_server_blocks_path_traversal(running_server):
     with pytest.raises(urllib.error.HTTPError) as exc:
         urllib.request.urlopen(f'{base_url}/api/project?{q}')
     assert exc.value.code in (400, 403, 404)
+
+
+def test_server_saves_project_updates_and_validates_payload(running_server):
+    base_url, proj_dir = running_server
+    q = urllib.parse.urlencode({'path': 'sample.jianpu.json'})
+
+    with urllib.request.urlopen(f'{base_url}/api/project?{q}') as resp:
+        proj = json.loads(resp.read().decode('utf-8'))
+
+    proj['styles'] = {'note': {'size': 16.0, 'color': '#222222', 'bold': True, 'italic': False}}
+    proj['layout'] = {'paper': 'A4', 'orientation': 'portrait', 'lineBreakMode': 'fixed', 'barsPerLine': 3}
+
+    req = urllib.request.Request(
+        f'{base_url}/api/project?{q}',
+        data=json.dumps(proj, ensure_ascii=False).encode('utf-8'),
+        headers={'Content-Type': 'application/json'},
+        method='POST',
+    )
+    with urllib.request.urlopen(req) as resp:
+        assert resp.status == 200
+        res = json.loads(resp.read().decode('utf-8'))
+        assert res['ok'] is True
+
+    reloaded = json.loads((proj_dir / 'sample.jianpu.json').read_text(encoding='utf-8'))
+    assert reloaded['styles']['note']['size'] == 16.0
+    assert reloaded['layout']['barsPerLine'] == 3
+
+    # Confirm GET /api/project serves the persisted updates
+    with urllib.request.urlopen(f'{base_url}/api/project?{q}') as resp:
+        assert resp.status == 200
+        get_reloaded = json.loads(resp.read().decode('utf-8'))
+        assert get_reloaded['styles']['note']['size'] == 16.0
+        assert get_reloaded['layout']['barsPerLine'] == 3
+
+    # Reject path traversal
+    bad_q = urllib.parse.urlencode({'path': '../outside.json'})
+    bad_req = urllib.request.Request(
+        f'{base_url}/api/project?{bad_q}',
+        data=json.dumps(proj).encode('utf-8'),
+        headers={'Content-Type': 'application/json'},
+        method='POST',
+    )
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(bad_req)
+    assert exc.value.code in (400, 403, 404)
+
+    # Reject non-project JSON payload
+    non_proj_req = urllib.request.Request(
+        f'{base_url}/api/project?{q}',
+        data=json.dumps({'format': 'other', 'data': 1}).encode('utf-8'),
+        headers={'Content-Type': 'application/json'},
+        method='POST',
+    )
+    with pytest.raises(urllib.error.HTTPError) as exc2:
+        urllib.request.urlopen(non_proj_req)
+    assert exc2.value.code == 400
+
+    # Reject malformed JSON body
+    malformed_req = urllib.request.Request(
+        f'{base_url}/api/project?{q}',
+        data=b'{bad json',
+        headers={'Content-Type': 'application/json'},
+        method='POST',
+    )
+    with pytest.raises(urllib.error.HTTPError) as exc3:
+        urllib.request.urlopen(malformed_req)
+    assert exc3.value.code == 400

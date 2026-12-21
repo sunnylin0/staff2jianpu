@@ -54,9 +54,11 @@ export interface PartMeasure {
   no: number;
   multiRest: number | null;
   voices: Array<{ events: NoteEvent[] }>;
-  dynamics: Array<{ at: number; text: string }>;
-  texts: Array<{ at: number; text: string; class?: string }>;
+  dynamics: Array<{ at: number; text: string; size?: number | null }>;
+  texts: Array<{ at: number; text: string; class?: string; size?: number | null }>;
   sysBreak?: boolean;
+  manualBreak?: boolean;
+  pageBreak?: boolean;
 }
 
 export interface Part {
@@ -66,6 +68,53 @@ export interface Part {
   octaveShift: number;
   jianpuKey: JianpuKeySegment[];
   measures: PartMeasure[];
+}
+
+export type StyleCategoryKey =
+  | 'note'
+  | 'chord'
+  | 'measureNo'
+  | 'title'
+  | 'partName'
+  | 'composer'
+  | 'info'
+  | 'section'
+  | 'expression'
+  | 'dynamics'
+  | 'lyric'
+  | 'articulation'
+  | 'inserted'
+  | 'footer';
+
+export interface ElementStyle {
+  size: number;
+  font: string;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+}
+
+export interface ProjectLayout {
+  paper: string;
+  orientation: string;
+  lineBreakMode: 'source' | 'fixed' | 'auto';
+  barsPerLine?: number;
+  margins?: {
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+  };
+  lineGap?: number;
+  lyricSpacing?: number;
+  showHeader?: boolean;
+  showFooter?: boolean;
+}
+
+export interface StyleTemplate {
+  name: string;
+  styles: Record<string, number | Partial<ElementStyle>>;
+  layout: ProjectLayout;
 }
 
 export interface JianpuProject {
@@ -81,11 +130,19 @@ export interface JianpuProject {
     measures: GlobalMeasure[];
   };
   parts: Part[];
-  texts: unknown[];
-  styles: Record<string, number>;
-  layout: {
-    paper: string;
-    orientation: string;
-    lineBreakMode: string;
-  };
+  texts: Array<{
+    anchor: 'measure' | 'page';
+    part?: string;
+    measure?: number;
+    at?: number;
+    dy?: number;
+    page?: number;
+    x?: number;
+    y?: number;
+    text: string;
+    class?: string;
+    size?: number | null;
+  }>;
+  styles: Record<string, number | Partial<ElementStyle>>;
+  layout: ProjectLayout;
 }

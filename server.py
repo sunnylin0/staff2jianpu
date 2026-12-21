@@ -63,6 +63,7 @@ class JianpuHandler(BaseHTTPRequestHandler):
         body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -108,6 +109,51 @@ class JianpuHandler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.FORBIDDEN)
             return
         self._send_file(static_target)
+
+    def do_POST(self) -> None:
+        """處理 POST /api/project，驗證路徑與格式後將更新後的專案檔寫回磁碟。"""
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path != '/api/project':
+            self._send_json(HTTPStatus.NOT_FOUND, {'error': '不支援的 API 路徑'})
+            return
+        qs = urllib.parse.parse_qs(parsed.query)
+        rel = (qs.get('path') or [''])[0]
+        target = _safe_under(self.project_root, rel)
+        if target is None or target.suffix.lower() != '.json':
+            self._send_json(HTTPStatus.FORBIDDEN, {'error': '無效或不允許的專案檔路徑'})
+            return
+        rel_parts = target.relative_to(self.project_root).parts
+        if any(part in _SKIP_DIRS for part in rel_parts):
+            self._send_json(HTTPStatus.FORBIDDEN, {'error': '禁止寫入保留或系統目錄'})
+            return
+        if target.is_file():
+            try:
+                existing = json.loads(target.read_text(encoding='utf-8'))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                existing = None
+            if not isinstance(existing, dict) or existing.get('format') != 'jianpu-project':
+                self._send_json(HTTPStatus.FORBIDDEN, {'error': '禁止覆寫非 jianpu-project 檔案'})
+                return
+        try:
+            length = int(self.headers.get('Content-Length') or '0')
+        except ValueError:
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': 'Content-Length 格式錯誤'})
+            return
+        if length <= 0 or length > 20 * 1024 * 1024:
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': '請求內容大小超出限制'})
+            return
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode('utf-8'))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': 'JSON 格式無效'})
+            return
+        if not isinstance(data, dict) or data.get('format') != 'jianpu-project':
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': '不是有效的 jianpu-project 專案檔'})
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        self._send_json(HTTPStatus.OK, {'ok': True, 'path': rel})
 
 
 def create_server(

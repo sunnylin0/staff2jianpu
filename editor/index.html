@@ -17,10 +17,12 @@
       <button id="reload-btn" type="button">重新整理</button>
       <button id="import-enc-btn" type="button">匯入 .enc</button>
       <input id="enc-file-input" type="file" accept=".enc" hidden />
+      <button id="save-project-btn" type="button">儲存專案</button>
       <label class="control">
         分部：
         <select id="part-select"></select>
       </label>
+      <button id="toggle-panel-btn" type="button">樣式／版面</button>
       <span id="meta-badge" class="badge"></span>
     </header>
     <section id="part-settings" class="subbar" hidden>
@@ -50,7 +52,99 @@
       <button id="apply-key-btn" type="button">套用調性</button>
       <div id="key-segments" class="key-segments"></div>
     </section>
-    <main id="canvas" class="canvas"></main>
+    <div class="workspace">
+      <main id="canvas" class="canvas"></main>
+      <aside id="style-panel" class="side-panel">
+        <section class="panel-section">
+          <h3>元素樣式</h3>
+          <label class="panel-row">
+            <span>類別</span>
+            <select id="style-category-select"></select>
+          </label>
+          <label class="panel-row">
+            <span>大小 (pt)</span>
+            <div class="inline-pair">
+              <input id="style-size-range" type="range" min="6" max="36" step="0.5" value="12.5" />
+              <input id="style-size-num" class="small-num-input" type="number" min="4" max="72" step="0.5" value="12.5" />
+            </div>
+          </label>
+          <label class="panel-row">
+            <span>字型</span>
+            <select id="style-font-select">
+              <option value="Arial, sans-serif">Arial（數字預設）</option>
+              <option value="'Microsoft JhengHei', 'Noto Sans TC', sans-serif">微軟正黑體</option>
+              <option value="'DFKai-SB', 'KaiTi', serif">標楷體</option>
+              <option value="'Times New Roman', serif">Times New Roman</option>
+            </select>
+          </label>
+          <div class="panel-row inline-checks">
+            <label>顏色 <input id="style-color-input" type="color" value="#111111" /></label>
+            <label><input id="style-bold-chk" type="checkbox" /> 粗體</label>
+            <label><input id="style-italic-chk" type="checkbox" /> 斜體</label>
+          </div>
+          <div class="panel-subsection">
+            <label class="panel-row">
+              <span>單一文字覆寫</span>
+              <select id="single-text-select"></select>
+            </label>
+            <div class="inline-pair">
+              <input id="single-text-size" class="small-num-input" type="number" min="4" max="72" step="0.5" placeholder="預設" />
+              <button id="apply-single-size-btn" type="button">套用</button>
+              <button id="clear-single-size-btn" type="button">清除</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <h3>版面設定</h3>
+          <div class="panel-row inline-checks">
+            <label><input id="show-header-chk" type="checkbox" checked /> 顯示頁首</label>
+            <label><input id="show-footer-chk" type="checkbox" checked /> 顯示頁尾</label>
+          </div>
+          <label class="panel-row">
+            <span>斷行模式</span>
+            <select id="linebreak-mode-select">
+              <option value="source">照原譜換行</option>
+              <option value="fixed">固定每行小節數</option>
+              <option value="auto">依音符密度自動</option>
+            </select>
+          </label>
+          <label id="bars-per-line-row" class="panel-row" hidden>
+            <span>每行小節數</span>
+            <input id="bars-per-line-num" class="small-num-input" type="number" min="1" max="16" value="4" />
+          </label>
+          <div class="panel-grid">
+            <label>上距 <input id="margin-top-num" class="small-num-input" type="number" min="12" max="140" value="44" /></label>
+            <label>下距 <input id="margin-bottom-num" class="small-num-input" type="number" min="12" max="140" value="44" /></label>
+            <label>左距 <input id="margin-left-num" class="small-num-input" type="number" min="12" max="140" value="42" /></label>
+            <label>右距 <input id="margin-right-num" class="small-num-input" type="number" min="12" max="140" value="42" /></label>
+          </div>
+          <div class="panel-grid">
+            <label>行距 <input id="line-gap-num" class="small-num-input" type="number" min="-16" max="80" step="1" value="0" /></label>
+            <label>詞距 <input id="lyric-spacing-num" class="small-num-input" type="number" min="0" max="24" step="0.5" value="3.5" /></label>
+          </div>
+          <p class="panel-tip">提示：在小節上按右鍵可設「手動換行／手動換頁」。</p>
+        </section>
+
+        <section class="panel-section">
+          <h3>樣式範本</h3>
+          <div class="inline-pair">
+            <input id="template-name-input" type="text" placeholder="範本名稱（如 大字版）" />
+            <button id="save-template-btn" type="button">儲存</button>
+          </div>
+          <div class="inline-pair">
+            <select id="template-select"></select>
+            <button id="apply-template-btn" type="button">套用</button>
+            <button id="delete-template-btn" type="button">刪除</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+    <div id="measure-context-menu" class="context-menu" hidden>
+      <div id="ctx-measure-title" class="ctx-title">第 1 小節</div>
+      <button id="ctx-sysbreak-btn" type="button">設定手動換行</button>
+      <button id="ctx-pagebreak-btn" type="button">設定手動換頁</button>
+    </div>
     <footer id="status-bar" class="status-bar">準備就緒</footer>
     <script type="module" src="/src/main.ts"></script>
   </body>

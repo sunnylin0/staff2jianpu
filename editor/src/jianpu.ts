@@ -1,4 +1,12 @@
 import {
+  DEFAULT_NOTE_SIZE,
+  resolveLayout,
+  resolveStyles,
+  sanitizeColor,
+  type ResolvedLayout,
+  type ResolvedStyles,
+} from './styles';
+import {
   keyAlter,
   keySignatureLabel,
   pitchToJianpu,
@@ -8,12 +16,32 @@ import type {
   BarLineLeft,
   BarLineRight,
   DurationValue,
+  ElementStyle,
   GlobalMeasure,
   JianpuProject,
   NoteEvent,
   Part,
   PartMeasure,
 } from './types';
+
+function svgColor(color: string): string {
+  const safe = sanitizeColor(color);
+  return escapeXml(safe.toLowerCase() === '#111111' ? '#111' : safe);
+}
+
+function styleAttrs(style: ElementStyle, overrideSize?: number | null): string {
+  const size =
+    typeof overrideSize === 'number' && Number.isFinite(overrideSize) && overrideSize > 0
+      ? Math.max(4, Math.min(72, overrideSize))
+      : style.size;
+  const weightAttr = style.bold ? ' font-weight="700"' : '';
+  const italicAttr = style.italic ? ' font-style="italic"' : '';
+  return `font-family="${escapeXml(style.font)}" font-size="${size}"${italicAttr}${weightAttr} fill="${svgColor(style.color)}"`;
+}
+
+function stylesLineAdvance(sz: number): number {
+  return Math.max(10, sz + 3);
+}
 
 export {
   getSortedJianpuKeySegments,
@@ -210,15 +238,38 @@ function buildVisibleSlots(globalMeasures: GlobalMeasure[], part: Part): Measure
   return slots;
 }
 
-function buildLines(slots: MeasureSlot[], usableWidth: number, fontSize: number): LineLayout[] {
+function buildLines(
+  slots: MeasureSlot[],
+  usableWidth: number,
+  styles: ResolvedStyles,
+  layout: ResolvedLayout,
+): LineLayout[] {
+  const fontSize = styles.note.size;
+  const noteScale = fontSize / DEFAULT_NOTE_SIZE;
+  const lyricSize = styles.lyric.size;
   const rawLines: MeasureSlot[][] = [];
   let cur: MeasureSlot[] = [];
   let curWeight = 0;
   const maxLineWeight = usableWidth * 1.15;
 
   for (const slot of slots) {
-    const shouldBreak =
-      cur.length > 0 && (slot.partMeasure.sysBreak === true || curWeight + slot.weight > maxLineWeight);
+    const scaledWeight = slot.weight * noteScale;
+    let shouldBreak = false;
+    if (cur.length > 0) {
+      if (slot.partMeasure.pageBreak) {
+        shouldBreak = true;
+      } else if (layout.lineBreakMode === 'fixed') {
+        shouldBreak =
+          cur.length >= layout.barsPerLine || slot.partMeasure.manualBreak === true;
+      } else if (layout.lineBreakMode === 'auto') {
+        shouldBreak =
+          slot.partMeasure.manualBreak === true || curWeight + scaledWeight > maxLineWeight;
+      } else {
+        const manual = slot.partMeasure.manualBreak;
+        const sourceBreak = manual === true || (manual !== false && slot.partMeasure.sysBreak === true);
+        shouldBreak = sourceBreak || curWeight + scaledWeight > maxLineWeight;
+      }
+    }
     if (shouldBreak) {
       rawLines.push(cur);
       cur = [];
@@ -226,9 +277,12 @@ function buildLines(slots: MeasureSlot[], usableWidth: number, fontSize: number)
     }
     slot.midLineRepeatStart = cur.length > 0 && slot.globalMeasure.barLeft === 'repeatStart';
     cur.push(slot);
-    curWeight += slot.weight;
+    curWeight += scaledWeight;
   }
   if (cur.length > 0) rawLines.push(cur);
+
+  const chordSize = styles.chord.size;
+  const voiceGap = Math.max(fontSize * 2.55, chordSize * 2.2);
 
   return rawLines.map((lineSlots) => {
     const allEvents = lineSlots.flatMap((s) => s.partMeasure.voices.flatMap((v) => v.events));
@@ -243,24 +297,37 @@ function buildLines(slots: MeasureSlot[], usableWidth: number, fontSize: number)
         Boolean(e.ornaments?.length) ||
         e.articulations.some((a) => a === 'trill' || a === 'mordent' || a === 'turn'),
     );
-    const hasDynamics = lineSlots.some((s) => s.partMeasure.dynamics.length > 0);
-    const hasTexts = lineSlots.some((s) => s.partMeasure.texts.length > 0);
+    const maxDynamicsSize = lineSlots.reduce(
+      (acc, s) =>
+        s.partMeasure.dynamics.reduce(
+          (m, d) => Math.max(m, d.size ?? styles.dynamics.size),
+          s.partMeasure.dynamics.length > 0 ? Math.max(acc, styles.dynamics.size) : acc,
+        ),
+      0,
+    );
+    const maxExprSize = lineSlots.reduce(
+      (acc, s) =>
+        s.partMeasure.texts.reduce(
+          (m, t) => Math.max(m, t.size ?? styles.expression.size),
+          s.partMeasure.texts.length > 0 ? Math.max(acc, styles.expression.size) : acc,
+        ),
+      0,
+    );
     const maxVerses = Math.max(0, ...allEvents.flatMap((e) => e.lyrics.map((ly) => ly.verse)));
 
-    const voiceGap = fontSize * 2.55;
     const topSpace =
-      20 +
-      (maxChord - 1) * (fontSize * 1.08 + 4) +
-      (hasSectionOrVolta ? 16 : 4) +
+      20 * noteScale +
+      (maxChord - 1) * (chordSize * 1.08 + 4) +
+      (hasSectionOrVolta ? Math.max(16, styles.section.size + 6) : 4) +
       (hasOrnamentOrGrace ? 10 : 0);
     const bottomSpace =
       22 +
       (maxVoices - 1) * voiceGap +
       (hasTuplet ? 12 : 0) +
-      (hasDynamics ? 13 : 0) +
-      (hasTexts ? 13 : 0) +
-      maxVerses * 13;
-    const lineHeight = topSpace + fontSize + bottomSpace;
+      (maxDynamicsSize > 0 ? maxDynamicsSize + 3.5 : 0) +
+      (maxExprSize > 0 ? maxExprSize + 4 : 0) +
+      maxVerses * (lyricSize + layout.lyricSpacing);
+    const lineHeight = Math.max(topSpace + fontSize + 8, topSpace + fontSize + bottomSpace + layout.lineGap);
     return { slots: lineSlots, maxChord, maxVoices, topSpace, bottomSpace, lineHeight };
   });
 }
@@ -303,87 +370,94 @@ function renderRightBarline(x: number, top: number, bottom: number, kind: BarLin
   return `<line x1="${x.toFixed(1)}" y1="${top}" x2="${x.toFixed(1)}" y2="${bottom}" stroke="#111" stroke-width="0.7" />`;
 }
 
-function renderZeroSvg(centerX: number, baselineY: number, fontSize: number): string {
-  return `<text x="${centerX.toFixed(1)}" y="${baselineY.toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${fontSize}" font-weight="700" fill="#111">0</text>`;
-}
-
 function renderArticulationsAndTremolo(
   centerX: number,
   startTopY: number,
   ev: NoteEvent,
+  artStyle: ElementStyle,
 ): { svg: string; topY: number } {
   const parts: string[] = [];
   let topY = startTopY;
+  const sc = Math.max(0.5, artStyle.size / DEFAULT_NOTE_SIZE);
+  const stroke = svgColor(artStyle.color);
+  const artFont = escapeXml(artStyle.font);
+  const artItalic = artStyle.italic ? ' font-style="italic"' : '';
+  const artBold = artStyle.bold ? ' font-weight="700"' : '';
+
+  const strokeWidth09 = Number((0.9 * sc).toFixed(2));
+  const strokeWidth10 = Number((1.0 * sc).toFixed(2));
+  const strokeWidth08 = Number((0.8 * sc).toFixed(2));
 
   if (ev.tremolo > 0) {
     const strokesCount = Math.min(4, Math.max(1, ev.tremolo));
     for (let j = 0; j < strokesCount; j += 1) {
-      const y0 = topY - 4 - j * 2.4;
+      const y0 = topY - (4 + j * 2.4) * sc;
       parts.push(
-        `<line x1="${(centerX - 3).toFixed(1)}" y1="${y0.toFixed(1)}" x2="${(centerX + 3).toFixed(1)}" y2="${(y0 - 2).toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
+        `<line x1="${(centerX - 3 * sc).toFixed(1)}" y1="${y0.toFixed(1)}" x2="${(centerX + 3 * sc).toFixed(1)}" y2="${(y0 - 2 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth09}" />`,
       );
     }
-    topY -= 4 + strokesCount * 2.4;
+    topY -= (4 + strokesCount * 2.4) * sc;
   }
 
   const arts = ev.articulations;
   const orns = ev.ornaments ?? [];
   if (arts.includes('staccato')) {
-    const p1 = `${(centerX - 1.8).toFixed(1)},${(topY - 5.5).toFixed(1)}`;
-    const p2 = `${(centerX + 1.8).toFixed(1)},${(topY - 5.5).toFixed(1)}`;
-    const p3 = `${centerX.toFixed(1)},${(topY - 1.5).toFixed(1)}`;
-    parts.push(`<polygon points="${p1} ${p2} ${p3}" fill="#111" />`);
-    topY -= 7;
+    const p1 = `${(centerX - 1.8 * sc).toFixed(1)},${(topY - 5.5 * sc).toFixed(1)}`;
+    const p2 = `${(centerX + 1.8 * sc).toFixed(1)},${(topY - 5.5 * sc).toFixed(1)}`;
+    const p3 = `${centerX.toFixed(1)},${(topY - 1.5 * sc).toFixed(1)}`;
+    parts.push(`<polygon points="${p1} ${p2} ${p3}" fill="${stroke}" />`);
+    topY -= 7 * sc;
   }
 
   const hasAccent = arts.includes('accent');
   const hasTenuto = arts.includes('tenuto');
   if (hasAccent && hasTenuto) {
-    // 強音保持（> 加短橫緊貼疊在一起）
     parts.push(
-      `<text x="${centerX.toFixed(1)}" y="${(topY - 1.5).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" font-weight="700" fill="#111">&gt;</text>`,
+      `<text x="${centerX.toFixed(1)}" y="${(topY - 1.5 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9 * sc).toFixed(1)}"${artItalic}${artBold || ' font-weight="700"'} fill="${stroke}">&gt;</text>`,
     );
     parts.push(
-      `<line x1="${(centerX - 3.2).toFixed(1)}" y1="${(topY - 8.5).toFixed(1)}" x2="${(centerX + 3.2).toFixed(1)}" y2="${(topY - 8.5).toFixed(1)}" stroke="#111" stroke-width="1.0" />`,
+      `<line x1="${(centerX - 3.2 * sc).toFixed(1)}" y1="${(topY - 8.5 * sc).toFixed(1)}" x2="${(centerX + 3.2 * sc).toFixed(1)}" y2="${(topY - 8.5 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth10}" />`,
     );
-    topY -= 10.5;
+    topY -= 10.5 * sc;
   } else if (hasTenuto) {
     parts.push(
-      `<line x1="${(centerX - 3.2).toFixed(1)}" y1="${(topY - 2.5).toFixed(1)}" x2="${(centerX + 3.2).toFixed(1)}" y2="${(topY - 2.5).toFixed(1)}" stroke="#111" stroke-width="1.0" />`,
+      `<line x1="${(centerX - 3.2 * sc).toFixed(1)}" y1="${(topY - 2.5 * sc).toFixed(1)}" x2="${(centerX + 3.2 * sc).toFixed(1)}" y2="${(topY - 2.5 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth10}" />`,
     );
-    topY -= 5;
+    topY -= 5 * sc;
   } else if (hasAccent) {
     parts.push(
-      `<text x="${centerX.toFixed(1)}" y="${(topY - 1.5).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" font-weight="700" fill="#111">&gt;</text>`,
+      `<text x="${centerX.toFixed(1)}" y="${(topY - 1.5 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9 * sc).toFixed(1)}"${artItalic}${artBold || ' font-weight="700"'} fill="${stroke}">&gt;</text>`,
     );
-    topY -= 7.5;
+    topY -= 7.5 * sc;
   }
 
   if (arts.includes('fermata')) {
     parts.push(
-      `<path d="M ${(centerX - 5).toFixed(1)} ${(topY - 2.5).toFixed(1)} Q ${centerX.toFixed(1)} ${(topY - 10).toFixed(1)} ${(centerX + 5).toFixed(1)} ${(topY - 2.5).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.9" />`,
+      `<path d="M ${(centerX - 5 * sc).toFixed(1)} ${(topY - 2.5 * sc).toFixed(1)} Q ${centerX.toFixed(1)} ${(topY - 10 * sc).toFixed(1)} ${(centerX + 5 * sc).toFixed(1)} ${(topY - 2.5 * sc).toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth09}" />`,
     );
-    parts.push(`<circle cx="${centerX.toFixed(1)}" cy="${(topY - 3.5).toFixed(1)}" r="0.9" fill="#111" />`);
-    topY -= 10;
+    parts.push(
+      `<circle cx="${centerX.toFixed(1)}" cy="${(topY - 3.5 * sc).toFixed(1)}" r="${strokeWidth09}" fill="${stroke}" />`,
+    );
+    topY -= 10 * sc;
   }
 
   if (orns.includes('trill') || arts.includes('trill')) {
     parts.push(
-      `<text x="${centerX.toFixed(1)}" y="${(topY - 2).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="10" font-style="italic" font-weight="700" fill="#111">tr</text>`,
+      `<text x="${centerX.toFixed(1)}" y="${(topY - 2 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(10 * sc).toFixed(1)}" font-style="italic"${artBold || ' font-weight="700"'} fill="${stroke}">tr</text>`,
     );
-    topY -= 10;
+    topY -= 10 * sc;
   }
   if (orns.includes('mordent') || arts.includes('mordent')) {
     parts.push(
-      `<path d="M ${(centerX - 4).toFixed(1)} ${(topY - 4).toFixed(1)} l 2 -2 l 2 2 l 2 -2 l 2 2" fill="none" stroke="#111" stroke-width="0.8" />`,
+      `<path d="M ${(centerX - 4 * sc).toFixed(1)} ${(topY - 4 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(-2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(-2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(2 * sc).toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth08}" />`,
     );
-    topY -= 8;
+    topY -= 8 * sc;
   }
   if (orns.includes('turn') || arts.includes('turn')) {
     parts.push(
-      `<text x="${centerX.toFixed(1)}" y="${(topY - 2).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="9.5" font-style="italic" fill="#111">~</text>`,
+      `<text x="${centerX.toFixed(1)}" y="${(topY - 2 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9.5 * sc).toFixed(1)}" font-style="italic"${artBold} fill="${stroke}">~</text>`,
     );
-    topY -= 8;
+    topY -= 8 * sc;
   }
 
   return { svg: parts.join(''), topY };
@@ -468,27 +542,44 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
   const part = project.parts[partIndex];
   if (!part) return [];
 
+  const st = resolveStyles(project.styles);
+  const lyCfg = resolveLayout(project.layout);
   const pageWidth = 595;
   const pageHeight = 842;
-  const marginLeft = 42;
-  const marginRight = 42;
-  const fontSize = project.styles.noteSize ?? 12.5;
-  const lyricSize = project.styles.lyricSize ?? 9.5;
+  const marginLeft = lyCfg.margins.left;
+  const marginRight = lyCfg.margins.right;
+  const marginTop = lyCfg.margins.top;
+  const marginBottom = lyCfg.margins.bottom;
+  const fontSize = st.note.size;
+  const noteScale = fontSize / DEFAULT_NOTE_SIZE;
+  const chordSize = st.chord.size;
+  const lyricSize = st.lyric.size;
+  const noteColor = svgColor(st.note.color);
   const staffStartX = marginLeft + 18;
   const staffEndX = pageWidth - marginRight;
-  const usableWidth = staffEndX - staffStartX;
+  const usableWidth = Math.max(80, staffEndX - staffStartX);
 
   const slots = buildVisibleSlots(project.global.measures, part);
-  const allLines = buildLines(slots, usableWidth, fontSize);
+  const allLines = buildLines(slots, usableWidth, st, lyCfg);
+
+  const pageTopBodyY = (pgNo: number): number => {
+    if (!lyCfg.showHeader) return marginTop + 12;
+    return pgNo === 1 ? marginTop + 64 : marginTop + 48;
+  };
 
   const pagesLines: LineLayout[][] = [];
   let curPage: LineLayout[] = [];
-  let cursorY = 108;
+  let cursorY = pageTopBodyY(1);
   for (const line of allLines) {
-    if (curPage.length > 0 && cursorY + line.lineHeight > pageHeight - 44) {
+    const firstSlotHasPageBreak = line.slots[0]?.partMeasure.pageBreak === true;
+    const footerReserve = lyCfg.showFooter ? Math.max(24, marginBottom) : Math.max(12, marginBottom - 16);
+    if (
+      curPage.length > 0 &&
+      (firstSlotHasPageBreak || cursorY + line.lineHeight > pageHeight - footerReserve)
+    ) {
       pagesLines.push(curPage);
       curPage = [];
-      cursorY = 88;
+      cursorY = pageTopBodyY(pagesLines.length + 1);
     }
     curPage.push(line);
     cursorY += line.lineHeight;
@@ -507,59 +598,76 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
     const titleText = formatSpacedTitle(project.meta.title);
     const partLabel = `${part.name}簡譜`;
 
-    if (pageNo === 1) {
-      els.push(
-        `<text x="${marginLeft}" y="58" font-family="'Microsoft JhengHei', 'Noto Sans TC', sans-serif" font-size="11" font-weight="700" fill="#111">${escapeXml(partLabel)}</text>`,
-      );
-      els.push(
-        `<text x="${pageWidth / 2}" y="58" text-anchor="middle" font-family="'DFKai-SB', 'KaiTi', serif" font-size="22" font-weight="700" fill="#111">${escapeXml(titleText)}</text>`,
-      );
-      if (project.meta.composer) {
+    if (lyCfg.showHeader) {
+      if (pageNo === 1) {
+        const hdrY = marginTop + 14;
         els.push(
-          `<text x="${pageWidth - marginRight}" y="58" text-anchor="end" font-family="'Microsoft JhengHei', 'Noto Sans TC', sans-serif" font-size="10" fill="#111">${escapeXml(project.meta.composer)}</text>`,
+          `<text x="${marginLeft}" y="${hdrY}" ${styleAttrs(st.partName)}>${escapeXml(partLabel)}</text>`,
+        );
+        els.push(
+          `<text x="${pageWidth / 2}" y="${hdrY}" text-anchor="middle" ${styleAttrs(st.title)}>${escapeXml(titleText)}</text>`,
+        );
+        if (project.meta.composer) {
+          els.push(
+            `<text x="${pageWidth - marginRight}" y="${hdrY}" text-anchor="end" ${styleAttrs(st.composer)}>${escapeXml(project.meta.composer)}</text>`,
+          );
+        }
+        els.push(
+          `<line x1="${marginLeft}" y1="${hdrY + 10}" x2="${pageWidth - marginRight}" y2="${hdrY + 10}" stroke="#666" stroke-width="0.7" />`,
+        );
+      } else {
+        const hdrY = marginTop + 6;
+        const compactTitleBold = st.title.bold ? ' font-weight="700"' : '';
+        const compactTitleItalic = st.title.italic ? ' font-style="italic"' : '';
+        const compactPartBold = st.partName.bold ? ' font-weight="700"' : '';
+        const compactPartItalic = st.partName.italic ? ' font-style="italic"' : '';
+        els.push(
+          `<text x="${marginLeft}" y="${hdrY}" font-family="${escapeXml(st.title.font)}" font-size="12"${compactTitleItalic}${compactTitleBold} fill="${svgColor(st.title.color)}">${escapeXml(titleText)}  <tspan font-family="${escapeXml(st.partName.font)}" font-size="9.5"${compactPartItalic}${compactPartBold} fill="${svgColor(st.partName.color)}">${escapeXml(partLabel)}</tspan></text>`,
+        );
+        els.push(
+          `<line x1="${marginLeft}" y1="${hdrY + 8}" x2="${pageWidth - marginRight}" y2="${hdrY + 8}" stroke="#666" stroke-width="0.7" />`,
         );
       }
-      els.push(`<line x1="${marginLeft}" y1="68" x2="${pageWidth - marginRight}" y2="68" stroke="#666" stroke-width="0.7" />`);
-    } else {
-      els.push(
-        `<text x="${marginLeft}" y="50" font-family="'DFKai-SB', 'KaiTi', serif" font-size="12" fill="#222">${escapeXml(titleText)}  <tspan font-family="'Microsoft JhengHei', sans-serif" font-size="9.5" fill="#555">${escapeXml(partLabel)}</tspan></text>`,
-      );
-      els.push(`<line x1="${marginLeft}" y1="58" x2="${pageWidth - marginRight}" y2="58" stroke="#666" stroke-width="0.7" />`);
+
+      const firstSlot = lines[0]?.slots[0];
+      const lastLine = lines[lines.length - 1];
+      const lastSlot = lastLine?.slots[lastLine.slots.length - 1];
+      if (firstSlot && lastSlot) {
+        const restSpan =
+          lastSlot.partMeasure.multiRest && lastSlot.partMeasure.multiRest > 1
+            ? lastSlot.partMeasure.multiRest - 1
+            : 0;
+        const lastEndNo = lastSlot.globalMeasure.no + restSpan;
+        const curKey = resolveJianpuKey(part, firstSlot.globalMeasure.no, firstSlot.globalMeasure.key);
+        const curTs = `${firstSlot.globalMeasure.time[0]}/${firstSlot.globalMeasure.time[1]}`;
+        const bpmText = firstSlot.globalMeasure.tempo ? `　♩ = ${firstSlot.globalMeasure.tempo.bpm}` : '';
+        const infoY = pageNo === 1 ? marginTop + 42 : marginTop + 30;
+        els.push(
+          `<text x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}>1 = ${escapeXml(keySignatureLabel(curKey))}　${escapeXml(curTs)}${escapeXml(bpmText)}</text>`,
+        );
+        els.push(
+          `<text x="${pageWidth - marginRight}" y="${infoY}" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. ${firstSlot.globalMeasure.no} – ${lastEndNo}</text>`,
+        );
+      }
     }
 
-    const firstSlot = lines[0]?.slots[0];
-    const lastLine = lines[lines.length - 1];
-    const lastSlot = lastLine?.slots[lastLine.slots.length - 1];
-    if (firstSlot && lastSlot) {
-      const restSpan =
-        lastSlot.partMeasure.multiRest && lastSlot.partMeasure.multiRest > 1
-          ? lastSlot.partMeasure.multiRest - 1
-          : 0;
-      const lastEndNo = lastSlot.globalMeasure.no + restSpan;
-      const curKey = resolveJianpuKey(part, firstSlot.globalMeasure.no, firstSlot.globalMeasure.key);
-      const curTs = `${firstSlot.globalMeasure.time[0]}/${firstSlot.globalMeasure.time[1]}`;
-      const bpmText = firstSlot.globalMeasure.tempo ? `　♩ = ${firstSlot.globalMeasure.tempo.bpm}` : '';
-      const infoY = pageNo === 1 ? 86 : 74;
-      els.push(
-        `<text x="${marginLeft}" y="${infoY}" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="10" font-weight="700" fill="#111">1 = ${escapeXml(keySignatureLabel(curKey))}　${escapeXml(curTs)}${escapeXml(bpmText)}</text>`,
-      );
-      els.push(
-        `<text x="${pageWidth - marginRight}" y="${infoY}" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. ${firstSlot.globalMeasure.no} – ${lastEndNo}</text>`,
-      );
-    }
-
-    let lineY = pageNo === 1 ? 108 : 92;
-    const voiceGap = fontSize * 2.55;
+    let lineY = pageTopBodyY(pageNo);
+    const voiceGap = Math.max(fontSize * 2.55, chordSize * 2.2);
+    const dotRadius = Number((1 * noteScale).toFixed(2));
+    const augRadius = Number((1.1 * noteScale).toFixed(2));
+    const underlineWidth = Number((0.9 * noteScale).toFixed(2));
+    const dashLen = Number((3.5 * noteScale).toFixed(1));
+    const dashStroke = Number((1.2 * noteScale).toFixed(2));
     lines.forEach((line, lineIdx) => {
       const baselineY = lineY + line.topSpace;
       const barTop = baselineY - fontSize - 2;
-      const barBottom = baselineY + (line.maxVoices - 1) * voiceGap + 8;
+      const barBottom = baselineY + (line.maxVoices - 1) * voiceGap + 8 * noteScale;
       const totalWeight = line.slots.reduce((acc, slot) => acc + slot.weight, 0);
       const unit = usableWidth / Math.max(totalWeight, 1);
 
       if (line.slots[0]) {
         els.push(
-          `<text x="${marginLeft}" y="${baselineY.toFixed(1)}" font-family="Arial, sans-serif" font-size="7.5" fill="#666">${line.slots[0].globalMeasure.no}</text>`,
+          `<text x="${marginLeft}" y="${baselineY.toFixed(1)}" ${styleAttrs(st.measureNo)}>${line.slots[0].globalMeasure.no}</text>`,
         );
       }
       const firstBarLeft = line.slots[0]?.globalMeasure.barLeft ?? 'normal';
@@ -567,13 +675,24 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 
       let cursorX = staffStartX;
       for (const slot of line.slots) {
+        const measureNo = slot.globalMeasure.no;
         const measureX0 = cursorX;
         const measureWidth = slot.weight * unit;
-        const effectiveKey = resolveJianpuKey(part, slot.globalMeasure.no, slot.globalMeasure.key);
+        const effectiveKey = resolveJianpuKey(part, measureNo, slot.globalMeasure.key);
+        const hitTop = Math.min(barTop, lineY);
+        const hitHeight = Math.max(barBottom - hitTop, line.lineHeight);
+        els.push(`<g class="measure-group" data-measure-no="${measureNo}">`);
+        els.push(
+          `<rect x="${measureX0.toFixed(1)}" y="${hitTop.toFixed(1)}" width="${measureWidth.toFixed(1)}" height="${hitHeight.toFixed(1)}" fill="transparent" />`,
+        );
 
         if (slot.globalMeasure.section) {
+          const sectionY = Math.min(
+            baselineY - fontSize - 20 * noteScale,
+            lineY + st.section.size + 2,
+          );
           els.push(
-            `<text x="${(measureX0 + 2).toFixed(1)}" y="${(baselineY - fontSize - 20).toFixed(1)}" font-family="'Microsoft JhengHei', 'Noto Sans TC', sans-serif" font-size="10" font-weight="700" fill="#8b2500">${escapeXml(slot.globalMeasure.section)}</text>`,
+            `<text x="${(measureX0 + 2).toFixed(1)}" y="${sectionY.toFixed(1)}" ${styleAttrs(st.section)}>${escapeXml(slot.globalMeasure.section)}</text>`,
           );
         }
         if (slot.globalMeasure.volta) {
@@ -594,7 +713,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
         if (slot.inlineKeyLabel) {
           const kx = measureX0 + tokenOffset;
           els.push(
-            `<text x="${kx.toFixed(1)}" y="${(baselineY - 1).toFixed(1)}" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#111">${escapeXml(slot.inlineKeyLabel)}</text>`,
+            `<text x="${kx.toFixed(1)}" y="${(baselineY - 1).toFixed(1)}" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="#111">${escapeXml(slot.inlineKeyLabel)}</text>`,
           );
           tokenOffset += 34 * unit;
         }
@@ -618,7 +737,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
         const halfDigit = fontSize * 0.32;
         const availVoiceWidth = Math.max(12, measureWidth - tokenOffset - 4 * unit);
         const eventCenterXByIdx = new Map<number, number>();
-        let maxSlotBottomY = baselineY + 8;
+        let maxSlotBottomY = baselineY + 8 * noteScale;
 
         slot.voiceTokens.forEach((voiceToks, voiceIdx) => {
           const rowBaselineY = baselineY + voiceIdx * voiceGap;
@@ -630,9 +749,8 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
           let onsetTicks = 0;
           let tupletOrdinal = 0;
           const placedNotes: PlacedNoteMeta[] = [];
-          let voiceBottomY = rowBaselineY + 8;
+          let voiceBottomY = rowBaselineY + 8 * noteScale;
 
-          // 先預計算各 token 水平座標，使倚音弧線可精確連向右側相鄰主音
           const tokenCenters: number[] = [];
           let simX = tokenX;
           for (const tk of voiceToks) {
@@ -648,16 +766,16 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
               const barLeftX = tokenX + 4;
               const barRightX = tokenX + tokenWidth - 4;
               els.push(
-                `<rect x="${barLeftX.toFixed(1)}" y="${(rowBaselineY - 6).toFixed(1)}" width="${Math.max(4, barRightX - barLeftX).toFixed(1)}" height="4" fill="#111" />`,
+                `<rect x="${barLeftX.toFixed(1)}" y="${(rowBaselineY - 6).toFixed(1)}" width="${Math.max(4, barRightX - barLeftX).toFixed(1)}" height="4" fill="${noteColor}" />`,
               );
               els.push(
-                `<line x1="${barLeftX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barLeftX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
+                `<line x1="${barLeftX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barLeftX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
               );
               els.push(
-                `<line x1="${barRightX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
+                `<line x1="${barRightX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
               );
               els.push(
-                `<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="#111">${token.multiRest}</text>`,
+                `<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="${noteColor}">${token.multiRest}</text>`,
               );
             } else if (token.kind === 'grace' && token.event) {
               if (token.eventIndex !== undefined && (voiceIdx === 0 || !eventCenterXByIdx.has(token.eventIndex))) {
@@ -674,11 +792,13 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
                 renderGraceTokenSvg(centerX, rowBaselineY, fontSize, token.event, effectiveKey, part, nextMainX),
               );
             } else if (token.kind === 'rest0') {
-              els.push(renderZeroSvg(centerX, rowBaselineY, fontSize));
+              els.push(
+                `<text x="${centerX.toFixed(1)}" y="${rowBaselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.note)}>0</text>`,
+              );
             } else if (token.kind === 'dash') {
               const dashY = rowBaselineY - fontSize * 0.35;
               els.push(
-                `<line x1="${(centerX - 3.5).toFixed(1)}" y1="${dashY.toFixed(1)}" x2="${(centerX + 3.5).toFixed(1)}" y2="${dashY.toFixed(1)}" stroke="#111" stroke-width="1.2" />`,
+                `<line x1="${(centerX - dashLen).toFixed(1)}" y1="${dashY.toFixed(1)}" x2="${(centerX + dashLen).toFixed(1)}" y2="${dashY.toFixed(1)}" stroke="${noteColor}" stroke-width="${dashStroke}" />`,
               );
             } else if (token.event) {
               const ev = token.event;
@@ -697,12 +817,17 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
               let bottomLowDots = 0;
 
               if (ev.type === 'rest') {
-                els.push(renderZeroSvg(centerX, rowBaselineY, fontSize));
+                els.push(
+                  `<text x="${centerX.toFixed(1)}" y="${rowBaselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.note)}>0</text>`,
+                );
               } else {
                 let curNoteY = rowBaselineY;
                 let prevHighDots = 0;
 
                 ev.pitches.forEach((pitch, idx) => {
+                  const toneStyle = idx === 0 ? st.note : st.chord;
+                  const toneSize = toneStyle.size;
+                  const toneColor = svgColor(toneStyle.color);
                   const digit = pitchToJianpu(pitch, effectiveKey, part.octaveBase, part.octaveShift);
                   const letterIdx = LETTERS.indexOf(pitch.step);
                   const pitchKey = `${pitch.step}${pitch.octave}`;
@@ -719,43 +844,43 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
                   prevAccByPitch.set(pitchKey, pitch.alter);
 
                   if (idx > 0) {
-                    const extraGap = prevHighDots > 0 ? prevHighDots * 3.0 + 1.5 : 0;
-                    curNoteY -= fontSize * 1.08 + extraGap;
+                    const extraGap = prevHighDots > 0 ? prevHighDots * 3.0 * noteScale + 1.5 : 0;
+                    curNoteY -= toneSize * 1.08 + extraGap;
                   }
 
                   els.push(
-                    `<text x="${centerX.toFixed(1)}" y="${curNoteY.toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${fontSize}" font-weight="700" fill="#111">${digit.degree}</text>`,
+                    `<text x="${centerX.toFixed(1)}" y="${curNoteY.toFixed(1)}" text-anchor="middle" ${styleAttrs(toneStyle)}>${digit.degree}</text>`,
                   );
                   if (accidentalText) {
                     els.push(
-                      `<text x="${(centerX - fontSize * 0.45).toFixed(1)}" y="${(curNoteY - fontSize * 0.45).toFixed(1)}" text-anchor="end" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#111">${accidentalText}</text>`,
+                      `<text x="${(centerX - toneSize * 0.45).toFixed(1)}" y="${(curNoteY - toneSize * 0.45).toFixed(1)}" text-anchor="end" font-family="Arial, sans-serif" font-size="${Number((8 * (toneSize / 12.5)).toFixed(1))}" font-weight="700" fill="${toneColor}">${accidentalText}</text>`,
                     );
                   }
                   const highDots = Math.max(0, digit.octave);
                   for (let d = 0; d < highDots; d += 1) {
                     els.push(
-                      `<circle cx="${centerX.toFixed(1)}" cy="${(curNoteY - fontSize * 0.88 - d * 2.8).toFixed(1)}" r="1" fill="#111" />`,
+                      `<circle cx="${centerX.toFixed(1)}" cy="${(curNoteY - toneSize * 0.88 - d * 2.8 * noteScale).toFixed(1)}" r="${dotRadius}" fill="${toneColor}" />`,
                     );
                   }
-                  topY = curNoteY - fontSize * 0.88 - highDots * 2.8;
+                  topY = curNoteY - toneSize * 0.88 - highDots * 2.8 * noteScale;
                   prevHighDots = highDots;
                   if (digit.octave < 0 && idx === 0) bottomLowDots = -digit.octave;
                 });
 
                 for (let d = 0; d < bottomLowDots; d += 1) {
-                  const dotY = rowBaselineY + 2.5 + underlineLevels * 2.6 + d * 2.8;
-                  els.push(`<circle cx="${centerX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="1" fill="#111" />`);
-                  voiceBottomY = Math.max(voiceBottomY, dotY + 2);
+                  const dotY = rowBaselineY + 2.5 * noteScale + underlineLevels * 2.6 * noteScale + d * 2.8 * noteScale;
+                  els.push(`<circle cx="${centerX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="${dotRadius}" fill="${noteColor}" />`);
+                  voiceBottomY = Math.max(voiceBottomY, dotY + 2 * noteScale);
                 }
               }
 
               if (ev.dots > 0 && ev.duration !== '1' && ev.duration !== '2') {
                 els.push(
-                  `<circle cx="${(centerX + fontSize * 0.45).toFixed(1)}" cy="${(rowBaselineY - fontSize * 0.32).toFixed(1)}" r="1.1" fill="#111" />`,
+                  `<circle cx="${(centerX + fontSize * 0.45).toFixed(1)}" cy="${(rowBaselineY - fontSize * 0.32).toFixed(1)}" r="${augRadius}" fill="${noteColor}" />`,
                 );
               }
 
-              const artRes = renderArticulationsAndTremolo(centerX, topY, ev);
+              const artRes = renderArticulationsAndTremolo(centerX, topY, ev, st.articulation);
               if (artRes.svg) els.push(artRes.svg);
               topY = artRes.topY;
 
@@ -797,8 +922,8 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
           // 依拍／三連音群組分層相連減時線
           const maxUnderlineLevels = Math.max(0, ...placedNotes.map((p) => p.underlineLevels));
           for (let lv = 0; lv < maxUnderlineLevels; lv += 1) {
-            const uy = rowBaselineY + 2.5 + lv * 2.6;
-            voiceBottomY = Math.max(voiceBottomY, uy + 2);
+            const uy = rowBaselineY + 2.5 * noteScale + lv * 2.6 * noteScale;
+            voiceBottomY = Math.max(voiceBottomY, uy + 2 * noteScale);
             let idx = 0;
             while (idx < placedNotes.length) {
               const start = placedNotes[idx]!;
@@ -817,7 +942,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
               }
               const end = placedNotes[endIdx]!;
               els.push(
-                `<line x1="${(start.centerX - halfDigit).toFixed(1)}" y1="${uy.toFixed(1)}" x2="${(end.centerX + halfDigit).toFixed(1)}" y2="${uy.toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
+                `<line x1="${(start.centerX - halfDigit).toFixed(1)}" y1="${uy.toFixed(1)}" x2="${(end.centerX + halfDigit).toFixed(1)}" y2="${uy.toFixed(1)}" stroke="${noteColor}" stroke-width="${underlineWidth}" />`,
               );
               idx = endIdx + 1;
             }
@@ -841,10 +966,10 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
             const ty = voiceBottomY + 4;
             const midX = (tx0 + tx1) / 2;
             els.push(
-              `<path d="M ${tx0.toFixed(1)} ${(ty - 3).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5).toFixed(1)} M ${(midX + 5).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.7" />`,
+              `<path d="M ${tx0.toFixed(1)} ${(ty - 3).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5).toFixed(1)} M ${(midX + 5).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3).toFixed(1)}" fill="none" stroke="${noteColor}" stroke-width="0.7" />`,
             );
             els.push(
-              `<text x="${midX.toFixed(1)}" y="${(ty + 2.5).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="8.5" font-style="italic" font-weight="700" fill="#111">3</text>`,
+              `<text x="${midX.toFixed(1)}" y="${(ty + 2.5).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="8.5" font-style="italic" font-weight="700" fill="${noteColor}">3</text>`,
             );
             voiceBottomY = ty + 5;
             tupletIdx = endIdx + 1;
@@ -853,25 +978,44 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
           maxSlotBottomY = Math.max(maxSlotBottomY, voiceBottomY);
         });
 
-        // 力度與表情文字依序分行，確保不與第一段歌詞重疊
+        // 力度與表情文字依序分行，確保不與第一段歌詞重疊，支援單一字級覆寫
         let bottomTextY = maxSlotBottomY + 10;
         if (slot.partMeasure.dynamics.length > 0) {
+          let rowDynMax = st.dynamics.size;
           for (const dyn of slot.partMeasure.dynamics) {
             const dx = eventCenterXByIdx.get(dyn.at) ?? measureX0 + 8;
+            if (typeof dyn.size === 'number' && Number.isFinite(dyn.size) && dyn.size > rowDynMax) {
+              rowDynMax = dyn.size;
+            }
             els.push(
-              `<text x="${dx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="9.5" font-style="italic" font-weight="700" fill="#111">${escapeXml(dyn.text)}</text>`,
+              `<text x="${dx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.dynamics, dyn.size)}>${escapeXml(dyn.text)}</text>`,
             );
           }
-          bottomTextY += 12;
+          bottomTextY += stylesLineAdvance(rowDynMax);
         }
         if (slot.partMeasure.texts.length > 0) {
+          let rowTextMax = st.expression.size;
           for (const txt of slot.partMeasure.texts) {
             const tx = eventCenterXByIdx.get(txt.at) ?? measureX0 + 8;
+            if (typeof txt.size === 'number' && Number.isFinite(txt.size) && txt.size > rowTextMax) {
+              rowTextMax = txt.size;
+            }
             els.push(
-              `<text x="${tx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" font-family="'Microsoft JhengHei', 'Noto Sans TC', sans-serif" font-size="9" font-weight="700" fill="#111">${escapeXml(txt.text)}</text>`,
+              `<text x="${tx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" ${styleAttrs(st.expression, txt.size)}>${escapeXml(txt.text)}</text>`,
             );
           }
-          bottomTextY += 12;
+          bottomTextY += stylesLineAdvance(rowTextMax);
+        }
+
+        // 小節錨定之插入文字
+        for (const it of project.texts ?? []) {
+          if (it.anchor !== 'measure' || it.measure !== measureNo) continue;
+          if (it.part && it.part !== part.id) continue;
+          const ix = eventCenterXByIdx.get(it.at ?? 0) ?? measureX0 + 8;
+          const iy = baselineY + (it.dy ?? -16);
+          els.push(
+            `<text x="${ix.toFixed(1)}" y="${iy.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`,
+          );
         }
 
         // 多段歌詞（置於音符／減時線／低音點／力度／表情之下，依 verse 分行對齊音符）
@@ -881,31 +1025,43 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
           const lx = eventCenterXByIdx.get(evIdx);
           if (lx === undefined) return;
           for (const ly of ev.lyrics) {
-            const lyY = bottomTextY + (ly.verse - 1) * (lyricSize + 3.5);
+            const lyY = bottomTextY + (ly.verse - 1) * (lyricSize + lyCfg.lyricSpacing);
             const displayText = ly.extend
               ? '_'
               : ly.syllabic === 'begin' || ly.syllabic === 'middle'
                 ? `${ly.text}-`
                 : ly.text;
             els.push(
-              `<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="middle" font-family="'Microsoft JhengHei', 'Noto Sans TC', sans-serif" font-size="${lyricSize}" fill="#111">${escapeXml(displayText)}</text>`,
+              `<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.lyric)}>${escapeXml(displayText)}</text>`,
             );
           }
         });
 
         els.push(renderRightBarline(measureX0 + measureWidth, barTop, barBottom, slot.globalMeasure.barRight));
+        els.push('</g>');
         cursorX += measureWidth;
       }
 
       lineY += line.lineHeight;
     });
 
-    els.push(
-      `<text x="${marginLeft}" y="${pageHeight - 24}" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="8" fill="#666">${escapeXml(formatFooterOctaveText(part))}</text>`,
-    );
-    els.push(
-      `<text x="${pageWidth - marginRight}" y="${pageHeight - 24}" text-anchor="end" font-family="Arial, sans-serif" font-size="8" fill="#666">${pageNo} / ${totalPages}</text>`,
-    );
+    // 頁面錨定插入文字
+    for (const it of project.texts ?? []) {
+      if (it.anchor !== 'page' || (it.page ?? 1) !== pageNo) continue;
+      const px = (it.x ?? 0.1) * pageWidth;
+      const py = (it.y ?? 0.92) * pageHeight;
+      els.push(`<text x="${px.toFixed(1)}" y="${py.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`);
+    }
+
+    if (lyCfg.showFooter) {
+      const footerY = pageHeight - Math.max(10, Math.min(marginBottom - 6, 24));
+      els.push(
+        `<text x="${marginLeft}" y="${footerY}" ${styleAttrs(st.footer)}>${escapeXml(formatFooterOctaveText(part))}</text>`,
+      );
+      els.push(
+        `<text x="${pageWidth - marginRight}" y="${footerY}" text-anchor="end" ${styleAttrs(st.footer)}>${pageNo} / ${totalPages}</text>`,
+      );
+    }
   });
 
   for (const { start, end } of slurEndpoints.values()) {
