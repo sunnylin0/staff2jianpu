@@ -1,4 +1,5 @@
 import './style.css';
+import { parseEncToProject } from './enc';
 import {
   getSortedJianpuKeySegments,
   keySignatureLabel,
@@ -30,6 +31,8 @@ const pathInput = document.getElementById('path-input') as HTMLInputElement;
 const openPathBtn = document.getElementById('open-path-btn') as HTMLButtonElement;
 const partSelect = document.getElementById('part-select') as HTMLSelectElement;
 const reloadBtn = document.getElementById('reload-btn') as HTMLButtonElement;
+const importEncBtn = document.getElementById('import-enc-btn') as HTMLButtonElement;
+const encFileInput = document.getElementById('enc-file-input') as HTMLInputElement;
 const metaBadge = document.getElementById('meta-badge') as HTMLSpanElement;
 const canvas = document.getElementById('canvas') as HTMLElement;
 const statusBar = document.getElementById('status-bar') as HTMLElement;
@@ -44,6 +47,7 @@ const keySegmentsEl = document.getElementById('key-segments') as HTMLElement;
 
 let currentProject: JianpuProject | null = null;
 let currentPath = '';
+let loadSeq = 0;
 
 KEY_MODE_CHOICES.forEach((item, idx) => {
   const opt = document.createElement('option');
@@ -122,17 +126,14 @@ function renderCurrentPart(): void {
   statusBar.textContent = `已開啟：${currentPath}｜分部：${part?.name ?? '—'}｜共 ${measureCount} 小節｜${pages.length} 頁`;
 }
 
-async function openProject(path: string): Promise<void> {
-  statusBar.textContent = `載入中：${path}…`;
-  const resp = await fetch(`/api/project?path=${encodeURIComponent(path)}`);
-  if (!resp.ok) {
-    statusBar.textContent = `開啟失敗（HTTP ${resp.status}）：${path}`;
-    return;
-  }
-  const project = (await resp.json()) as JianpuProject;
+function applyLoadedProject(
+  project: JianpuProject,
+  displayLabel: string,
+  diskPath: string,
+): void {
   currentProject = project;
-  currentPath = path;
-  pathInput.value = path;
+  currentPath = displayLabel;
+  pathInput.value = diskPath;
 
   partSelect.replaceChildren();
   project.parts.forEach((p, idx) => {
@@ -145,6 +146,44 @@ async function openProject(path: string): Promise<void> {
 
   syncPartControls(activePart());
   renderCurrentPart();
+}
+
+async function openProject(path: string): Promise<void> {
+  const token = ++loadSeq;
+  statusBar.textContent = `載入中：${path}…`;
+  try {
+    const resp = await fetch(`/api/project?path=${encodeURIComponent(path)}`);
+    if (!resp.ok) {
+      if (token === loadSeq) statusBar.textContent = `開啟失敗（HTTP ${resp.status}）：${path}`;
+      return;
+    }
+    const project = (await resp.json()) as JianpuProject;
+    if (token !== loadSeq) return;
+    applyLoadedProject(project, path, path);
+  } catch (err) {
+    if (token !== loadSeq) return;
+    const msg = err instanceof Error ? err.message : String(err);
+    statusBar.textContent = `開啟失敗：${msg}`;
+  }
+}
+
+async function importEncFile(file: File): Promise<void> {
+  if (!file.name.toLowerCase().endsWith('.enc')) {
+    statusBar.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc 樂譜）`;
+    return;
+  }
+  const token = ++loadSeq;
+  statusBar.textContent = `解析 Encore 5 樂譜：${file.name}…`;
+  try {
+    const buf = await file.arrayBuffer();
+    if (token !== loadSeq) return;
+    const project = parseEncToProject(buf, file.name);
+    applyLoadedProject(project, `本機 .enc（${file.name}）`, '');
+  } catch (err) {
+    if (token !== loadSeq) return;
+    const msg = err instanceof Error ? err.message : String(err);
+    statusBar.textContent = `匯入 .enc 失敗：${msg}`;
+  }
 }
 
 async function refreshProjectList(): Promise<void> {
@@ -162,7 +201,7 @@ async function refreshProjectList(): Promise<void> {
     metaBadge.textContent = '無可用專案檔';
     statusBar.textContent = '未找到 .json 專案檔';
     canvas.innerHTML =
-      '<div class="empty-hint">目前目錄下還沒有 <code>.jianpu.json</code> 專案檔。<br />可執行 <code>python 轉簡譜.py 樂譜.pdf --json</code> 產生後按「重新整理」。</div>';
+      '<div class="empty-hint">目前目錄下還沒有 <code>.jianpu.json</code> 專案檔。<br />可執行 <code>python 轉簡譜.py 樂譜.pdf --json</code> 產生後按「重新整理」，或直接點擊上方「匯入 .enc」／拖放 <code>.enc</code> 檔案至此視窗。</div>';
     return;
   }
 
@@ -227,6 +266,49 @@ applyKeyBtn.addEventListener('click', () => {
 
 reloadBtn.addEventListener('click', () => {
   void refreshProjectList();
+});
+
+importEncBtn.addEventListener('click', () => {
+  encFileInput.value = '';
+  encFileInput.click();
+});
+
+encFileInput.addEventListener('change', () => {
+  const file = encFileInput.files?.[0];
+  if (file) void importEncFile(file);
+});
+
+let dragDepth = 0;
+function isFileDrag(e: DragEvent): boolean {
+  return Boolean(e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('Files'));
+}
+
+document.body.addEventListener('dragenter', (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  dragDepth += 1;
+  canvas.classList.add('drag-over');
+});
+
+document.body.addEventListener('dragover', (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+});
+
+document.body.addEventListener('dragleave', (e) => {
+  if (!isFileDrag(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) canvas.classList.remove('drag-over');
+});
+
+document.body.addEventListener('drop', (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  canvas.classList.remove('drag-over');
+  const file = e.dataTransfer?.files?.[0];
+  if (file) void importEncFile(file);
 });
 
 void refreshProjectList();

@@ -18,6 +18,7 @@ body {
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
@@ -117,6 +118,13 @@ button:hover {
   flex-direction: column;
   align-items: center;
   gap: 20px;
+  transition: background-color 0.15s ease, outline-color 0.15s ease;
+}
+
+.canvas.drag-over {
+  background: #dce8fa;
+  outline: 2px dashed #2f6feb;
+  outline-offset: -10px;
 }
 
 .page-sheet {
