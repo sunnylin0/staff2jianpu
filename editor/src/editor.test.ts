@@ -1,0 +1,533 @@
+import { describe, expect, it } from 'vitest';
+import {
+	EditorHistory,
+	addChordToneCommand,
+	deleteSelectionCommand,
+	insertNoteAfterCommand,
+	moveNoteSelection,
+	setAccidentalCommand,
+	setBeamCommand,
+	setPitchDegreeCommand,
+	shiftOctaveCommand,
+	stepDurationCommand,
+	toggleArticulationCommand,
+	toggleDotCommand,
+	toggleSlurCommand,
+	toggleTieCommand,
+	toggleTupletCommand,
+	validatePartBeats,
+	type EditorSelection,
+} from './editor';
+import { renderPartPagesSvg } from './jianpu';
+import { jianpuToCanonicalPitch, pitchToJianpu } from './theory';
+import type { JianpuProject, NoteEvent, PartMeasure } from './types';
+
+function mkNote(
+	step: 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B' = 'C',
+	duration: NoteEvent['duration'] = '4',
+	extra?: Partial<NoteEvent>,
+): NoteEvent {
+	return {
+		type: 'note',
+		pitches: [{ step, octave: 4, alter: 0 }],
+		duration,
+		dots: 0,
+		tuplet: null,
+		tieStart: false,
+		slurStart: [],
+		slurEnd: [],
+		articulations: [],
+		ornaments: [],
+		tremolo: 0,
+		techniques: [],
+		lyrics: [],
+		grace: false,
+		...extra,
+	};
+}
+
+function makeEditProject(): JianpuProject {
+	return {
+		format: 'jianpu-project',
+		version: 1,
+		meta: { title: '編輯測試', composer: '', source: 't.enc', sourceApp: 'Encore' },
+		global: {
+			measures: [
+				{
+					no: 1,
+					time: [4, 4],
+					key: 1,
+					tempo: null,
+					barLeft: 'normal',
+					barRight: 'normal',
+					volta: null,
+					section: null,
+				},
+				{
+					no: 2,
+					time: [4, 4],
+					key: 1,
+					tempo: null,
+					barLeft: 'normal',
+					barRight: 'final',
+					volta: null,
+					section: null,
+				},
+			],
+		},
+		parts: [
+			{
+				id: 'p1',
+				name: '主奏',
+				octaveBase: 'C4',
+				octaveShift: 0,
+				jianpuKey: [
+					{ from: 1, mode: 'follow' },
+					{ from: 2, mode: 'fixed', key: 0 },
+				],
+				measures: [
+					{
+						no: 1,
+						multiRest: null,
+						voices: [
+							{
+								events: [
+									mkNote('G', '8', {
+										pitches: [
+											{ step: 'G', octave: 4, alter: 0 },
+											{ step: 'B', octave: 4, alter: 0 },
+										],
+										techniques: ['輪指', '挑'],
+										articulations: ['accent', 'staccato'],
+										ornaments: ['trill'],
+										tremolo: 2,
+										tieStart: true,
+										slurStart: ['s1'],
+									}),
+									mkNote('A', '8', { slurEnd: ['s1'] }),
+									mkNote('B', '8'),
+									mkNote('C', '8'),
+									mkNote('D', '4'),
+									mkNote('E', '4'),
+								],
+							},
+						],
+						dynamics: [{ at: 0, text: 'f' }],
+						texts: [{ at: 1, text: '漸慢', class: 'expression' }],
+					} satisfies PartMeasure,
+					{
+						no: 2,
+						multiRest: null,
+						voices: [
+							{
+								events: [mkNote('C', '2'), mkNote('D', '4')], // 少 1 拍
+							},
+						],
+						dynamics: [],
+						texts: [],
+					} satisfies PartMeasure,
+				],
+			},
+		],
+		texts: [
+			{
+				anchor: 'measure',
+				part: 'p1',
+				measure: 1,
+				at: 0,
+				dy: -16,
+				text: '滑音',
+				class: 'inserted',
+				size: null,
+			},
+		],
+		styles: {},
+		layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+	};
+}
+
+describe('Ticket 04 — 簡譜反算原譜音高 (Seam 1)', () => {
+	it('依調性、八度基準與移八度正確反算並與 pitchToJianpu 互為反函數', () => {
+		// 1 = C, octaveBase = C4, shift = 0 -> 1 與 #4 與 low-dot 7
+		expect(jianpuToCanonicalPitch(1, 0, 0)).toEqual({ step: 'C', octave: 4, alter: 0 });
+		expect(jianpuToCanonicalPitch(4, 0, 0, 1)).toEqual({ step: 'F', octave: 4, alter: 1 });
+		expect(jianpuToCanonicalPitch(7, -1, 0)).toEqual({ step: 'B', octave: 3, alter: 0 });
+
+		// 1 = G (key = 1): 1 為 G4，7 (low -1) 為 F#4，b7 (alterOffset -1) 為 F4 (alter=0)
+		const p1G = jianpuToCanonicalPitch(1, 0, 1);
+		expect(p1G).toEqual({ step: 'G', octave: 4, alter: 0 });
+		const p7G = jianpuToCanonicalPitch(7, -1, 1);
+		expect(p7G).toEqual({ step: 'F', octave: 4, alter: 1 });
+		expect(pitchToJianpu(p7G, 1, 'C4', 0)).toEqual({ degree: 7, octave: -1, accidental: '' });
+		const pFlat7G = jianpuToCanonicalPitch(7, -1, 1, -1);
+		expect(pFlat7G).toEqual({ step: 'F', octave: 4, alter: 0 });
+		expect(pitchToJianpu(pFlat7G, 1, 'C4', 0)).toEqual({ degree: 7, octave: -1, accidental: '♭' });
+
+		// 1 = bE (key = -3), octaveBase = C5, octaveShift = +1 -> 簡譜不加點 1 的原譜應為 Eb4
+		const pEbShift = jianpuToCanonicalPitch(1, 0, -3, 0, 'C5', 1);
+		expect(pEbShift).toEqual({ step: 'E', octave: 4, alter: -1 });
+		expect(pitchToJianpu(pEbShift, -3, 'C5', 1)).toEqual({ degree: 1, octave: 0, accidental: '' });
+	});
+});
+
+describe('Ticket 04 — 單音／元素編輯、減時線控制、拍長驗證與 Undo/Redo (Seam 2)', () => {
+	it('單獨選取和弦主音或高音進行改音、移八度、升降、加減和弦與單音刪除，不誤傷同音群其餘單音', () => {
+		const proj = makeEditProject();
+		const primarySel: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 0,
+			pitchIdx: 0,
+		};
+		// 1=G 下將主音從 1(G4) 改為 5(D5)，上聲部和弦音 B4 必須保留不變
+		expect(setPitchDegreeCommand(proj, primarySel, 5)).toBe(true);
+		const ev0 = proj.parts[0]!.measures[0]!.voices[0]!.events[0]!;
+		expect(ev0.pitches[0]).toEqual({ step: 'D', octave: 5, alter: 0 });
+		expect(ev0.pitches[1]).toEqual({ step: 'B', octave: 4, alter: 0 });
+
+		// Shift+↑ 將上聲部 B4 單獨升一個八度，主音 D5 不動
+		const upperSel: EditorSelection = { ...primarySel, pitchIdx: 1 };
+		expect(shiftOctaveCommand(proj, upperSel, 1)).toBe(true);
+		expect(ev0.pitches[0]!.octave).toBe(5);
+		expect(ev0.pitches[1]!.octave).toBe(5);
+
+		// 對單音設臨時升記號、再刪除該單音（剩主音時事件退回單音 type='note'）
+		expect(setAccidentalCommand(proj, upperSel, 'sharp')).toBe(true);
+		expect(ev0.pitches[1]!.alter).toBe(1);
+		expect(deleteSelectionCommand(proj, upperSel)).toBe(true);
+		expect(ev0.pitches).toHaveLength(1);
+		expect(ev0.type).toBe('note');
+
+		// Alt+3 加入和弦音 3（1=G 中 3 為 B4）並設為休止 '0' 後恢復
+		expect(addChordToneCommand(proj, primarySel, 3)).toBe(true);
+		expect(ev0.pitches).toHaveLength(2);
+		expect(ev0.type).toBe('chord');
+		expect(setPitchDegreeCommand(proj, primarySel, 0)).toBe(true);
+		expect(ev0.type).toBe('rest');
+		expect(ev0.pitches).toEqual([]);
+	});
+
+	it('可單獨選取並刪除調號段、指法、裝飾／演奏記號、連結線、圓滑線與文字，不影響所在音符', () => {
+		const proj = makeEditProject();
+		const ev0 = proj.parts[0]!.measures[0]!.voices[0]!.events[0]!;
+
+		expect(deleteSelectionCommand(proj, { kind: 'key', partIdx: 0, measureNo: 2 })).toBe(true);
+		expect(proj.parts[0]!.jianpuKey).toEqual([{ from: 1, mode: 'follow' }]);
+
+		expect(
+			deleteSelectionCommand(proj, {
+				kind: 'technique',
+				partIdx: 0,
+				measureNo: 1,
+				voiceIdx: 0,
+				eventIdx: 0,
+				index: 0,
+			}),
+		).toBe(true);
+		expect(ev0.techniques).toEqual(['挑']);
+
+		expect(
+			deleteSelectionCommand(proj, {
+				kind: 'articulation',
+				partIdx: 0,
+				measureNo: 1,
+				voiceIdx: 0,
+				eventIdx: 0,
+				attr: 'accent',
+			}),
+		).toBe(true);
+		expect(ev0.articulations).toEqual(['staccato']);
+		expect(
+			deleteSelectionCommand(proj, {
+				kind: 'articulation',
+				partIdx: 0,
+				measureNo: 1,
+				voiceIdx: 0,
+				eventIdx: 0,
+				attr: 'trill',
+			}),
+		).toBe(true);
+		expect(ev0.ornaments).toEqual([]);
+		expect(
+			deleteSelectionCommand(proj, {
+				kind: 'articulation',
+				partIdx: 0,
+				measureNo: 1,
+				voiceIdx: 0,
+				eventIdx: 0,
+				attr: 'tremolo',
+			}),
+		).toBe(true);
+		expect(ev0.tremolo).toBe(0);
+
+		expect(
+			deleteSelectionCommand(proj, { kind: 'tie', partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0 }),
+		).toBe(true);
+		expect(ev0.tieStart).toBe(false);
+
+		expect(deleteSelectionCommand(proj, { kind: 'slur', partIdx: 0, slurId: 's1' })).toBe(true);
+		expect(ev0.slurStart).toEqual([]);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[1]!.slurEnd).toEqual([]);
+
+		expect(
+			deleteSelectionCommand(proj, { kind: 'text', partIdx: 0, measureNo: 1, source: 'dynamics', index: 0 }),
+		).toBe(true);
+		expect(
+			deleteSelectionCommand(proj, {
+				kind: 'text',
+				partIdx: 0,
+				measureNo: 1,
+				source: 'measureText',
+				index: 0,
+			}),
+		).toBe(true);
+		expect(
+			deleteSelectionCommand(proj, { kind: 'text', partIdx: 0, measureNo: 1, source: 'inserted', index: 0 }),
+		).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.dynamics).toEqual([]);
+		expect(proj.parts[0]!.measures[0]!.texts).toEqual([]);
+		expect(proj.texts).toEqual([]);
+		// 主音事件本身依然健在
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.pitches).toHaveLength(2);
+	});
+
+	it('支援時值／附點／插入／圓滑線／三連音／減時線 beam 切換、方向鍵多選與多步 Undo/Redo 與拍數檢查', () => {
+		const proj = makeEditProject();
+		const history = new EditorHistory();
+
+		// 拍數檢查：第 1 小節 4 拍正常，第 2 小節 3 拍「少 1 拍」
+		const initialIssues = validatePartBeats(proj.global.measures, proj.parts[0]!);
+		expect(initialIssues).toEqual([
+			{ measureNo: 2, expectedBeats: 4, actualBeats: 3, diffBeats: -1, label: '少 1 拍' },
+		]);
+
+		// 第 1 小節第 5 個音（四分音符）加附點 -> 立刻算出「多 ½ 拍」
+		const s4: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 4,
+			pitchIdx: 0,
+		};
+		history.record(proj);
+		expect(toggleDotCommand(proj, s4)).toBe(true);
+		const dotIssues = validatePartBeats(proj.global.measures, proj.parts[0]!);
+		expect(dotIssues[0]).toMatchObject({ measureNo: 1, label: '多 ½ 拍' });
+
+		// 復原後應回到 4 拍正常狀態，再重做又回到「多 ½ 拍」
+		const undone = history.undo(proj);
+		expect(undone).not.toBeNull();
+		expect(validatePartBeats(proj.global.measures, undone!.parts[0]!).map((x) => x.measureNo)).toEqual([2]);
+		const redone = history.redo(undone!);
+		expect(redone).not.toBeNull();
+		expect(validatePartBeats(proj.global.measures, redone!.parts[0]!).map((x) => x.measureNo)).toEqual([
+			1, 2,
+		]);
+
+		const s0: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 0,
+			pitchIdx: 0,
+		};
+
+		// Shift+→ 選取 3 個音符 -> 加減時線手動斷開／結合、三連音與圓滑線、演奏記號與 Insert
+		let navSel: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 1,
+			pitchIdx: 0,
+		};
+		navSel = moveNoteSelection(proj, navSel, 1, true)!;
+		navSel = moveNoteSelection(proj, navSel, 1, true)!;
+		expect(navSel.kind).toBe('pitch');
+		if (navSel.kind === 'pitch') {
+			expect(navSel.range).toEqual([1, 2, 3]);
+		}
+		expect(setBeamCommand(proj, navSel)).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[2]!.beam).toBe('break');
+		expect(setBeamCommand(proj, navSel, 'join')).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[2]!.beam).toBe('join');
+
+		expect(toggleTupletCommand(proj, navSel)).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[1]!.tuplet?.actual).toBe(3);
+
+		expect(toggleSlurCommand(proj, navSel)).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[1]!.slurStart).toHaveLength(1);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[3]!.slurEnd).toHaveLength(1);
+
+		expect(stepDurationCommand(proj, s0, 1)).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.duration).toBe('4');
+		expect(toggleArticulationCommand(proj, s0, 'tenuto')).toBe(true);
+		expect(toggleArticulationCommand(proj, s0, 'tremolo')).toBe(true);
+		expect(toggleTieCommand(proj, s0)).toBe(true);
+		const prevLen = proj.parts[0]!.measures[0]!.voices[0]!.events.length;
+		expect(insertNoteAfterCommand(proj, s0)).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events.length).toBe(prevLen + 1);
+	});
+});
+
+describe('Ticket 04 — SVG 互動外框、beam 減時線與拍數異常標紅 (Seam 3)', () => {
+	it('為音符單音、指法、裝飾／演奏記號、連結線、圓滑線、調號與文字加上可選外框屬性，並反映選取與異常小節標紅', () => {
+		const proj = makeEditProject();
+		const selected: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 0,
+			pitchIdx: 1,
+		};
+		const invalidMeasures = new Set([2]);
+		const svg = renderPartPagesSvg(proj, 0, { selected, invalidMeasures })[0]!;
+
+		expect(svg).toContain('data-select-type="pitch"');
+		expect(svg).toContain('data-pitch-idx="1"');
+		expect(svg).toContain('class="selectable is-selected"');
+		expect(svg).toContain('data-select-type="technique"');
+		expect(svg).toContain('>輪指</text>');
+		expect(svg).toContain('data-select-type="articulation"');
+		expect(svg).toContain('data-attr="trill"');
+		expect(svg).toContain('data-attr="tremolo"');
+		expect(svg).toContain('data-select-type="tie"');
+		expect(svg).toContain('data-select-type="slur"');
+		expect(svg).toContain('data-slur-id="s1"');
+		expect(svg).toContain('data-select-type="key"');
+		expect(svg).toContain('data-select-type="text"');
+		expect(svg).toContain('data-text-source="inserted"');
+		expect(svg).toContain('class="measure-group measure-invalid" data-measure-no="2"');
+	});
+
+	it('依據 event.beam 手動斷開與結合減時線並重繪 SVG 線段', () => {
+		const proj = makeEditProject();
+		// 第 1 小節前四個八分音符：events[0..1] 第 1 拍、events[2..3] 第 2 拍
+		// 1) break：第 1 拍第 2 音設 beam='break' -> 拆成兩條短橫線 + 第 2 拍 1 條 = 3 條
+		const events = proj.parts[0]!.measures[0]!.voices[0]!.events;
+		events[1]!.beam = 'break';
+		const breakSvg = renderPartPagesSvg(proj, 0)[0]!;
+		const underlineCountOf = (s: string): number =>
+			[
+				...s.matchAll(
+					/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="\2" stroke="#111" stroke-width="0\.9" \/>/g,
+				),
+			].length;
+		expect(underlineCountOf(breakSvg)).toBe(3);
+
+		// 2) join：第 1 拍連第 2 拍（將 events[2].beam 設為 'join'，取消 events[1].beam）-> 四個音合成 1 條
+		delete events[1]!.beam;
+		events[2]!.beam = 'join';
+		const joinSvg = renderPartPagesSvg(proj, 0)[0]!;
+		expect(underlineCountOf(joinSvg)).toBe(1);
+		// 3) restore auto：恢復自動分組
+		const s2: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 2,
+			pitchIdx: 0,
+		};
+		expect(setBeamCommand(proj, s2, 'auto')).toBe(true);
+		const autoSvg = renderPartPagesSvg(proj, 0)[0]!;
+		expect(underlineCountOf(autoSvg)).toBe(2);
+	});
+
+	it('支援和弦 wholeEvent 選取、Shift+← 錨點不漂移、刪除清理孤立 slur/tuplet、多步 Undo/Redo 與休止／頁面文字可選', () => {
+		const proj = makeEditProject();
+		proj.texts = [{ text: '頁尾備註', anchor: 'page', page: 1, x: 0.2, y: 0.9 }];
+		proj.parts[0]!.measures[1]!.voices[0]!.events.push(mkNote('C', '1', { type: 'rest', pitches: [] }));
+
+		// wholeEvent：選取整顆和弦並統一移八度／整體刪除
+		const wholeSel: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 0,
+			pitchIdx: 0,
+			wholeEvent: true,
+		};
+		expect(shiftOctaveCommand(proj, wholeSel, 1)).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.pitches.every((p) => p.octave === 5)).toBe(true);
+
+		// 多步 Undo/Redo + 新動作清空 Redo 佇列
+		const history = new EditorHistory(2);
+		history.record(proj);
+		expect(toggleDotCommand(proj, wholeSel)).toBe(true);
+		history.record(proj);
+		expect(toggleArticulationCommand(proj, wholeSel, 'tenuto')).toBe(true);
+		history.record(proj);
+		expect(toggleTieCommand(proj, wholeSel)).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.tieStart).toBe(false);
+		// maxDepth = 2 時應能連退兩步但第 3 步為 null
+		const u1 = history.undo(proj)!;
+		expect(u1.parts[0]!.measures[0]!.voices[0]!.events[0]!.tieStart).toBe(true);
+		const u2 = history.undo(u1)!;
+		expect(u2.parts[0]!.measures[0]!.voices[0]!.events[0]!.articulations).not.toContain('tenuto');
+		expect(history.undo(u2)).toBeNull();
+		// 新動作 record 應清空 redoStack
+		history.record(u2);
+		expect(history.canRedo).toBe(false);
+
+		// 刪除附屬元素（指法／圓滑線）後 Undo 完整回復
+		const techSel: EditorSelection = {
+			kind: 'technique',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 0,
+			index: 0,
+		};
+		history.record(u2);
+		expect(deleteSelectionCommand(u2, techSel)).toBe(true);
+		expect(u2.parts[0]!.measures[0]!.voices[0]!.events[0]!.techniques).toEqual(['挑']);
+		const restored = history.undo(u2)!;
+		expect(restored.parts[0]!.measures[0]!.voices[0]!.events[0]!.techniques).toEqual(['輪指', '挑']);
+
+		// Shift+← 連續向左擴展選取時錨點不漂移，且 Shift+→ 可縮回
+		let rangeSel: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 3,
+			pitchIdx: 0,
+		};
+		rangeSel = moveNoteSelection(proj, rangeSel, -1, true)!;
+		rangeSel = moveNoteSelection(proj, rangeSel, -1, true)!;
+		if (rangeSel.kind === 'pitch') {
+			expect(rangeSel.range).toEqual([1, 2, 3]);
+		}
+		rangeSel = moveNoteSelection(proj, rangeSel, 1, true)!;
+		if (rangeSel.kind === 'pitch') {
+			expect(rangeSel.range).toEqual([2, 3]);
+		}
+
+		const svg = renderPartPagesSvg(proj, 0, { selected: wholeSel })[0]!;
+		expect(svg).toContain('data-select-type="text" data-measure-no="0" data-text-source="inserted"');
+		expect(svg).toContain(
+			'data-select-type="pitch" data-measure-no="2" data-voice-idx="0" data-event-idx="2"',
+		);
+		expect(svg).toContain('stroke="transparent" stroke-width="9"');
+
+		// 刪除帶 slurEnd 的音符時應同步清除對方音符上孤立的 slurStart
+		const delEndSel: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 1,
+			pitchIdx: 0,
+			wholeEvent: true,
+		};
+		expect(deleteSelectionCommand(proj, delEndSel)).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.slurStart).toEqual([]);
+	});
+});

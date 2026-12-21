@@ -99,3 +99,27 @@ export function pitchToJianpu(
 
 	return { degree, octave, accidental };
 }
+
+/** 依目前調性、八度基準與移八度設定，將簡譜級數／高低音點／臨時升降反算為原譜音高。 */
+export function jianpuToCanonicalPitch(
+	degree: number,
+	octave: number,
+	key: number,
+	accidentalOffset = 0,
+	octaveBase = 'C4',
+	octaveShift = 0,
+): CanonicalPitch {
+	const clampedDeg = Math.max(1, Math.min(7, Math.trunc(degree)));
+	const tonic = KEY_TONICS[key] ?? { letter: 0, label: 'C' };
+	const baseOctave = parseOctaveBase(octaveBase);
+	const tonicStep = baseOctave * 7 + tonic.letter;
+	const pitchStep = tonicStep + (octave - octaveShift) * 7 + (clampedDeg - 1);
+	const letterIdx = ((pitchStep % 7) + 7) % 7;
+	const keyScaleAlter = keyAlter(key);
+	const rawAlter = (keyScaleAlter[letterIdx] ?? 0) + accidentalOffset;
+	return {
+		step: LETTERS[letterIdx]!,
+		octave: Math.floor(pitchStep / 7),
+		alter: Math.max(-2, Math.min(2, rawAlter)),
+	};
+}

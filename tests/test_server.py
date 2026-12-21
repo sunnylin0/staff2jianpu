@@ -100,6 +100,76 @@ def test_server_saves_project_updates_and_validates_payload(running_server):
         assert get_reloaded['styles']['note']['size'] == 16.0
         assert get_reloaded['layout']['barsPerLine'] == 3
 
+    # Persist edited note pitches, beam state, and deleted elements across save + reload
+    proj['parts'] = [
+        {
+            'id': 'p1',
+            'name': '主旋律',
+            'octaveBase': 'C4',
+            'octaveShift': 0,
+            'jianpuKey': [{'from': 1, 'mode': 'follow'}],
+            'measures': [
+                {
+                    'no': 1,
+                    'multiRest': None,
+                    'voices': [
+                        {
+                            'events': [
+                                {
+                                    'type': 'note',
+                                    'pitches': [{'step': 'G', 'octave': 4, 'alter': 1}],
+                                    'duration': '8',
+                                    'dots': 0,
+                                    'tuplet': None,
+                                    'tieStart': False,
+                                    'slurStart': [],
+                                    'slurEnd': [],
+                                    'articulations': [],
+                                    'ornaments': [],
+                                    'tremolo': 0,
+                                    'techniques': [],
+                                    'lyrics': [],
+                                    'grace': False,
+                                    'beam': 'break',
+                                },
+                                {
+                                    'type': 'note',
+                                    'pitches': [{'step': 'A', 'octave': 4, 'alter': 0}],
+                                    'duration': '8',
+                                    'dots': 0,
+                                    'tuplet': None,
+                                    'tieStart': False,
+                                    'slurStart': [],
+                                    'slurEnd': [],
+                                    'articulations': [],
+                                    'ornaments': [],
+                                    'tremolo': 0,
+                                    'techniques': [],
+                                    'lyrics': [],
+                                    'grace': False,
+                                    'beam': 'join',
+                                },
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+    ]
+    req2 = urllib.request.Request(
+        f'{base_url}/api/project?{q}',
+        data=json.dumps(proj, ensure_ascii=False).encode('utf-8'),
+        headers={'Content-Type': 'application/json'},
+        method='POST',
+    )
+    with urllib.request.urlopen(req2) as resp2:
+        assert resp2.status == 200
+    with urllib.request.urlopen(f'{base_url}/api/project?{q}') as resp3:
+        reloaded2 = json.loads(resp3.read().decode('utf-8'))
+        ev0 = reloaded2['parts'][0]['measures'][0]['voices'][0]['events'][0]
+        assert ev0['beam'] == 'break'
+        assert ev0['pitches'][0] == {'step': 'G', 'octave': 4, 'alter': 1}
+
     # Reject path traversal
     bad_q = urllib.parse.urlencode({'path': '../outside.json'})
     bad_req = urllib.request.Request(

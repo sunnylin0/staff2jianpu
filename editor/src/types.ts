@@ -31,6 +31,7 @@ export interface NoteEvent {
 	techniques: string[];
 	lyrics: LyricEntry[];
 	grace: boolean;
+	beam?: 'auto' | 'break' | 'join';
 }
 
 export interface GlobalMeasure {

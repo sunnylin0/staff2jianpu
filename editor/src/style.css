@@ -232,7 +232,9 @@ button:hover {
 .context-menu {
   position: fixed;
   z-index: 50;
-  min-width: 168px;
+  min-width: 248px;
+  max-height: calc(100vh - 12px);
+  overflow-y: auto;
   background: #ffffff;
   border: 1px solid #c4cbd4;
   border-radius: 6px;
@@ -241,6 +243,32 @@ button:hover {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.ctx-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 2px 6px;
+}
+
+.ctx-row-label {
+  font-size: 11px;
+  color: #57606a;
+  min-width: 28px;
+}
+
+.context-menu button.ctx-mini {
+  text-align: center;
+  padding: 2px 6px;
+  font-size: 11px;
+  border: 1px solid #d0d7de;
+  background: #f6f8fa;
+}
+
+.context-menu button.ctx-mini:hover:not(:disabled) {
+  background: #eaeef2;
 }
 
 .context-menu[hidden] {
@@ -268,6 +296,34 @@ button:hover {
   line-height: 0;
 }
 
+.page-sheet svg .selectable {
+  cursor: pointer;
+  pointer-events: bounding-box;
+}
+
+.page-sheet svg .selectable[data-select-type='slur'],
+.page-sheet svg .selectable[data-select-type='tie'] {
+  pointer-events: stroke;
+}
+
+.page-sheet svg .selectable:hover {
+  outline: 1.5px solid #2f6feb;
+  outline-offset: 2px;
+  filter: drop-shadow(0 0 2px rgba(47, 111, 235, 0.35));
+}
+
+.page-sheet svg .selectable.is-selected {
+  outline: 2px solid #0969da;
+  outline-offset: 2px;
+  filter: drop-shadow(0 0 3px rgba(9, 105, 218, 0.6));
+}
+
+.ctx-sep {
+  border: 0;
+  border-top: 1px solid #e6ebf1;
+  margin: 2px 0;
+}
+
 .empty-hint {
   max-width: 560px;
   padding: 24px;
@@ -278,9 +334,35 @@ button:hover {
 }
 
 .status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
   padding: 6px 16px;
   font-size: 12px;
   background: #ffffff;
   border-top: 1px solid #d0d7de;
   color: #57606a;
+}
+
+.beat-issues {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.beat-chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: #ffebe9;
+  border: 1px solid #ff8182;
+  color: #cf222e;
+  cursor: pointer;
+}
+
+.beat-chip:hover {
+  background: #ffd8d3;
 }

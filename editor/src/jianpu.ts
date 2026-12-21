@@ -1,3 +1,4 @@
+import type { EditorSelection } from './editor';
 import {
 	DEFAULT_ACCIDENTAL_SIZE,
 	DEFAULT_NOTE_SIZE,
@@ -100,8 +101,11 @@ export function measureBeats(events: NoteEvent[]): number {
 function eventDurationTicks(ev: NoteEvent): number {
 	if (ev.grace) return 0;
 	let ticks = DURATION_TICKS[ev.duration] ?? 192;
-	if (ev.dots > 0) ticks = Math.round(ticks * 1.5);
-	if (ev.tuplet) ticks = Math.round((ticks * ev.tuplet.normal) / ev.tuplet.actual);
+	if (ev.dots === 1) ticks = Math.round(ticks * 1.5);
+	else if (ev.dots >= 2) ticks = Math.round(ticks * 1.75);
+	if (ev.tuplet && ev.tuplet.actual > 0) {
+		ticks = Math.round((ticks * ev.tuplet.normal) / ev.tuplet.actual);
+	}
 	return ticks;
 }
 
@@ -315,7 +319,7 @@ function buildTokensForEvents(
 		}
 	});
 
-	if (tokens.length === 0) return [{ kind: 'rest0', weight: 16, lyricHalfWidth: 0 }];
+	if (tokens.length === 0) return [{ kind: 'rest0', weight: 16, lyricHalfWidth: 0, eventIndex: 0 }];
 
 	// 將歌詞雙向剛體所需的超額間距換算為線權重（補償 1.15 行寬壓縮係數），供 auto 自動斷行與小節配置使用
 	if (includeLyrics) {
@@ -397,6 +401,7 @@ interface PlacedNoteMeta {
 	beatIndex: number;
 	isTuplet: boolean;
 	tupletKey: string | null;
+	beam?: 'auto' | 'break' | 'join';
 }
 
 interface SlurAnchor {
@@ -404,13 +409,67 @@ interface SlurAnchor {
 	lineIdx: number;
 	x: number;
 	y: number;
+	measureNo: number;
+	voiceIdx: number;
+	eventIdx: number;
+}
+
+export interface RenderSvgOptions {
+	selected?: EditorSelection | null;
+	invalidMeasures?: Set<number>;
 }
 
 function sameUnderlineGroup(a: PlacedNoteMeta, b: PlacedNoteMeta): boolean {
+	if (b.beam === 'break') return false;
+	if (b.beam === 'join') return true;
 	if (a.isTuplet || b.isTuplet) {
 		return a.tupletKey !== null && a.tupletKey === b.tupletKey;
 	}
 	return a.beatIndex === b.beatIndex;
+}
+
+function isSelectionActive(sel: EditorSelection | null | undefined, check: EditorSelection): boolean {
+	if (!sel || sel.kind !== check.kind || sel.partIdx !== check.partIdx) return false;
+	if (sel.kind === 'pitch' && check.kind === 'pitch') {
+		if (sel.measureNo !== check.measureNo || sel.voiceIdx !== check.voiceIdx) return false;
+		if (sel.wholeEvent)
+			return sel.eventIdx === check.eventIdx || Boolean(sel.range?.includes(check.eventIdx));
+		if (sel.range && sel.range.length > 1) return sel.range.includes(check.eventIdx);
+		return sel.eventIdx === check.eventIdx && sel.pitchIdx === check.pitchIdx;
+	}
+	if (sel.kind === 'key' && check.kind === 'key') return sel.measureNo === check.measureNo;
+	if (sel.kind === 'technique' && check.kind === 'technique') {
+		return (
+			sel.measureNo === check.measureNo &&
+			sel.voiceIdx === check.voiceIdx &&
+			sel.eventIdx === check.eventIdx &&
+			sel.index === check.index
+		);
+	}
+	if (sel.kind === 'articulation' && check.kind === 'articulation') {
+		return (
+			sel.measureNo === check.measureNo &&
+			sel.voiceIdx === check.voiceIdx &&
+			sel.eventIdx === check.eventIdx &&
+			sel.attr === check.attr
+		);
+	}
+	if (sel.kind === 'tie' && check.kind === 'tie') {
+		return (
+			sel.measureNo === check.measureNo && sel.voiceIdx === check.voiceIdx && sel.eventIdx === check.eventIdx
+		);
+	}
+	if (sel.kind === 'slur' && check.kind === 'slur') return sel.slurId === check.slurId;
+	if (sel.kind === 'text' && check.kind === 'text') {
+		if (sel.source === 'inserted') return sel.source === check.source && sel.index === check.index;
+		return sel.measureNo === check.measureNo && sel.source === check.source && sel.index === check.index;
+	}
+	return false;
+}
+
+/** 以 <g class="selectable"> 包裝可互動元素並附上目標定位屬性與選取框狀態。 */
+function wrapSelectable(inner: string, attrs: string, active = false): string {
+	return `<g class="selectable${active ? ' is-selected' : ''}" ${attrs}>${inner}</g>`;
 }
 
 function buildVisibleSlots(
@@ -618,11 +677,20 @@ function renderRightBarline(x: number, top: number, bottom: number, kind: BarLin
 	return `<line x1="${x.toFixed(1)}" y1="${top}" x2="${x.toFixed(1)}" y2="${bottom}" stroke="#111" stroke-width="0.7" />`;
 }
 
+interface SelectableNoteCtx {
+	partIdx: number;
+	measureNo: number;
+	voiceIdx: number;
+	evIdx: number;
+	selected?: EditorSelection | null;
+}
+
 function renderArticulationsAndTremolo(
 	centerX: number,
 	startTopY: number,
 	ev: NoteEvent,
 	artStyle: ElementStyle,
+	ctx?: SelectableNoteCtx,
 ): { svg: string; topY: number } {
 	const parts: string[] = [];
 	let topY = startTopY;
@@ -636,14 +704,33 @@ function renderArticulationsAndTremolo(
 	const strokeWidth10 = Number((1.0 * sc).toFixed(2));
 	const strokeWidth08 = Number((0.8 * sc).toFixed(2));
 
+	const wrapAttr = (inner: string, attr: string): string => {
+		if (!ctx) return inner;
+		const active = isSelectionActive(ctx.selected, {
+			kind: 'articulation',
+			partIdx: ctx.partIdx,
+			measureNo: ctx.measureNo,
+			voiceIdx: ctx.voiceIdx,
+			eventIdx: ctx.evIdx,
+			attr,
+		});
+		return wrapSelectable(
+			inner,
+			`data-select-type="articulation" data-measure-no="${ctx.measureNo}" data-voice-idx="${ctx.voiceIdx}" data-event-idx="${ctx.evIdx}" data-attr="${escapeXml(attr)}"`,
+			active,
+		);
+	};
+
 	if (ev.tremolo > 0) {
 		const strokesCount = Math.min(4, Math.max(1, ev.tremolo));
+		const tremParts: string[] = [];
 		for (let j = 0; j < strokesCount; j += 1) {
 			const y0 = topY - (4 + j * 2.4) * sc;
-			parts.push(
+			tremParts.push(
 				`<line x1="${(centerX - 3 * sc).toFixed(1)}" y1="${y0.toFixed(1)}" x2="${(centerX + 3 * sc).toFixed(1)}" y2="${(y0 - 2 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth09}" />`,
 			);
 		}
+		parts.push(wrapAttr(tremParts.join(''), 'tremolo'));
 		topY -= (4 + strokesCount * 2.4) * sc;
 	}
 
@@ -653,7 +740,7 @@ function renderArticulationsAndTremolo(
 		const p1 = `${(centerX - 1.8 * sc).toFixed(1)},${(topY - 5.5 * sc).toFixed(1)}`;
 		const p2 = `${(centerX + 1.8 * sc).toFixed(1)},${(topY - 5.5 * sc).toFixed(1)}`;
 		const p3 = `${centerX.toFixed(1)},${(topY - 1.5 * sc).toFixed(1)}`;
-		parts.push(`<polygon points="${p1} ${p2} ${p3}" fill="${stroke}" />`);
+		parts.push(wrapAttr(`<polygon points="${p1} ${p2} ${p3}" fill="${stroke}" />`, 'staccato'));
 		topY -= 7 * sc;
 	}
 
@@ -661,53 +748,105 @@ function renderArticulationsAndTremolo(
 	const hasTenuto = arts.includes('tenuto');
 	if (hasAccent && hasTenuto) {
 		parts.push(
-			`<text x="${centerX.toFixed(1)}" y="${(topY - 1.5 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9 * sc).toFixed(1)}"${artItalic}${artBold || ' font-weight="700"'} fill="${stroke}">&gt;</text>`,
+			wrapAttr(
+				`<text x="${centerX.toFixed(1)}" y="${(topY - 1.5 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9 * sc).toFixed(1)}"${artItalic}${artBold || ' font-weight="700"'} fill="${stroke}">&gt;</text>`,
+				'accent',
+			),
 		);
 		parts.push(
-			`<line x1="${(centerX - 3.2 * sc).toFixed(1)}" y1="${(topY - 8.5 * sc).toFixed(1)}" x2="${(centerX + 3.2 * sc).toFixed(1)}" y2="${(topY - 8.5 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth10}" />`,
+			wrapAttr(
+				`<line x1="${(centerX - 3.2 * sc).toFixed(1)}" y1="${(topY - 8.5 * sc).toFixed(1)}" x2="${(centerX + 3.2 * sc).toFixed(1)}" y2="${(topY - 8.5 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth10}" />`,
+				'tenuto',
+			),
 		);
 		topY -= 10.5 * sc;
 	} else if (hasTenuto) {
 		parts.push(
-			`<line x1="${(centerX - 3.2 * sc).toFixed(1)}" y1="${(topY - 2.5 * sc).toFixed(1)}" x2="${(centerX + 3.2 * sc).toFixed(1)}" y2="${(topY - 2.5 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth10}" />`,
+			wrapAttr(
+				`<line x1="${(centerX - 3.2 * sc).toFixed(1)}" y1="${(topY - 2.5 * sc).toFixed(1)}" x2="${(centerX + 3.2 * sc).toFixed(1)}" y2="${(topY - 2.5 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth10}" />`,
+				'tenuto',
+			),
 		);
 		topY -= 5 * sc;
 	} else if (hasAccent) {
 		parts.push(
-			`<text x="${centerX.toFixed(1)}" y="${(topY - 1.5 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9 * sc).toFixed(1)}"${artItalic}${artBold || ' font-weight="700"'} fill="${stroke}">&gt;</text>`,
+			wrapAttr(
+				`<text x="${centerX.toFixed(1)}" y="${(topY - 1.5 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9 * sc).toFixed(1)}"${artItalic}${artBold || ' font-weight="700"'} fill="${stroke}">&gt;</text>`,
+				'accent',
+			),
 		);
 		topY -= 7.5 * sc;
 	}
 
 	if (arts.includes('fermata')) {
-		parts.push(
-			`<path d="M ${(centerX - 5 * sc).toFixed(1)} ${(topY - 2.5 * sc).toFixed(1)} Q ${centerX.toFixed(1)} ${(topY - 10 * sc).toFixed(1)} ${(centerX + 5 * sc).toFixed(1)} ${(topY - 2.5 * sc).toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth09}" />`,
-		);
-		parts.push(
-			`<circle cx="${centerX.toFixed(1)}" cy="${(topY - 3.5 * sc).toFixed(1)}" r="${strokeWidth09}" fill="${stroke}" />`,
-		);
+		const fParts =
+			`<path d="M ${(centerX - 5 * sc).toFixed(1)} ${(topY - 2.5 * sc).toFixed(1)} Q ${centerX.toFixed(1)} ${(topY - 10 * sc).toFixed(1)} ${(centerX + 5 * sc).toFixed(1)} ${(topY - 2.5 * sc).toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth09}" />` +
+			`<circle cx="${centerX.toFixed(1)}" cy="${(topY - 3.5 * sc).toFixed(1)}" r="${strokeWidth09}" fill="${stroke}" />`;
+		parts.push(wrapAttr(fParts, 'fermata'));
 		topY -= 10 * sc;
 	}
 
 	if (orns.includes('trill') || arts.includes('trill')) {
 		parts.push(
-			`<text x="${centerX.toFixed(1)}" y="${(topY - 2 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(10 * sc).toFixed(1)}" font-style="italic"${artBold || ' font-weight="700"'} fill="${stroke}">tr</text>`,
+			wrapAttr(
+				`<text x="${centerX.toFixed(1)}" y="${(topY - 2 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(10 * sc).toFixed(1)}" font-style="italic"${artBold || ' font-weight="700"'} fill="${stroke}">tr</text>`,
+				'trill',
+			),
 		);
 		topY -= 10 * sc;
 	}
 	if (orns.includes('mordent') || arts.includes('mordent')) {
 		parts.push(
-			`<path d="M ${(centerX - 4 * sc).toFixed(1)} ${(topY - 4 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(-2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(-2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(2 * sc).toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth08}" />`,
+			wrapAttr(
+				`<path d="M ${(centerX - 4 * sc).toFixed(1)} ${(topY - 4 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(-2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(-2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(2 * sc).toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth08}" />`,
+				'mordent',
+			),
 		);
 		topY -= 8 * sc;
 	}
 	if (orns.includes('turn') || arts.includes('turn')) {
 		parts.push(
-			`<text x="${centerX.toFixed(1)}" y="${(topY - 2 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9.5 * sc).toFixed(1)}" font-style="italic"${artBold} fill="${stroke}">~</text>`,
+			wrapAttr(
+				`<text x="${centerX.toFixed(1)}" y="${(topY - 2 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9.5 * sc).toFixed(1)}" font-style="italic"${artBold} fill="${stroke}">~</text>`,
+				'turn',
+			),
 		);
 		topY -= 8 * sc;
 	}
 
+	return { svg: parts.join(''), topY };
+}
+
+/** 繪製音符上方指法／技巧記號並加上可點選外框標記。 */
+function renderTechniquesSvg(
+	centerX: number,
+	startTopY: number,
+	ev: NoteEvent,
+	ctx: SelectableNoteCtx,
+): { svg: string; topY: number } {
+	if (ev.techniques.length === 0) return { svg: '', topY: startTopY };
+	const parts: string[] = [];
+	let topY = startTopY;
+	ev.techniques.forEach((tech, tIdx) => {
+		const y = topY - 2;
+		const active = isSelectionActive(ctx.selected, {
+			kind: 'technique',
+			partIdx: ctx.partIdx,
+			measureNo: ctx.measureNo,
+			voiceIdx: ctx.voiceIdx,
+			eventIdx: ctx.evIdx,
+			index: tIdx,
+		});
+		const inner = `<text x="${centerX.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-family="'Microsoft JhengHei', sans-serif" font-size="8.5" fill="#333">${escapeXml(tech)}</text>`;
+		parts.push(
+			wrapSelectable(
+				inner,
+				`data-select-type="technique" data-measure-no="${ctx.measureNo}" data-voice-idx="${ctx.voiceIdx}" data-event-idx="${ctx.evIdx}" data-index="${tIdx}"`,
+				active,
+			),
+		);
+		topY -= 10;
+	});
 	return { svg: parts.join(''), topY };
 }
 
@@ -773,7 +912,8 @@ function renderBezierSlur(x0: number, y0: number, x1: number, y1: number): strin
 	const ay = Math.min(y0, y1) - 2;
 	const mx = (x0 + x1) / 2;
 	const cy = ay - Math.min(12, Math.max(6, (x1 - x0) * 0.14));
-	return `<path d="M ${x0.toFixed(1)} ${ay.toFixed(1)} Q ${mx.toFixed(1)} ${cy.toFixed(1)} ${x1.toFixed(1)} ${ay.toFixed(1)}" fill="none" stroke="#111" stroke-width="0.8" />`;
+	const d = `M ${x0.toFixed(1)} ${ay.toFixed(1)} Q ${mx.toFixed(1)} ${cy.toFixed(1)} ${x1.toFixed(1)} ${ay.toFixed(1)}`;
+	return `<path d="${d}" fill="none" stroke="transparent" stroke-width="9" /><path d="${d}" fill="none" stroke="#111" stroke-width="0.8" />`;
 }
 
 function formatFooterOctaveText(part: Part): string {
@@ -910,9 +1050,15 @@ function computeVoiceTokenLayout(
 	return solvePass();
 }
 
-export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): string[] {
+export function renderPartPagesSvg(
+	project: JianpuProject,
+	partIndex = 0,
+	options?: RenderSvgOptions,
+): string[] {
 	const part = project.parts[partIndex];
 	if (!part) return [];
+	const selected = options?.selected ?? null;
+	const invalidMeasures = options?.invalidMeasures;
 
 	const st = resolveStyles(project.styles);
 	const lyCfg = resolveLayout(project.layout);
@@ -1062,9 +1208,15 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 				const effectiveKey = resolveJianpuKey(part, measureNo, slot.globalMeasure.key);
 				const hitTop = Math.min(barTop, lineY);
 				const hitHeight = Math.max(barBottom - hitTop, line.lineHeight);
-				els.push(`<g class="measure-group" data-measure-no="${measureNo}">`);
+				const isInvalid = Boolean(invalidMeasures?.has(measureNo));
+				const rectFillAttr = isInvalid
+					? 'fill="rgba(209, 36, 47, 0.08)" stroke="#d1242f" stroke-width="0.9" stroke-dasharray="3 2"'
+					: 'fill="transparent"';
 				els.push(
-					`<rect x="${measureX0.toFixed(1)}" y="${hitTop.toFixed(1)}" width="${measureWidth.toFixed(1)}" height="${hitHeight.toFixed(1)}" fill="transparent" />`,
+					`<g class="measure-group${isInvalid ? ' measure-invalid' : ''}" data-measure-no="${measureNo}">`,
+				);
+				els.push(
+					`<rect x="${measureX0.toFixed(1)}" y="${hitTop.toFixed(1)}" width="${measureWidth.toFixed(1)}" height="${hitHeight.toFixed(1)}" ${rectFillAttr} />`,
 				);
 
 				if (slot.globalMeasure.section) {
@@ -1090,9 +1242,16 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 				}
 				if (slot.inlineKeyLabel) {
 					const kx = measureX0 + tokenOffset;
-					els.push(
-						`<text x="${kx.toFixed(1)}" y="${(baselineY - 1).toFixed(1)}" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="#111">${escapeXml(slot.inlineKeyLabel)}</text>`,
-					);
+					const keyText = `<text x="${kx.toFixed(1)}" y="${(baselineY - 1).toFixed(1)}" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="#111">${escapeXml(slot.inlineKeyLabel)}</text>`;
+					const canDeleteSeg = measureNo > 1 && part.jianpuKey.some((s) => s.from === measureNo);
+					if (canDeleteSeg) {
+						const keyActive = isSelectionActive(selected, { kind: 'key', partIdx: partIndex, measureNo });
+						els.push(
+							wrapSelectable(keyText, `data-select-type="key" data-measure-no="${measureNo}"`, keyActive),
+						);
+					} else {
+						els.push(keyText);
+					}
 					tokenOffset += 34 * unit;
 				}
 				if (slot.inlineTimeChange) {
@@ -1171,27 +1330,78 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 									break;
 								}
 							}
-							els.push(
-								renderGraceTokenSvg(
-									centerX,
-									rowBaselineY,
-									fontSize,
-									token.event,
-									effectiveKey,
-									part,
-									nextMainX,
-									st.accidental,
-								),
+							const graceSvg = renderGraceTokenSvg(
+								centerX,
+								rowBaselineY,
+								fontSize,
+								token.event,
+								effectiveKey,
+								part,
+								nextMainX,
+								st.accidental,
 							);
+							if (token.eventIndex !== undefined) {
+								const graceActive = isSelectionActive(selected, {
+									kind: 'pitch',
+									partIdx: partIndex,
+									measureNo,
+									voiceIdx,
+									eventIdx: token.eventIndex,
+									pitchIdx: 0,
+								});
+								els.push(
+									wrapSelectable(
+										graceSvg,
+										`data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${voiceIdx}" data-event-idx="${token.eventIndex}" data-pitch-idx="0"`,
+										graceActive,
+									),
+								);
+							} else {
+								els.push(graceSvg);
+							}
 						} else if (token.kind === 'rest0') {
-							els.push(
-								`<text x="${centerX.toFixed(1)}" y="${rowBaselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.note)}>0</text>`,
-							);
+							const rest0Text = `<text x="${centerX.toFixed(1)}" y="${rowBaselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.note)}>0</text>`;
+							if (token.eventIndex !== undefined) {
+								const restActive = isSelectionActive(selected, {
+									kind: 'pitch',
+									partIdx: partIndex,
+									measureNo,
+									voiceIdx,
+									eventIdx: token.eventIndex,
+									pitchIdx: 0,
+								});
+								els.push(
+									wrapSelectable(
+										rest0Text,
+										`data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${voiceIdx}" data-event-idx="${token.eventIndex}" data-pitch-idx="0"`,
+										restActive,
+									),
+								);
+							} else {
+								els.push(rest0Text);
+							}
 						} else if (token.kind === 'dash') {
 							const dashY = rowBaselineY - fontSize * 0.35;
-							els.push(
-								`<line x1="${(centerX - dashLen).toFixed(1)}" y1="${dashY.toFixed(1)}" x2="${(centerX + dashLen).toFixed(1)}" y2="${dashY.toFixed(1)}" stroke="${noteColor}" stroke-width="${dashStroke}" />`,
-							);
+							const dashLine = `<line x1="${(centerX - dashLen).toFixed(1)}" y1="${dashY.toFixed(1)}" x2="${(centerX + dashLen).toFixed(1)}" y2="${dashY.toFixed(1)}" stroke="${noteColor}" stroke-width="${dashStroke}" />`;
+							if (token.eventIndex !== undefined) {
+								const dashActive = isSelectionActive(selected, {
+									kind: 'pitch',
+									partIdx: partIndex,
+									measureNo,
+									voiceIdx,
+									eventIdx: token.eventIndex,
+									pitchIdx: 0,
+								});
+								els.push(
+									wrapSelectable(
+										dashLine,
+										`data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${voiceIdx}" data-event-idx="${token.eventIndex}" data-pitch-idx="0"`,
+										dashActive,
+									),
+								);
+							} else {
+								els.push(dashLine);
+							}
 						} else if (token.event) {
 							const ev = token.event;
 							const evIdx = token.eventIndex ?? 0;
@@ -1209,8 +1419,20 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 							let bottomLowDots = 0;
 
 							if (ev.type === 'rest') {
+								const restActive = isSelectionActive(selected, {
+									kind: 'pitch',
+									partIdx: partIndex,
+									measureNo,
+									voiceIdx,
+									eventIdx: evIdx,
+									pitchIdx: 0,
+								});
 								els.push(
-									`<text x="${centerX.toFixed(1)}" y="${rowBaselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.note)}>0</text>`,
+									wrapSelectable(
+										`<text x="${centerX.toFixed(1)}" y="${rowBaselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.note)}>0</text>`,
+										`data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${voiceIdx}" data-event-idx="${evIdx}" data-pitch-idx="0"`,
+										restActive,
+									),
 								);
 							} else {
 								let curNoteY = rowBaselineY;
@@ -1234,7 +1456,8 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 										curNoteY -= toneSize * 1.08 + extraGap;
 									}
 
-									els.push(
+									const pitchParts: string[] = [];
+									pitchParts.push(
 										`<text x="${centerX.toFixed(1)}" y="${curNoteY.toFixed(1)}" text-anchor="middle" ${styleAttrs(toneStyle)}>${digit.degree}</text>`,
 									);
 									if (accidentalText) {
@@ -1242,16 +1465,31 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 											idx === 0
 												? st.accidental.size
 												: Number((st.accidental.size * (toneSize / fontSize)).toFixed(1));
-										els.push(
+										pitchParts.push(
 											`<text x="${(centerX - toneSize * 0.36).toFixed(1)}" y="${(curNoteY - toneSize * 0.24).toFixed(1)}" text-anchor="end" ${styleAttrs(st.accidental, accSize)}>${accidentalText}</text>`,
 										);
 									}
 									const highDots = Math.max(0, digit.octave);
 									for (let d = 0; d < highDots; d += 1) {
-										els.push(
+										pitchParts.push(
 											`<circle cx="${centerX.toFixed(1)}" cy="${(curNoteY - toneSize * 0.88 - d * 2.8 * noteScale).toFixed(1)}" r="${dotRadius}" fill="${toneColor}" />`,
 										);
 									}
+									const pitchActive = isSelectionActive(selected, {
+										kind: 'pitch',
+										partIdx: partIndex,
+										measureNo,
+										voiceIdx,
+										eventIdx: evIdx,
+										pitchIdx: idx,
+									});
+									els.push(
+										wrapSelectable(
+											pitchParts.join(''),
+											`data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${voiceIdx}" data-event-idx="${evIdx}" data-pitch-idx="${idx}"`,
+											pitchActive,
+										),
+									);
 									topY = curNoteY - toneSize * 0.88 - highDots * 2.8 * noteScale;
 									prevHighDots = highDots;
 									if (digit.octave < 0 && idx === 0) bottomLowDots = -digit.octave;
@@ -1273,31 +1511,60 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 								);
 							}
 
-							const artRes = renderArticulationsAndTremolo(centerX, topY, ev, st.articulation);
+							const noteCtx: SelectableNoteCtx = {
+								partIdx: partIndex,
+								measureNo,
+								voiceIdx,
+								evIdx,
+								selected,
+							};
+							const artRes = renderArticulationsAndTremolo(centerX, topY, ev, st.articulation, noteCtx);
 							if (artRes.svg) els.push(artRes.svg);
 							topY = artRes.topY;
 
+							const techRes = renderTechniquesSvg(centerX, topY, ev, noteCtx);
+							if (techRes.svg) els.push(techRes.svg);
+							topY = techRes.topY;
+
 							if (pendingTieId !== null && ev.type !== 'rest') {
 								const entry = slurEndpoints.get(pendingTieId) ?? {};
-								entry.end = { pageIdx, lineIdx, x: centerX, y: topY };
+								entry.end = { pageIdx, lineIdx, x: centerX, y: topY, measureNo, voiceIdx, eventIdx: evIdx };
 								slurEndpoints.set(pendingTieId, entry);
 								pendingTieId = null;
 							}
-							if (ev.tieStart && ev.type !== 'rest' && ev.slurStart.length === 0) {
+							if (ev.tieStart && ev.type !== 'rest') {
 								autoTieSeq += 1;
 								const tieId = `__tie_${autoTieSeq}`;
-								slurEndpoints.set(tieId, { start: { pageIdx, lineIdx, x: centerX, y: topY } });
+								slurEndpoints.set(tieId, {
+									start: { pageIdx, lineIdx, x: centerX, y: topY, measureNo, voiceIdx, eventIdx: evIdx },
+								});
 								pendingTieId = tieId;
 							}
 
 							for (const sid of ev.slurStart) {
 								const entry = slurEndpoints.get(sid) ?? {};
-								entry.start = { pageIdx, lineIdx, x: centerX, y: topY };
+								entry.start = {
+									pageIdx,
+									lineIdx,
+									x: centerX,
+									y: topY - 2,
+									measureNo,
+									voiceIdx,
+									eventIdx: evIdx,
+								};
 								slurEndpoints.set(sid, entry);
 							}
 							for (const sid of ev.slurEnd) {
 								const entry = slurEndpoints.get(sid) ?? {};
-								entry.end = { pageIdx, lineIdx, x: centerX, y: topY };
+								entry.end = {
+									pageIdx,
+									lineIdx,
+									x: centerX,
+									y: topY - 2,
+									measureNo,
+									voiceIdx,
+									eventIdx: evIdx,
+								};
 								slurEndpoints.set(sid, entry);
 							}
 
@@ -1307,6 +1574,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 								beatIndex,
 								isTuplet: Boolean(ev.tuplet),
 								tupletKey,
+								beam: ev.beam,
 							});
 						}
 						tokenX += tokenWidth;
@@ -1374,45 +1642,78 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 					maxSlotBottomY = Math.max(maxSlotBottomY, voiceBottomY);
 				});
 
-				// 力度與表情文字依序分行，確保不與第一段歌詞重疊，支援單一字級覆寫
+				// 力度與表情文字依序分行，確保不與第一段歌詞重疊，支援單一字級覆寫與點選刪除
 				let bottomTextY = maxSlotBottomY + 10;
 				if (slot.partMeasure.dynamics.length > 0) {
 					let rowDynMax = st.dynamics.size;
-					for (const dyn of slot.partMeasure.dynamics) {
+					slot.partMeasure.dynamics.forEach((dyn, dIdx) => {
 						const dx = eventCenterXByIdx.get(dyn.at) ?? measureX0 + 8;
 						if (typeof dyn.size === 'number' && Number.isFinite(dyn.size) && dyn.size > rowDynMax) {
 							rowDynMax = dyn.size;
 						}
+						const active = isSelectionActive(selected, {
+							kind: 'text',
+							partIdx: partIndex,
+							measureNo,
+							source: 'dynamics',
+							index: dIdx,
+						});
 						els.push(
-							`<text x="${dx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.dynamics, dyn.size)}>${escapeXml(dyn.text)}</text>`,
+							wrapSelectable(
+								`<text x="${dx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.dynamics, dyn.size)}>${escapeXml(dyn.text)}</text>`,
+								`data-select-type="text" data-measure-no="${measureNo}" data-text-source="dynamics" data-index="${dIdx}"`,
+								active,
+							),
 						);
-					}
+					});
 					bottomTextY += stylesLineAdvance(rowDynMax);
 				}
 				if (slot.partMeasure.texts.length > 0) {
 					let rowTextMax = st.expression.size;
-					for (const txt of slot.partMeasure.texts) {
+					slot.partMeasure.texts.forEach((txt, tIdx) => {
 						const tx = eventCenterXByIdx.get(txt.at) ?? measureX0 + 8;
 						if (typeof txt.size === 'number' && Number.isFinite(txt.size) && txt.size > rowTextMax) {
 							rowTextMax = txt.size;
 						}
+						const active = isSelectionActive(selected, {
+							kind: 'text',
+							partIdx: partIndex,
+							measureNo,
+							source: 'measureText',
+							index: tIdx,
+						});
 						els.push(
-							`<text x="${tx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" ${styleAttrs(st.expression, txt.size)}>${escapeXml(txt.text)}</text>`,
+							wrapSelectable(
+								`<text x="${tx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" ${styleAttrs(st.expression, txt.size)}>${escapeXml(txt.text)}</text>`,
+								`data-select-type="text" data-measure-no="${measureNo}" data-text-source="measureText" data-index="${tIdx}"`,
+								active,
+							),
 						);
-					}
+					});
 					bottomTextY += stylesLineAdvance(rowTextMax);
 				}
 
 				// 小節錨定之插入文字
-				for (const it of project.texts ?? []) {
-					if (it.anchor !== 'measure' || it.measure !== measureNo) continue;
-					if (it.part && it.part !== part.id) continue;
+				(project.texts ?? []).forEach((it, itIdx) => {
+					if (it.anchor !== 'measure' || it.measure !== measureNo) return;
+					if (it.part && it.part !== part.id) return;
 					const ix = eventCenterXByIdx.get(it.at ?? 0) ?? measureX0 + 8;
 					const iy = baselineY + (it.dy ?? -16);
+					const active = isSelectionActive(selected, {
+						kind: 'text',
+						partIdx: partIndex,
+						measureNo,
+						source: 'inserted',
+						index: itIdx,
+					});
 					els.push(
-						`<text x="${ix.toFixed(1)}" y="${iy.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`,
+						wrapSelectable(
+							`<text x="${ix.toFixed(1)}" y="${iy.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`,
+							`data-select-type="text" data-measure-no="${measureNo}" data-text-source="inserted" data-index="${itIdx}"`,
+							active,
+						),
 					);
-				}
+				});
 
 				// 多段歌詞（置於音符／減時線／低音點／力度／表情之下，依 verse 分行對齊音符）
 				const lyricEvents = slot.partMeasure.voices[0]?.events ?? [];
@@ -1444,14 +1745,25 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 		});
 
 		// 頁面錨定插入文字
-		for (const it of project.texts ?? []) {
-			if (it.anchor !== 'page' || (it.page ?? 1) !== pageNo) continue;
+		(project.texts ?? []).forEach((it, itIdx) => {
+			if (it.anchor !== 'page' || (it.page ?? 1) !== pageNo) return;
 			const px = (it.x ?? 0.1) * pageWidth;
 			const py = (it.y ?? 0.92) * pageHeight;
+			const active = isSelectionActive(selected, {
+				kind: 'text',
+				partIdx: partIndex,
+				measureNo: 0,
+				source: 'inserted',
+				index: itIdx,
+			});
 			els.push(
-				`<text x="${px.toFixed(1)}" y="${py.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`,
+				wrapSelectable(
+					`<text x="${px.toFixed(1)}" y="${py.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`,
+					`data-select-type="text" data-measure-no="0" data-text-source="inserted" data-index="${itIdx}"`,
+					active,
+				),
 			);
-		}
+		});
 
 		if (lyCfg.showFooter) {
 			const footerY = pageHeight - Math.max(10, Math.min(marginBottom - 6, 24));
@@ -1464,18 +1776,32 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 		}
 	});
 
-	for (const { start, end } of slurEndpoints.values()) {
+	for (const [idKey, { start, end }] of slurEndpoints.entries()) {
 		if (!start && !end) continue;
+		const isTie = idKey.startsWith('__tie_');
+		const anchor = start ?? end!;
+		const selAttrs = isTie
+			? `data-select-type="tie" data-measure-no="${anchor.measureNo}" data-voice-idx="${anchor.voiceIdx}" data-event-idx="${anchor.eventIdx}"`
+			: `data-select-type="slur" data-slur-id="${escapeXml(idKey)}"`;
+		const active = isTie
+			? isSelectionActive(selected, {
+					kind: 'tie',
+					partIdx: partIndex,
+					measureNo: anchor.measureNo,
+					voiceIdx: anchor.voiceIdx,
+					eventIdx: anchor.eventIdx,
+				})
+			: isSelectionActive(selected, { kind: 'slur', partIdx: partIndex, slurId: idKey });
+
+		const pushArc = (pageIdx: number, x0: number, y0: number, x1: number, y1: number): void => {
+			pageElements[pageIdx]!.push(wrapSelectable(renderBezierSlur(x0, y0, x1, y1), selAttrs, active));
+		};
 		if (start && end && start.pageIdx === end.pageIdx && start.lineIdx === end.lineIdx) {
-			pageElements[start.pageIdx]!.push(renderBezierSlur(start.x, start.y, end.x, end.y));
+			pushArc(start.pageIdx, start.x, start.y, end.x, end.y);
 			continue;
 		}
-		if (start) {
-			pageElements[start.pageIdx]!.push(renderBezierSlur(start.x, start.y, staffEndX + 2, start.y));
-		}
-		if (end) {
-			pageElements[end.pageIdx]!.push(renderBezierSlur(staffStartX - 4, end.y, end.x, end.y));
-		}
+		if (start) pushArc(start.pageIdx, start.x, start.y, staffEndX + 2, start.y);
+		if (end) pushArc(end.pageIdx, staffStartX - 4, end.y, end.x, end.y);
 	}
 
 	return pageElements.map(

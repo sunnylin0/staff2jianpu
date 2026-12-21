@@ -18,6 +18,8 @@
       <button id="import-enc-btn" type="button">匯入 .enc</button>
       <input id="enc-file-input" type="file" accept=".enc" hidden />
       <button id="save-project-btn" type="button">儲存專案</button>
+      <button id="undo-btn" type="button" disabled title="復原 (Ctrl+Z)">復原</button>
+      <button id="redo-btn" type="button" disabled title="重做 (Ctrl+Y)">重做</button>
       <label class="control">
         分部：
         <select id="part-select"></select>
@@ -144,8 +146,62 @@
       <div id="ctx-measure-title" class="ctx-title">第 1 小節</div>
       <button id="ctx-sysbreak-btn" type="button">設定手動換行</button>
       <button id="ctx-pagebreak-btn" type="button">設定手動換頁</button>
+      <hr class="ctx-sep" />
+      <button id="ctx-whole-event-btn" type="button" data-ctx-role="pitch">選取整顆音符／和弦事件</button>
+      <div class="ctx-row" data-ctx-role="pitch">
+        <span class="ctx-row-label">改音</span>
+        <button type="button" class="ctx-mini" data-ctx-action="pitch" data-ctx-arg="1">1</button>
+        <button type="button" class="ctx-mini" data-ctx-action="pitch" data-ctx-arg="2">2</button>
+        <button type="button" class="ctx-mini" data-ctx-action="pitch" data-ctx-arg="3">3</button>
+        <button type="button" class="ctx-mini" data-ctx-action="pitch" data-ctx-arg="4">4</button>
+        <button type="button" class="ctx-mini" data-ctx-action="pitch" data-ctx-arg="5">5</button>
+        <button type="button" class="ctx-mini" data-ctx-action="pitch" data-ctx-arg="6">6</button>
+        <button type="button" class="ctx-mini" data-ctx-action="pitch" data-ctx-arg="7">7</button>
+        <button type="button" class="ctx-mini" data-ctx-action="pitch" data-ctx-arg="0">0</button>
+      </div>
+      <div class="ctx-row" data-ctx-role="pitch">
+        <span class="ctx-row-label">和弦</span>
+        <button type="button" class="ctx-mini" data-ctx-action="chord" data-ctx-arg="1">+1</button>
+        <button type="button" class="ctx-mini" data-ctx-action="chord" data-ctx-arg="2">+2</button>
+        <button type="button" class="ctx-mini" data-ctx-action="chord" data-ctx-arg="3">+3</button>
+        <button type="button" class="ctx-mini" data-ctx-action="chord" data-ctx-arg="4">+4</button>
+        <button type="button" class="ctx-mini" data-ctx-action="chord" data-ctx-arg="5">+5</button>
+        <button type="button" class="ctx-mini" data-ctx-action="chord" data-ctx-arg="6">+6</button>
+        <button type="button" class="ctx-mini" data-ctx-action="chord" data-ctx-arg="7">+7</button>
+      </div>
+      <div class="ctx-row" data-ctx-role="pitch">
+        <button type="button" class="ctx-mini" data-ctx-action="oct" data-ctx-arg="1">↑八度</button>
+        <button type="button" class="ctx-mini" data-ctx-action="oct" data-ctx-arg="-1">↓八度</button>
+        <button type="button" class="ctx-mini" data-ctx-action="dur" data-ctx-arg="1">+時值</button>
+        <button type="button" class="ctx-mini" data-ctx-action="dur" data-ctx-arg="-1">−時值</button>
+        <button type="button" class="ctx-mini" data-ctx-action="dot">附點 .</button>
+      </div>
+      <div class="ctx-row" data-ctx-role="pitch">
+        <span class="ctx-row-label">升降</span>
+        <button type="button" class="ctx-mini" data-ctx-action="acc" data-ctx-arg="sharp">♯ 升</button>
+        <button type="button" class="ctx-mini" data-ctx-action="acc" data-ctx-arg="flat">♭ 降</button>
+        <button type="button" class="ctx-mini" data-ctx-action="acc" data-ctx-arg="natural">♮ 還原</button>
+      </div>
+      <hr class="ctx-sep" />
+      <button id="ctx-beam-break-btn" type="button" data-ctx-role="pitch" data-ctx-action="beam" data-ctx-arg="break">斷開減時線 (Shift+B)</button>
+      <button id="ctx-beam-join-btn" type="button" data-ctx-role="pitch" data-ctx-action="beam" data-ctx-arg="join">結合減時線</button>
+      <button id="ctx-beam-auto-btn" type="button" data-ctx-role="pitch" data-ctx-action="beam" data-ctx-arg="auto">恢復自動減時線</button>
+      <hr class="ctx-sep" />
+      <button id="ctx-tie-btn" type="button" data-ctx-role="pitch" data-ctx-action="tie">連結線 (T)</button>
+      <button id="ctx-slur-btn" type="button" data-ctx-role="pitch" data-ctx-action="slur">圓滑線 (S)</button>
+      <button id="ctx-tuplet-btn" type="button" data-ctx-role="pitch" data-ctx-action="tuplet">三連音 (3)</button>
+      <button id="ctx-accent-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="accent">重音 (A)</button>
+      <button id="ctx-staccato-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="staccato">斷奏 (Shift+.)</button>
+      <button id="ctx-tenuto-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="tenuto">保持音 (_)</button>
+      <button id="ctx-tremolo-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="tremolo">輪指 (R)</button>
+      <hr class="ctx-sep" />
+      <button id="ctx-insert-btn" type="button" data-ctx-role="pitch" data-ctx-action="insert">插入音符 (Insert)</button>
+      <button id="ctx-delete-btn" type="button">刪除選取元素 (Delete)</button>
     </div>
-    <footer id="status-bar" class="status-bar">準備就緒</footer>
+    <footer id="status-bar" class="status-bar">
+      <span id="status-info">準備就緒</span>
+      <div id="beat-issues" class="beat-issues"></div>
+    </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
