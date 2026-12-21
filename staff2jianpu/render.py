@@ -31,6 +31,9 @@ PW, PH = 595, 842
 ML, MR = 42, 42
 FS = 12.5          # 數字字級
 DIG_W = FS * 0.55
+ACC_FS = 10.0      # 臨時升降記號字級
+ACC_GAP = 4.8      # 升降記號右緣距主音左緣
+ACC_W = ACC_FS * 0.62
 UL_GAP = 2.6       # 減時線間距
 FONT = 'hebo'
 
@@ -89,22 +92,37 @@ def ev_tokens(m):
                 toks.append(('rest0', 16.0, e, k))
             continue
         has_acc = any(acc for _, _, acc in _resolve_event_digits(e, m['key'], measure_acc))
-        acc_pad = 11.5 if has_acc else 0.0
         d = e['dur']
         if d >= 1 and not e.get('tuplet'):
             base_q = d * F(2, 3) if e.get('dotted') else d
-            toks.append(('main', (16.0 if not e.get('dotted') else 20.0) + acc_pad, e, acc_pad))
+            base_w = 16.0 if not e.get('dotted') else 20.0
+        else:
+            nlv = underline_count(e)
+            base_w = {1: 11.5, 2: 9.8, 3: 8.6}.get(nlv, 8.0)
+            if e.get('dotted'):
+                base_w += 4.0
+
+        # 僅在相鄰音距不足容納 ACC_W 時補齊短缺寬度，寬音符不額外撐寬
+        acc_pad = 0.0
+        if has_acc:
+            prev_tok = toks[-1] if toks else None
+            prev_e = prev_tok[2] if prev_tok and len(prev_tok) > 2 else None
+            prev_dotted = bool(prev_e and prev_e.get('dotted') and prev_e['dur'] < 2)
+            left_ext = DIG_W / 2 + ACC_GAP + ACC_W
+            prev_right = (DIG_W / 2 + (3.6 if prev_dotted else 0.0)) if prev_tok else 0.0
+            needed_dist = (prev_right + 1.8 + left_ext) if prev_tok else (1.2 + left_ext)
+            natural_dist = (prev_tok[1] / 2 if prev_tok else 0.0) + base_w / 2
+            acc_pad = max(0.0, needed_dist * 1.15 - natural_dist)
+
+        if d >= 1 and not e.get('tuplet'):
+            toks.append(('main', base_w + acc_pad, e, acc_pad, has_acc))
             for _k in range(int(base_q) - 1):
                 toks.append(('dash', 15.0, e))
             if e.get('dotted') and base_q >= 2:
                 # 附點二分音符 = 再一個延長線
                 toks.append(('dash', 15.0, e))
         else:
-            nlv = underline_count(e)
-            w = {1: 11.5, 2: 9.8, 3: 8.6}.get(nlv, 8.0)
-            if e.get('dotted'):
-                w += 4.0
-            toks.append(('main', w + acc_pad, e, acc_pad))
+            toks.append(('main', base_w + acc_pad, e, acc_pad, has_acc))
     return toks
 
 
@@ -260,24 +278,46 @@ def render(ms, meta, out_path):
                 page.insert_text((x + w / 2 - 3, base - 10), str(m['multirest']), fontsize=10, fontname='hebo')
                 x += w
             tok_list = mtoks[mi]
-            acc_offsets = []
-            for ti, tok in enumerate(tok_list):
-                if tok[0] != 'main' or not tok[3]:
-                    acc_offsets.append(0.0)
-                    continue
-                prev_e = tok_list[ti - 1][2] if ti > 0 and len(tok_list[ti - 1]) > 2 else None
-                prev_dotted = bool(prev_e and prev_e.get('dotted') and prev_e['dur'] < 2)
-                acc_offsets.append(13.5 + (2.5 if prev_dotted else 0.0))
-            total_acc_px = sum(acc_offsets)
             raw_meas_w = (weights[mi] - 8.0) * unit
             body_w_sum = sum(
                 max(1.0, tok[1] - (tok[3] if tok[0] == 'main' else 0.0))
                 for tok in tok_list
                 if tok[0] != 'multi'
             )
+            acc_offsets = [0.0] * len(tok_list)
+            for _it in range(3):
+                used_px = sum(acc_offsets)
+                b_unit = max(0.0, raw_meas_w - used_px) / max(body_w_sum, 1.0)
+                cur_x = x
+                changed = False
+                for ti, tok in enumerate(tok_list):
+                    if tok[0] == 'multi':
+                        continue
+                    body_wt = tok[1] - (tok[3] if tok[0] == 'main' else 0.0)
+                    l_pad = acc_offsets[ti]
+                    b_px = body_wt * b_unit
+                    cx_sim = cur_x + l_pad + b_px / 2
+                    if tok[0] == 'main' and tok[4]:
+                        left_ext = DIG_W / 2 + ACC_GAP + ACC_W
+                        if ti == 0:
+                            min_cx = x + 1.2 + left_ext
+                        else:
+                            prev_e = tok_list[ti - 1][2] if len(tok_list[ti - 1]) > 2 else None
+                            prev_dotted = bool(prev_e and prev_e.get('dotted') and prev_e['dur'] < 2)
+                            prev_right = DIG_W / 2 + (3.6 if prev_dotted else 0.0)
+                            prev_body_wt = tok_list[ti - 1][1] - (tok_list[ti - 1][3] if tok_list[ti - 1][0] == 'main' else 0.0)
+                            prev_cx = cur_x - (prev_body_wt * b_unit) / 2
+                            min_cx = prev_cx + prev_right + 1.8 + left_ext
+                        if cx_sim < min_cx:
+                            acc_offsets[ti] += min_cx - cx_sim
+                            changed = True
+                    cur_x += l_pad + b_px
+                if not changed:
+                    break
+            total_acc_px = sum(acc_offsets)
             acc_scale_down = (
-                (raw_meas_w * 0.65) / total_acc_px
-                if total_acc_px > raw_meas_w * 0.65 > 0
+                (raw_meas_w * 0.90) / total_acc_px
+                if total_acc_px > raw_meas_w * 0.90 > 0
                 else 1.0
             )
             body_unit = (
@@ -310,7 +350,7 @@ def render(ms, meta, out_path):
                         yy = base - k * FS * 1.05 - (2.6 if (k > 0 and digs[k - 1][1] > 0) else 0) - (2.6 if (k > 0 and o < 0) else 0)
                         page.insert_text((cx - DIG_W / 2, yy), str(d), fontsize=FS, fontname=FONT)
                         if acc:
-                            page.insert_text((cx - DIG_W / 2 - 4.8, yy - FS * 0.42), acc, fontsize=10.0, fontname='tibo' if acc == 'b' else 'hebo')
+                            page.insert_text((cx - DIG_W / 2 - ACC_GAP, yy - FS * 0.42), acc, fontsize=ACC_FS, fontname='tibo' if acc == 'b' else 'hebo')
                         # 高音點
                         for j in range(max(o, 0)):
                             page.draw_circle((cx, yy - FS * 0.82 - 1.2 - j * 2.8), 0.95, color=None, fill=(0, 0, 0))

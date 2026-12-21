@@ -4,148 +4,148 @@ export type BarLineLeft = 'normal' | 'repeatStart';
 export type BarLineRight = 'normal' | 'double' | 'repeatEnd' | 'final';
 
 export interface CanonicalPitch {
-  step: PitchStep;
-  octave: number;
-  alter: number;
+	step: PitchStep;
+	octave: number;
+	alter: number;
 }
 
 export interface LyricEntry {
-  verse: number;
-  text: string;
-  syllabic: 'single' | 'begin' | 'middle' | 'end';
-  extend?: boolean;
+	verse: number;
+	text: string;
+	syllabic: 'single' | 'begin' | 'middle' | 'end';
+	extend?: boolean;
 }
 
 export interface NoteEvent {
-  type: 'note' | 'rest' | 'chord';
-  pitches: CanonicalPitch[];
-  duration: DurationValue;
-  dots: number;
-  tuplet: { actual: number; normal: number; id: string } | null;
-  tieStart: boolean;
-  slurStart: string[];
-  slurEnd: string[];
-  articulations: string[];
-  ornaments?: string[];
-  tremolo: number;
-  techniques: string[];
-  lyrics: LyricEntry[];
-  grace: boolean;
+	type: 'note' | 'rest' | 'chord';
+	pitches: CanonicalPitch[];
+	duration: DurationValue;
+	dots: number;
+	tuplet: { actual: number; normal: number; id: string } | null;
+	tieStart: boolean;
+	slurStart: string[];
+	slurEnd: string[];
+	articulations: string[];
+	ornaments?: string[];
+	tremolo: number;
+	techniques: string[];
+	lyrics: LyricEntry[];
+	grace: boolean;
 }
 
 export interface GlobalMeasure {
-  no: number;
-  time: [number, number];
-  key: number;
-  tempo: { beat: string; bpm: number } | null;
-  barLeft: BarLineLeft;
-  barRight: BarLineRight;
-  volta: string | null;
-  section: string | null;
+	no: number;
+	time: [number, number];
+	key: number;
+	tempo: { beat: string; bpm: number } | null;
+	barLeft: BarLineLeft;
+	barRight: BarLineRight;
+	volta: string | null;
+	section: string | null;
 }
 
 export interface JianpuKeySegment {
-  from: number;
-  mode: 'follow' | 'fixed';
-  key?: number;
+	from: number;
+	mode: 'follow' | 'fixed';
+	key?: number;
 }
 
 export interface PartMeasure {
-  no: number;
-  multiRest: number | null;
-  voices: Array<{ events: NoteEvent[] }>;
-  dynamics: Array<{ at: number; text: string; size?: number | null }>;
-  texts: Array<{ at: number; text: string; class?: string; size?: number | null }>;
-  sysBreak?: boolean;
-  manualBreak?: boolean;
-  pageBreak?: boolean;
+	no: number;
+	multiRest: number | null;
+	voices: Array<{ events: NoteEvent[] }>;
+	dynamics: Array<{ at: number; text: string; size?: number | null }>;
+	texts: Array<{ at: number; text: string; class?: string; size?: number | null }>;
+	sysBreak?: boolean;
+	manualBreak?: boolean;
+	pageBreak?: boolean;
 }
 
 export interface Part {
-  id: string;
-  name: string;
-  octaveBase: string;
-  octaveShift: number;
-  jianpuKey: JianpuKeySegment[];
-  measures: PartMeasure[];
+	id: string;
+	name: string;
+	octaveBase: string;
+	octaveShift: number;
+	jianpuKey: JianpuKeySegment[];
+	measures: PartMeasure[];
 }
 
 export type StyleCategoryKey =
-  | 'note'
-  | 'accidental'
-  | 'chord'
-  | 'measureNo'
-  | 'title'
-  | 'subtitle'
-  | 'partName'
-  | 'composer'
-  | 'info'
-  | 'section'
-  | 'expression'
-  | 'dynamics'
-  | 'lyric'
-  | 'articulation'
-  | 'inserted'
-  | 'footer';
+	| 'note'
+	| 'accidental'
+	| 'chord'
+	| 'measureNo'
+	| 'title'
+	| 'subtitle'
+	| 'partName'
+	| 'composer'
+	| 'info'
+	| 'section'
+	| 'expression'
+	| 'dynamics'
+	| 'lyric'
+	| 'articulation'
+	| 'inserted'
+	| 'footer';
 
 export interface ElementStyle {
-  size: number;
-  font: string;
-  color: string;
-  bold: boolean;
-  italic: boolean;
+	size: number;
+	font: string;
+	color: string;
+	bold: boolean;
+	italic: boolean;
 }
 
 export interface ProjectLayout {
-  paper: string;
-  orientation: string;
-  lineBreakMode: 'source' | 'fixed' | 'auto';
-  barsPerLine?: number;
-  margins?: {
-    top: number;
-    bottom: number;
-    left: number;
-    right: number;
-  };
-  lineGap?: number;
-  lyricSpacing?: number;
-  showHeader?: boolean;
-  showFooter?: boolean;
+	paper: string;
+	orientation: string;
+	lineBreakMode: 'source' | 'fixed' | 'auto';
+	barsPerLine?: number;
+	margins?: {
+		top: number;
+		bottom: number;
+		left: number;
+		right: number;
+	};
+	lineGap?: number;
+	lyricSpacing?: number;
+	showHeader?: boolean;
+	showFooter?: boolean;
 }
 
 export interface StyleTemplate {
-  name: string;
-  styles: Record<string, number | Partial<ElementStyle>>;
-  layout: ProjectLayout;
+	name: string;
+	styles: Record<string, number | Partial<ElementStyle>>;
+	layout: ProjectLayout;
 }
 
 export interface JianpuProject {
-  format: 'jianpu-project';
-  version: 1;
-  meta: {
-    title: string;
-    subtitle?: string;
-    composer: string;
-    source: string;
-    sourceApp: string;
-  };
-  global: {
-    measures: GlobalMeasure[];
-  };
-  parts: Part[];
-  texts: Array<{
-    anchor: 'measure' | 'page';
-    part?: string;
-    measure?: number;
-    at?: number;
-    dy?: number;
-    page?: number;
-    x?: number;
-    y?: number;
-    text: string;
-    class?: string;
-    size?: number | null;
-  }>;
-  styles: Record<string, number | Partial<ElementStyle>>;
-  layout: ProjectLayout;
+	format: 'jianpu-project';
+	version: 1;
+	meta: {
+		title: string;
+		subtitle?: string;
+		composer: string;
+		source: string;
+		sourceApp: string;
+	};
+	global: {
+		measures: GlobalMeasure[];
+	};
+	parts: Part[];
+	texts: Array<{
+		anchor: 'measure' | 'page';
+		part?: string;
+		measure?: number;
+		at?: number;
+		dy?: number;
+		page?: number;
+		x?: number;
+		y?: number;
+		text: string;
+		class?: string;
+		size?: number | null;
+	}>;
+	styles: Record<string, number | Partial<ElementStyle>>;
+	layout: ProjectLayout;
 }

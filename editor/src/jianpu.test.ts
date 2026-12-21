@@ -426,7 +426,9 @@ describe('renderPartPagesSvg', () => {
 		const svg = renderPartPagesSvg(project, 0)[0]!;
 		// 第 1 層減時線（水平且 stroke-width="0.9"）：4 個八分音符分成 2 拍，應合併為 2 條橫線而非 4 條斷線
 		const underlines = [
-			...svg.matchAll(/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)" stroke="#111" stroke-width="0\.9" \/>/g),
+			...svg.matchAll(
+				/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)" stroke="#111" stroke-width="0\.9" \/>/g,
+			),
 		].filter((m) => m[2] === m[4]);
 		expect(underlines).toHaveLength(2);
 		expect(Number(underlines[0]![3]) - Number(underlines[0]![1])).toBeGreaterThan(20);
@@ -637,8 +639,26 @@ describe('renderPartPagesSvg', () => {
 			meta: { title: '反覆測試', composer: '', source: '', sourceApp: 'Encore' },
 			global: {
 				measures: [
-					{ no: 1, time: [4, 4], key: 0, tempo: null, barLeft: 'normal', barRight: 'normal', volta: null, section: null },
-					{ no: 2, time: [4, 4], key: 0, tempo: null, barLeft: 'repeatStart', barRight: 'repeatEnd', volta: null, section: null },
+					{
+						no: 1,
+						time: [4, 4],
+						key: 0,
+						tempo: null,
+						barLeft: 'normal',
+						barRight: 'normal',
+						volta: null,
+						section: null,
+					},
+					{
+						no: 2,
+						time: [4, 4],
+						key: 0,
+						tempo: null,
+						barLeft: 'repeatStart',
+						barRight: 'repeatEnd',
+						volta: null,
+						section: null,
+					},
 					...Array.from({ length: 15 }, (_, k) => ({
 						no: 3 + k,
 						time: [4, 4] as [number, number],
@@ -718,8 +738,26 @@ describe('renderPartPagesSvg', () => {
 			meta: { title: '進階記號', composer: '', source: '', sourceApp: 'Encore' },
 			global: {
 				measures: [
-					{ no: 1, time: [4, 4], key: 0, tempo: null, barLeft: 'normal', barRight: 'normal', volta: null, section: null },
-					{ no: 2, time: [4, 4], key: 0, tempo: null, barLeft: 'normal', barRight: 'final', volta: null, section: null },
+					{
+						no: 1,
+						time: [4, 4],
+						key: 0,
+						tempo: null,
+						barLeft: 'normal',
+						barRight: 'normal',
+						volta: null,
+						section: null,
+					},
+					{
+						no: 2,
+						time: [4, 4],
+						key: 0,
+						tempo: null,
+						barLeft: 'normal',
+						barRight: 'final',
+						volta: null,
+						section: null,
+					},
 				],
 			},
 			parts: [
@@ -777,7 +815,9 @@ describe('renderPartPagesSvg', () => {
 		).toBe(true);
 		// 4. 雙聲部分層：第 2 小節 voice 0 (degree 3) 與 voice 1 (degree 1，y 不同層級且位於下方)
 		const m2Top = /<text x="([\d.]+)" y="([\d.]+)"[^>]*font-size="12\.5"[^>]*>3<\/text>/.exec(svg);
-		const lowMatches = [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/g)];
+		const lowMatches = [
+			...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/g),
+		];
 		expect(m2Top && lowMatches.length >= 1).toBe(true);
 		expect(Number(lowMatches[0]![2])).toBeGreaterThan(Number(m2Top![2]) + 14);
 	});
@@ -853,7 +893,9 @@ describe('renderPartPagesSvg', () => {
 		};
 
 		const svg = renderPartPagesSvg(project, 0)[0]!;
-		const prevX = Number(/data-measure-no="1".*?<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/.exec(svg)![1]);
+		const prevX = Number(
+			/data-measure-no="1".*?<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/.exec(svg)![1],
+		);
 		const prevDotX = Number(/<circle cx="([\d.]+)"[^>]*r="1\.1"/.exec(svg)![1]);
 		const accRightX = Number(/<text x="([\d.]+)"[^>]*font-size="10\.5"[^>]*>♯<\/text>/.exec(svg)![1]);
 		const sharpX = Number(/<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>4<\/text>/.exec(svg)![1]);
@@ -871,11 +913,45 @@ describe('renderPartPagesSvg', () => {
 		const largeAccSvg = renderPartPagesSvg(project, 0)[0]!;
 		expect(largeAccSvg).toContain('font-size="16"');
 		expect(largeAccSvg).toContain('fill="#b00020"');
-		const largePrevX = Number(/data-measure-no="1".*?<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/.exec(largeAccSvg)![1]);
+		const largePrevX = Number(
+			/data-measure-no="1".*?<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/.exec(largeAccSvg)![1],
+		);
 		const largePrevDotX = Number(/<circle cx="([\d.]+)"[^>]*r="1\.1"/.exec(largeAccSvg)![1]);
-		const largeAccRightX = Number(/<text x="([\d.]+)"[^>]*font-size="16"[^>]*>♯<\/text>/.exec(largeAccSvg)![1]);
-		expect(largeAccRightX - 10.0 - Math.max(largePrevX + 4.0, largePrevDotX + 1.1)).toBeGreaterThanOrEqual(1.0);
+		const largeAccRightX = Number(
+			/<text x="([\d.]+)"[^>]*font-size="16"[^>]*>♯<\/text>/.exec(largeAccSvg)![1],
+		);
+		expect(largeAccRightX - 10.0 - Math.max(largePrevX + 4.0, largePrevDotX + 1.1)).toBeGreaterThanOrEqual(
+			1.0,
+		);
 		delete project.styles.accidental;
+
+		// 寬鬆四分音符小節本身已足夠容納升降記號，不應額外撐出過寬空白
+		const quarterProj: JianpuProject = {
+			...project,
+			global: { measures: [{ ...measures[0]!, barRight: 'final' }] },
+			parts: [
+				{
+					...project.parts[0]!,
+					measures: [
+						{
+							no: 1,
+							multiRest: null,
+							voices: [{ events: [mk('C', '4', 0), mk('F', '4', 1), mk('G', '4', 0), mk('A', '4', 0)] }],
+							dynamics: [],
+							texts: [],
+						},
+					],
+				},
+			],
+			styles: {},
+			layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+		};
+		const quarterSvg = renderPartPagesSvg(quarterProj, 0)[0]!;
+		const q1X = Number(/<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/.exec(quarterSvg)![1]);
+		const q4X = Number(/<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>4<\/text>/.exec(quarterSvg)![1]);
+		const q5X = Number(/<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>5<\/text>/.exec(quarterSvg)![1]);
+		// #4 不應比正常無升降的 4->5 間距被撐大太多（兩者幾乎等寬）
+		expect(Math.abs(q4X - q1X - (q5X - q4X))).toBeLessThan(2);
 
 		// 高密度 16 分音符含臨時升／降／還原記號時同樣不可重疊
 		const dense16Events = [
@@ -904,8 +980,12 @@ describe('renderPartPagesSvg', () => {
 			],
 		};
 		const denseSvg = renderPartPagesSvg(denseProj, 0)[0]!;
-		const m1First1 = Number(/data-measure-no="1".*?<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/.exec(denseSvg)![1]);
-		const m1FirstSharpRight = Number(/data-measure-no="1".*?<text x="([\d.]+)"[^>]*text-anchor="end"[^>]*>♯<\/text>/.exec(denseSvg)![1]);
+		const m1First1 = Number(
+			/data-measure-no="1".*?<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/.exec(denseSvg)![1],
+		);
+		const m1FirstSharpRight = Number(
+			/data-measure-no="1".*?<text x="([\d.]+)"[^>]*text-anchor="end"[^>]*>♯<\/text>/.exec(denseSvg)![1],
+		);
 		expect(denseSvg).toContain('>♮<');
 		expect(denseSvg).toContain('>♭<');
 		expect(m1FirstSharpRight - 6.5 - (m1First1 + 4.0)).toBeGreaterThanOrEqual(1.0);
@@ -916,7 +996,12 @@ describe('renderPartPagesSvg', () => {
 			step: 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B',
 			duration: '2' | '4' | '8' | '16',
 			word: string,
-			opts?: { alter?: number; dots?: number; grace?: boolean; syllabic?: 'single' | 'begin' | 'middle' | 'end' },
+			opts?: {
+				alter?: number;
+				dots?: number;
+				grace?: boolean;
+				syllabic?: 'single' | 'begin' | 'middle' | 'end';
+			},
 		) => ({
 			type: 'note' as const,
 			pitches: [{ step, octave: 4, alter: opts?.alter ?? 0 }],
@@ -930,9 +1015,7 @@ describe('renderPartPagesSvg', () => {
 			ornaments: [],
 			tremolo: 0,
 			techniques: [],
-			lyrics: word
-				? [{ verse: 1, text: word, syllabic: opts?.syllabic ?? 'single' }]
-				: [],
+			lyrics: word ? [{ verse: 1, text: word, syllabic: opts?.syllabic ?? 'single' }] : [],
 			grace: opts?.grace ?? false,
 		});
 
@@ -986,14 +1069,17 @@ describe('renderPartPagesSvg', () => {
 		const svg = renderPartPagesSvg(project, 0)[0]!;
 		// 第 1 小節中 'bright' (left/right centered) 與緊鄰 'night'，以及 'night'、'wonder-'、'land' 不可重疊
 		const words = ['bright', 'night', 'wonder-', 'land', 'forever'] as const;
-		const xs = words.map(
-			(w) => Number(new RegExp(`data-measure-no="1".*?<text x="([\\d.]+)"[^>]*>${w}<\\/text>`).exec(svg)![1]),
+		const xs = words.map((w) =>
+			Number(new RegExp(`data-measure-no="1".*?<text x="([\\d.]+)"[^>]*>${w}<\\/text>`).exec(svg)![1]),
 		);
 		const lyricSize = 9.5;
 		for (let i = 1; i < words.length; i += 1) {
 			const prevHalf = estimateTextWidth(words[i - 1]!, lyricSize) / 2;
 			const curHalf = estimateTextWidth(words[i]!, lyricSize) / 2;
-			expect(xs[i]! - xs[i - 1]!, `pair ${i} (${words[i - 1]}->${words[i]}) xs=${JSON.stringify(xs)}`).toBeGreaterThanOrEqual(prevHalf + curHalf + 2.0);
+			expect(
+				xs[i]! - xs[i - 1]!,
+				`pair ${i} (${words[i - 1]}->${words[i]}) xs=${JSON.stringify(xs)}`,
+			).toBeGreaterThanOrEqual(prevHalf + curHalf + 2.0);
 		}
 
 		// 調大歌詞字級至 16pt 時，auto 斷行應排出更多譜行
@@ -1004,15 +1090,13 @@ describe('renderPartPagesSvg', () => {
 		).size;
 		project.styles.lyric = { size: 16 };
 		const largePages = renderPartPagesSvg(project, 0);
-		const largeLines = new Set(
-			[
-				...largePages.flatMap((p) =>
-					[...p.matchAll(/<g class="measure-group" data-measure-no="\d+"><rect x="[^"]+" y="([^"]+)"/g)].map(
-						(m) => m[1],
-					),
+		const largeLines = new Set([
+			...largePages.flatMap((p) =>
+				[...p.matchAll(/<g class="measure-group" data-measure-no="\d+"><rect x="[^"]+" y="([^"]+)"/g)].map(
+					(m) => m[1],
 				),
-			],
-		).size;
+			),
+		]).size;
 		expect(largeLines).toBeGreaterThan(smallLines);
 
 		// 倚音含升降號跟在附點音符後面時，倚音升記號也不可撞到前音附點
@@ -1022,7 +1106,23 @@ describe('renderPartPagesSvg', () => {
 			parts: [
 				{
 					...project.parts[0]!,
-					measures: [{ no: 1, multiRest: null, voices: [{ events: [mkLyricNote('C', '8', '', { dots: 1 }), mkLyricNote('F', '16', '', { grace: true, alter: 1 }), mkLyricNote('G', '8', '')] }], dynamics: [], texts: [] }],
+					measures: [
+						{
+							no: 1,
+							multiRest: null,
+							voices: [
+								{
+									events: [
+										mkLyricNote('C', '8', '', { dots: 1 }),
+										mkLyricNote('F', '16', '', { grace: true, alter: 1 }),
+										mkLyricNote('G', '8', ''),
+									],
+								},
+							],
+							dynamics: [],
+							texts: [],
+						},
+					],
 				},
 			],
 			styles: {},

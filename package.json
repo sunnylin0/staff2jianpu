@@ -7,10 +7,20 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "lint": "eslint editor/src",
+    "format": "prettier --write \"editor/src/**/*.ts\" \"editor/scripts/**/*.ts\"",
+    "format:check": "prettier --check \"editor/src/**/*.ts\" \"editor/scripts/**/*.ts\"",
+    "inspect:svg": "tsx editor/scripts/inspect-layout.ts",
+    "test": "vitest run",
+    "check": "tsc --noEmit && pnpm run lint && pnpm run format:check && vitest run && vite build"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
     "typescript": "^5.8.0",
+    "typescript-eslint": "^8.76.0",
     "vite": "^6.2.0",
     "vitest": "^3.1.0"
   }

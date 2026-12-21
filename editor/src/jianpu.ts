@@ -7,12 +7,7 @@ import {
 	type ResolvedLayout,
 	type ResolvedStyles,
 } from './styles';
-import {
-	keyAlter,
-	keySignatureLabel,
-	pitchToJianpu,
-	resolveJianpuKey,
-} from './theory';
+import { keyAlter, keySignatureLabel, pitchToJianpu, resolveJianpuKey } from './theory';
 import type {
 	BarLineLeft,
 	BarLineRight,
@@ -132,6 +127,7 @@ interface ResolvedPitchDigit {
 
 const NARROW_GLYPHS = new Set("iIl1|!.,;:'`- ");
 const WIDE_GLYPHS = new Set('mwMW@#%&');
+const ACCIDENTAL_WIDTH_RATIO = 0.62;
 
 /** 依字型大小確定性估算文字像素寬度（供前置/歌詞剛體排版使用）。 */
 export function estimateTextWidth(text: string, fontSize: number): number {
@@ -149,6 +145,28 @@ export function estimateTextWidth(text: string, fontSize: number): number {
 		}
 	}
 	return units * fontSize;
+}
+
+function accidentalLeftExtent(kind: Token['kind'], noteSize: number, accSize: number): number {
+	if (kind === 'grace') {
+		const graceSize = noteSize * 0.68;
+		const graceAccSize = accSize * (8.0 / DEFAULT_ACCIDENTAL_SIZE);
+		return graceSize * 0.44 + graceAccSize * ACCIDENTAL_WIDTH_RATIO;
+	}
+	return noteSize * 0.46 + accSize * ACCIDENTAL_WIDTH_RATIO;
+}
+
+function tokenRightExtent(
+	hasTrailingDot: boolean,
+	kind: Token['kind'],
+	fontSize: number,
+	chordSize: number,
+): number {
+	const noteScale = fontSize / DEFAULT_NOTE_SIZE;
+	if (hasTrailingDot) return fontSize * 0.45 + 1.1 * noteScale;
+	if (kind === 'dash') return 1.5 * noteScale;
+	if (kind === 'grace') return fontSize * 0.68 * 0.34;
+	return Math.max(fontSize, chordSize) * 0.34;
 }
 
 function eventMaxLyricWidth(ev: NoteEvent, lyricSize: number): number {
@@ -202,19 +220,41 @@ function buildTokensForEvents(
 	part: Part,
 	keyScaleAlter: number[],
 	lyricSize = 9.5,
+	noteSize = DEFAULT_NOTE_SIZE,
 	accidentalSize = DEFAULT_ACCIDENTAL_SIZE,
 	includeLyrics = true,
 ): Token[] {
 	const tokens: Token[] = [];
 	const prevAccByPitch = new Map<string, number>();
 	const lyricWordGap = Math.max(2.5, lyricSize * 0.34);
-	const accScaleFactor = accidentalSize / DEFAULT_ACCIDENTAL_SIZE;
+	const noteScale = noteSize / DEFAULT_NOTE_SIZE;
+
+	const leftDeficitWeight = (kind: Token['kind'], baseW: number, hasAcc: boolean): number => {
+		if (!hasAcc) return 0;
+		const leftExt = accidentalLeftExtent(kind, noteSize, accidentalSize);
+		const prev = tokens[tokens.length - 1];
+		const minDist = prev
+			? tokenRightExtent(Boolean(prev.hasTrailingDot), prev.kind, noteSize, noteSize) +
+				1.8 * noteScale +
+				leftExt
+			: 1.2 * noteScale + leftExt;
+		const naturalDist = (prev ? prev.weight / 2 : 0) + baseW / 2;
+		// 以行寬壓縮比 1.15 換算缺少的像素寬度，寬音符（如二分／全音符）自然足夠則不額外撐寬
+		return Math.max(0, (minDist * 1.15) / noteScale - naturalDist);
+	};
 
 	events.forEach((ev, eventIndex) => {
 		if (ev.grace) {
-			const digits = resolveEventDigits(ev, effectiveKey, part.octaveBase, part.octaveShift, keyScaleAlter, null);
+			const digits = resolveEventDigits(
+				ev,
+				effectiveKey,
+				part.octaveBase,
+				part.octaveShift,
+				keyScaleAlter,
+				null,
+			);
 			const hasAcc = digits.some((d) => d.accidentalText !== '');
-			const leftPadWeight = 3.5 + (hasAcc ? 9.0 * accScaleFactor : 0);
+			const leftPadWeight = 3.5 + leftDeficitWeight('grace', 7.5, hasAcc);
 			tokens.push({
 				kind: 'grace',
 				weight: 7.5 + leftPadWeight,
@@ -243,13 +283,21 @@ function buildTokensForEvents(
 			prevAccByPitch,
 		);
 		const hasAcc = digits.some((d) => d.accidentalText !== '');
-		const leftPadWeight = hasAcc ? 11.5 * accScaleFactor : 0;
 		const hasTrailingDot = ev.dots > 0 && ev.duration !== '1' && ev.duration !== '2';
 		const rightPadWeight = hasTrailingDot ? 3.5 : 0;
 		const lyricHalfWidth = includeLyrics ? eventMaxLyricWidth(ev, lyricSize) / 2 : 0;
 		const underlineLevels = UNDERLINE_MAP[ev.duration];
 		const baseWeight =
-			underlineLevels === 0 ? (ev.dots > 0 ? 19 : 15) : underlineLevels === 1 ? 11.5 : underlineLevels === 2 ? 9.8 : 8.6;
+			underlineLevels === 0
+				? ev.dots > 0
+					? 19
+					: 15
+				: underlineLevels === 1
+					? 11.5
+					: underlineLevels === 2
+						? 9.8
+						: 8.6;
+		const leftPadWeight = leftDeficitWeight('note', baseWeight + rightPadWeight, hasAcc);
 		tokens.push({
 			kind: 'note',
 			weight: baseWeight + rightPadWeight + leftPadWeight,
@@ -300,7 +348,8 @@ function buildTokensForEvents(
 		if (lastLyricIdx >= 0) {
 			const lastTk = tokens[lastLyricIdx]!;
 			const trailingAfter = tokens.slice(lastLyricIdx + 1).reduce((acc, t) => acc + t.weight, 0);
-			const rightNeed = (lastTk.lyricHalfWidth ?? 0) * lineWeightRatio + 1 - (lastTk.weight / 2 + trailingAfter);
+			const rightNeed =
+				(lastTk.lyricHalfWidth ?? 0) * lineWeightRatio + 1 - (lastTk.weight / 2 + trailingAfter);
 			if (rightNeed > 0) {
 				lastTk.lyricPadWeight = (lastTk.lyricPadWeight ?? 0) + rightNeed;
 				lastTk.weight += rightNeed;
@@ -308,8 +357,7 @@ function buildTokensForEvents(
 			// 確保整小節最小總寬至少能容納全部歌詞＋詞間距＋剛體，避免自動斷行過度壓縮
 			const lyricCount = tokens.filter((t) => (t.lyricHalfWidth ?? 0) > 0).length;
 			const totalLyricWidth = tokens.reduce((acc, t) => acc + (t.lyricHalfWidth ?? 0) * 2, 0);
-			const minSpanWeight =
-				(totalLyricWidth + Math.max(0, lyricCount - 1) * lyricWordGap + 24) * 1.25;
+			const minSpanWeight = (totalLyricWidth + Math.max(0, lyricCount - 1) * lyricWordGap + 24) * 1.25;
 			const curWeightSum = tokens.reduce((acc, t) => acc + t.weight, 0);
 			if (curWeightSum < minSpanWeight) {
 				const deficit = minSpanWeight - curWeightSum;
@@ -369,6 +417,7 @@ function buildVisibleSlots(
 	globalMeasures: GlobalMeasure[],
 	part: Part,
 	lyricSize = 9.5,
+	noteSize = DEFAULT_NOTE_SIZE,
 	accidentalSize = DEFAULT_ACCIDENTAL_SIZE,
 ): MeasureSlot[] {
 	const byNo = new Map<number, PartMeasure>();
@@ -388,7 +437,8 @@ function buildVisibleSlots(
 		};
 		const effectiveKey = resolveJianpuKey(part, globalMeasure.no, globalMeasure.key);
 		const tsLabel = `${globalMeasure.time[0]}/${globalMeasure.time[1]}`;
-		const inlineKeyLabel = prevKey !== null && effectiveKey !== prevKey ? `‖ 1 = ${keySignatureLabel(effectiveKey)}` : null;
+		const inlineKeyLabel =
+			prevKey !== null && effectiveKey !== prevKey ? `‖ 1 = ${keySignatureLabel(effectiveKey)}` : null;
 		const inlineTimeChange = prevTs !== null && tsLabel !== prevTs;
 		prevKey = effectiveKey;
 		prevTs = tsLabel;
@@ -398,16 +448,17 @@ function buildVisibleSlots(
 			partMeasure.multiRest && partMeasure.multiRest > 1
 				? [[{ kind: 'multi' as const, weight: 64, multiRest: partMeasure.multiRest }]]
 				: (partMeasure.voices.length > 0 ? partMeasure.voices : [{ events: [] }]).map((v, vIdx) =>
-					buildTokensForEvents(
-						v.events,
-						effectiveKey,
-						part,
-						keyScaleAlter,
-						lyricSize,
-						accidentalSize,
-						vIdx === 0,
-					),
-				);
+						buildTokensForEvents(
+							v.events,
+							effectiveKey,
+							part,
+							keyScaleAlter,
+							lyricSize,
+							noteSize,
+							accidentalSize,
+							vIdx === 0,
+						),
+					);
 		const tokenTotalWeight = Math.max(
 			...voiceTokens.map((vt) => vt.reduce((acc, token) => acc + token.weight, 0)),
 		);
@@ -415,7 +466,10 @@ function buildVisibleSlots(
 			0,
 			...voiceTokens.map((vt) => vt.reduce((acc, token) => acc + (token.lyricPadWeight ?? 0), 0)),
 		);
-		const extraWeight = (inlineKeyLabel ? 36 : 0) + (inlineTimeChange ? 12 : 0) + (globalMeasure.barLeft === 'repeatStart' ? 8 : 0);
+		const extraWeight =
+			(inlineKeyLabel ? 36 : 0) +
+			(inlineTimeChange ? 12 : 0) +
+			(globalMeasure.barLeft === 'repeatStart' ? 8 : 0);
 		const weight = 8 + extraWeight + tokenTotalWeight;
 		const rhythmWeight = Math.max(8, weight - lyricWeight);
 		slots.push({
@@ -455,11 +509,9 @@ function buildLines(
 			if (slot.partMeasure.pageBreak) {
 				shouldBreak = true;
 			} else if (layout.lineBreakMode === 'fixed') {
-				shouldBreak =
-					cur.length >= layout.barsPerLine || slot.partMeasure.manualBreak === true;
+				shouldBreak = cur.length >= layout.barsPerLine || slot.partMeasure.manualBreak === true;
 			} else if (layout.lineBreakMode === 'auto') {
-				shouldBreak =
-					slot.partMeasure.manualBreak === true || curWeight + scaledWeight > maxLineWeight;
+				shouldBreak = slot.partMeasure.manualBreak === true || curWeight + scaledWeight > maxLineWeight;
 			} else {
 				const manual = slot.partMeasure.manualBreak;
 				const sourceBreak = manual === true || (manual !== false && slot.partMeasure.sysBreak === true);
@@ -749,41 +801,23 @@ function computeVoiceTokenLayout(
 ): { centers: number[]; widths: number[] } {
 	const n = voiceToks.length;
 	const noteScale = fontSize / DEFAULT_NOTE_SIZE;
-	const digitGapScale = Math.max(noteScale, chordSize / DEFAULT_NOTE_SIZE);
 	const lyricWordGap = Math.max(2.5, lyricSize * 0.34);
 
-	const leftRods = voiceToks.map((tk, idx) => {
-		let rod = 0;
-		if (tk.kind === 'grace') rod += 3.5 * noteScale;
-		if (tk.hasAccidental) {
-			const prevEv = idx > 0 ? voiceToks[idx - 1]?.event : undefined;
-			const prevHasDot = Boolean(
-				prevEv && prevEv.dots > 0 && prevEv.duration !== '1' && prevEv.duration !== '2',
-			);
-			const dotRoom = prevHasDot ? 2.5 * noteScale : 0;
-			if (tk.kind === 'grace') {
-				const gAccSize = accidentalSize * (8.0 / DEFAULT_ACCIDENTAL_SIZE);
-				rod += Math.max(5.5, gAccSize * 0.65 + 3.8 * noteScale) + dotRoom;
-			} else {
-				rod += Math.max(8.5, accidentalSize * 0.65 + 6.7 * digitGapScale) + dotRoom;
-			}
-		}
-		return rod;
-	});
+	const baseLeftRods = voiceToks.map((tk) => (tk.kind === 'grace' ? 3.5 * noteScale : 0));
 	const rightRods = voiceToks.map((tk) => (tk.hasTrailingDot ? 2.8 * noteScale : 0));
 	const bodyWeights = voiceToks.map((tk) =>
 		Math.max(1, tk.weight - (tk.leftPadWeight ?? 0) - (tk.rightPadWeight ?? 0) - (tk.lyricPadWeight ?? 0)),
 	);
 	const totalBodyWeight = bodyWeights.reduce((a, b) => a + b, 0);
 
-	const lyricPads = new Array<number>(n).fill(0);
+	const opticalPads = new Array<number>(n).fill(0);
 	let rightBarPad = 0;
 
 	const solvePass = (): { centers: number[]; widths: number[] } => {
 		const fixedSum =
-			leftRods.reduce((a, b) => a + b, 0) +
+			baseLeftRods.reduce((a, b) => a + b, 0) +
 			rightRods.reduce((a, b) => a + b, 0) +
-			lyricPads.reduce((a, b) => a + b, 0) +
+			opticalPads.reduce((a, b) => a + b, 0) +
 			rightBarPad;
 		if (fixedSum === 0) {
 			const centers: number[] = [];
@@ -805,7 +839,7 @@ function computeVoiceTokenLayout(
 		const widths: number[] = [];
 		let simX = tokenX;
 		for (let i = 0; i < n; i += 1) {
-			const lPad = (leftRods[i]! + lyricPads[i]!) * rodScale;
+			const lPad = (baseLeftRods[i]! + opticalPads[i]!) * rodScale;
 			const rPad = rightRods[i]! * rodScale;
 			const bW = bodyWeights[i]! * bodyUnit;
 			const w = lPad + bW + rPad;
@@ -816,42 +850,52 @@ function computeVoiceTokenLayout(
 		return { centers, widths };
 	};
 
+	// 僅在相鄰字寬確實重疊時依實算字距補齊短缺寬度，寬鬆小節不額外多佔空間
 	for (let iter = 0; iter < 5; iter += 1) {
 		const { centers } = solvePass();
+		let prevNoteCx: number | null = null;
+		let prevRightExt = 0;
 		let lastLyricHalf = 0;
 		let lastLyricCx: number | null = null;
 		let accumShift = 0;
 		let changed = false;
 
 		for (let i = 0; i < n; i += 1) {
-			const lHalf = voiceToks[i]!.lyricHalfWidth ?? 0;
-			if (lHalf <= 0) continue;
-			const cx: number = centers[i]! + accumShift;
-			if (lastLyricCx === null) {
-				const leftGap: number = cx - tokenX;
-				if (leftGap < lHalf + 1) {
-					const delta: number = lHalf + 1 - leftGap;
-					lyricPads[i] = (lyricPads[i] ?? 0) + delta;
+			const tk = voiceToks[i]!;
+			let cx: number = centers[i]! + accumShift;
+
+			if (tk.hasAccidental) {
+				const leftExt = accidentalLeftExtent(tk.kind, fontSize, accidentalSize);
+				const minCx: number =
+					prevNoteCx === null
+						? tokenX + 1.2 * noteScale + leftExt
+						: prevNoteCx + prevRightExt + 1.8 * noteScale + leftExt;
+				if (cx < minCx) {
+					const delta: number = minCx - cx;
+					opticalPads[i] = (opticalPads[i] ?? 0) + delta;
 					accumShift += delta;
-					lastLyricCx = cx + delta;
+					cx += delta;
 					changed = true;
-				} else {
-					lastLyricCx = cx;
-				}
-			} else {
-				const needed: number = lastLyricHalf + lyricWordGap + lHalf;
-				const actual: number = cx - lastLyricCx;
-				if (actual < needed) {
-					const delta: number = needed - actual;
-					lyricPads[i] = (lyricPads[i] ?? 0) + delta;
-					accumShift += delta;
-					lastLyricCx = cx + delta;
-					changed = true;
-				} else {
-					lastLyricCx = cx;
 				}
 			}
-			lastLyricHalf = lHalf;
+
+			const lHalf = tk.lyricHalfWidth ?? 0;
+			if (lHalf > 0) {
+				const minLyricCx: number =
+					lastLyricCx === null ? tokenX + lHalf + 1 : lastLyricCx + lastLyricHalf + lyricWordGap + lHalf;
+				if (cx < minLyricCx) {
+					const delta: number = minLyricCx - cx;
+					opticalPads[i] = (opticalPads[i] ?? 0) + delta;
+					accumShift += delta;
+					cx += delta;
+					changed = true;
+				}
+				lastLyricCx = cx;
+				lastLyricHalf = lHalf;
+			}
+
+			prevNoteCx = cx;
+			prevRightExt = tokenRightExtent(Boolean(tk.hasTrailingDot), tk.kind, fontSize, chordSize);
 		}
 		if (lastLyricCx !== null) {
 			const overflow = lastLyricCx + lastLyricHalf + 1 - (tokenX + availVoiceWidth);
@@ -887,7 +931,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 	const staffEndX = pageWidth - marginRight;
 	const usableWidth = Math.max(80, staffEndX - staffStartX);
 
-	const slots = buildVisibleSlots(project.global.measures, part, lyricSize, st.accidental.size);
+	const slots = buildVisibleSlots(project.global.measures, part, lyricSize, fontSize, st.accidental.size);
 	const allLines = buildLines(slots, usableWidth, st, lyCfg);
 
 	const hasSubtitle = Boolean(project.meta.subtitle?.trim());
@@ -977,10 +1021,10 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 				const lastEndNo = lastSlot.globalMeasure.no + restSpan;
 				const curKey = resolveJianpuKey(part, firstSlot.globalMeasure.no, firstSlot.globalMeasure.key);
 				const curTs = `${firstSlot.globalMeasure.time[0]}/${firstSlot.globalMeasure.time[1]}`;
-				const bpmText = firstSlot.globalMeasure.tempo ? `　♩ = ${firstSlot.globalMeasure.tempo.bpm}` : '';
+				const bpmText = firstSlot.globalMeasure.tempo ? `\u3000♩ = ${firstSlot.globalMeasure.tempo.bpm}` : '';
 				const infoY = pageNo === 1 ? marginTop + 42 + subtitleExtraY : marginTop + 30;
 				els.push(
-					`<text x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}>1 = ${escapeXml(keySignatureLabel(curKey))}　${escapeXml(curTs)}${escapeXml(bpmText)}</text>`,
+					`<text x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}>1 = ${escapeXml(keySignatureLabel(curKey))}\u3000${escapeXml(curTs)}${escapeXml(bpmText)}</text>`,
 				);
 				els.push(
 					`<text x="${pageWidth - marginRight}" y="${infoY}" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. ${firstSlot.globalMeasure.no} – ${lastEndNo}</text>`,
@@ -1024,10 +1068,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 				);
 
 				if (slot.globalMeasure.section) {
-					const sectionY = Math.min(
-						baselineY - fontSize - 20 * noteScale,
-						lineY + st.section.size + 2,
-					);
+					const sectionY = Math.min(baselineY - fontSize - 20 * noteScale, lineY + st.section.size + 2);
 					els.push(
 						`<text x="${(measureX0 + 2).toFixed(1)}" y="${sectionY.toFixed(1)}" ${styleAttrs(st.section)}>${escapeXml(slot.globalMeasure.section)}</text>`,
 					);
@@ -1079,8 +1120,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 				slot.voiceTokens.forEach((voiceToks, voiceIdx) => {
 					const rowBaselineY = baselineY + voiceIdx * voiceGap;
 					const voiceWeight = voiceToks.reduce((acc, t) => acc + t.weight, 0);
-					const voiceUnit =
-						slot.voiceTokens.length > 1 ? availVoiceWidth / Math.max(voiceWeight, 1) : unit;
+					const voiceUnit = slot.voiceTokens.length > 1 ? availVoiceWidth / Math.max(voiceWeight, 1) : unit;
 					let tokenX = measureX0 + tokenOffset;
 					const prevAccByPitch = new Map<string, number>();
 					let onsetTicks = 0;
@@ -1118,7 +1158,10 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 								`<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="${noteColor}">${token.multiRest}</text>`,
 							);
 						} else if (token.kind === 'grace' && token.event) {
-							if (token.eventIndex !== undefined && (voiceIdx === 0 || !eventCenterXByIdx.has(token.eventIndex))) {
+							if (
+								token.eventIndex !== undefined &&
+								(voiceIdx === 0 || !eventCenterXByIdx.has(token.eventIndex))
+							) {
 								eventCenterXByIdx.set(token.eventIndex, centerX);
 							}
 							let nextMainX = centerX + Math.max(8, tokenWidth);
@@ -1215,8 +1258,11 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 								});
 
 								for (let d = 0; d < bottomLowDots; d += 1) {
-									const dotY = rowBaselineY + 2.5 * noteScale + underlineLevels * 2.6 * noteScale + d * 2.8 * noteScale;
-									els.push(`<circle cx="${centerX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="${dotRadius}" fill="${noteColor}" />`);
+									const dotY =
+										rowBaselineY + 2.5 * noteScale + underlineLevels * 2.6 * noteScale + d * 2.8 * noteScale;
+									els.push(
+										`<circle cx="${centerX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="${dotRadius}" fill="${noteColor}" />`,
+									);
 									voiceBottomY = Math.max(voiceBottomY, dotY + 2 * noteScale);
 								}
 							}
@@ -1304,7 +1350,10 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 							continue;
 						}
 						let endIdx = tupletIdx;
-						while (endIdx + 1 < placedNotes.length && placedNotes[endIdx + 1]!.tupletKey === first.tupletKey) {
+						while (
+							endIdx + 1 < placedNotes.length &&
+							placedNotes[endIdx + 1]!.tupletKey === first.tupletKey
+						) {
 							endIdx += 1;
 						}
 						const last = placedNotes[endIdx]!;
@@ -1384,7 +1433,9 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 					}
 				});
 
-				els.push(renderRightBarline(measureX0 + measureWidth, barTop, barBottom, slot.globalMeasure.barRight));
+				els.push(
+					renderRightBarline(measureX0 + measureWidth, barTop, barBottom, slot.globalMeasure.barRight),
+				);
 				els.push('</g>');
 				cursorX += measureWidth;
 			}
@@ -1397,7 +1448,9 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 			if (it.anchor !== 'page' || (it.page ?? 1) !== pageNo) continue;
 			const px = (it.x ?? 0.1) * pageWidth;
 			const py = (it.y ?? 0.92) * pageHeight;
-			els.push(`<text x="${px.toFixed(1)}" y="${py.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`);
+			els.push(
+				`<text x="${px.toFixed(1)}" y="${py.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`,
+			);
 		}
 
 		if (lyCfg.showFooter) {
