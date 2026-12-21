@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   keySignatureLabel,
+  measureBeats,
   pitchToJianpu,
   removePartJianpuKeySegment,
   renderPartPagesSvg,
@@ -675,5 +676,108 @@ describe('renderPartPagesSvg', () => {
     // 15 小節數小節休止應顯示數字 15 且帶橫槓
     expect(svg).toContain('>15<');
     expect(svg).toContain('<rect ');
+  });
+
+  it('renders trill ornaments, variable tremolo strokes, grace notes excluded from beats, and layered multi-voice staves', () => {
+    const mk = (
+      step: 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B',
+      duration: '1' | '2' | '4' | '8' | '16',
+      extra: Partial<JianpuProject['parts'][0]['measures'][0]['voices'][0]['events'][0]> = {},
+    ) => ({
+      type: 'note' as const,
+      pitches: [{ step, octave: 4, alter: 0 }],
+      duration,
+      dots: 0,
+      tuplet: null,
+      tieStart: false,
+      slurStart: [],
+      slurEnd: [],
+      articulations: [],
+      ornaments: [],
+      tremolo: 0,
+      techniques: [],
+      lyrics: [],
+      grace: false,
+      ...extra,
+    });
+
+    const m1Voice = [
+      // 倚音 (degree 1) 不佔拍長，緊接 D4+E4 (degree 2,3 各 8 分音符) 應共用一條第 1 拍減時線
+      mk('C', '16', { grace: true }),
+      mk('D', '8', { ornaments: ['trill'] }),
+      mk('E', '8', { tremolo: 2 }),
+      mk('G', '2', { tremolo: 4 }),
+      mk('F', '4'),
+    ];
+    expect(measureBeats(m1Voice)).toBe(4);
+
+    const project: JianpuProject = {
+      format: 'jianpu-project',
+      version: 1,
+      meta: { title: '進階記號', composer: '', source: '', sourceApp: 'Encore' },
+      global: {
+        measures: [
+          { no: 1, time: [4, 4], key: 0, tempo: null, barLeft: 'normal', barRight: 'normal', volta: null, section: null },
+          { no: 2, time: [4, 4], key: 0, tempo: null, barLeft: 'normal', barRight: 'final', volta: null, section: null },
+        ],
+      },
+      parts: [
+        {
+          id: 'p1',
+          name: '梆笛',
+          octaveBase: 'C4',
+          octaveShift: 0,
+          jianpuKey: [{ from: 1, mode: 'follow' }],
+          measures: [
+            { no: 1, multiRest: null, voices: [{ events: m1Voice }], dynamics: [], texts: [] },
+            {
+              no: 2,
+              multiRest: null,
+              voices: [
+                { events: [mk('E', '2'), mk('D', '2')] },
+                { events: [mk('C', '1', { pitches: [{ step: 'C', octave: 3, alter: 0 }] })] },
+              ],
+              dynamics: [],
+              texts: [],
+            },
+          ],
+        },
+      ],
+      texts: [],
+      styles: {},
+      layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+    };
+
+    const svg = renderPartPagesSvg(project, 0)[0]!;
+    // 1. 顫音 tr 標記
+    expect(svg).toContain('>tr</text>');
+    // 2. 震音斜線（y1 !== y2 傾斜線段，區別於水平減時線）：2 條 + 4 條 = 6 條
+    const slantedTrems = [
+      ...svg.matchAll(
+        /<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)" stroke="#111" stroke-width="0\.9" \/>/g,
+      ),
+    ].filter((m) => m[2] !== m[4]);
+    expect(slantedTrems).toHaveLength(6);
+    // 3. 倚音用小字號於主音左上方，且 D4+E4 共用單一條 1 拍減時線
+    expect(svg).toMatch(/font-size="8\.5"[^>]*>1<\/text>/);
+    const dMatch = /<text x="([\d.]+)" y="([\d.]+)"[^>]*>2<\/text>/.exec(svg);
+    const eMatch = /<text x="([\d.]+)" y="([\d.]+)"[^>]*>3<\/text>/.exec(svg);
+    const graceMatch = /<text x="([\d.]+)" y="([\d.]+)"[^>]*font-size="8\.5"[^>]*>1<\/text>/.exec(svg);
+    expect(dMatch && eMatch && graceMatch).toBeTruthy();
+    expect(Number(graceMatch![1])).toBeLessThan(Number(dMatch![1]));
+    expect(Number(graceMatch![2])).toBeLessThan(Number(dMatch![2]));
+    const underlineSegs = [
+      ...svg.matchAll(
+        /<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="\2" stroke="#111" stroke-width="0\.9" \/>/g,
+      ),
+    ];
+    expect(
+      underlineSegs.some((m) => Number(m[1]) < Number(dMatch![1]) && Number(m[3]) > Number(eMatch![1])),
+    ).toBe(true);
+    // 4. 雙聲部分層：第 2 小節 voice 0 (degree 3) 與 voice 1 (degree 1，y 不同層級且位於下方)
+    const m2Top = /<text x="([\d.]+)" y="([\d.]+)"[^>]*font-size="12\.5"[^>]*>3<\/text>/.exec(svg);
+    const lowMatches = [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/g)];
+    expect(m2Top && lowMatches.length >= 1).toBe(true);
+    expect(Number(lowMatches[0]![2])).toBeGreaterThan(Number(m2Top![2]) + 14);
   });
 });

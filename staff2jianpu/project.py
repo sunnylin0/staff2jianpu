@@ -61,10 +61,12 @@ def _make_event(
     pitches: list[dict[str, Any]] | None = None,
     tuplet: dict[str, Any] | None = None,
     articulations: list[str] | None = None,
+    ornaments: list[str] | None = None,
     tremolo: int = 0,
     lyrics: list[dict[str, Any]] | None = None,
     slur_start: list[str] | None = None,
     slur_end: list[str] | None = None,
+    grace: bool = False,
 ) -> dict[str, Any]:
     return {
         'type': ev_type,
@@ -76,10 +78,11 @@ def _make_event(
         'slurStart': slur_start or [],
         'slurEnd': slur_end or [],
         'articulations': articulations or [],
+        'ornaments': ornaments or [],
         'tremolo': tremolo,
         'techniques': [],
         'lyrics': lyrics or [],
-        'grace': False,
+        'grace': grace,
     }
 
 
@@ -161,6 +164,8 @@ def _convert_measure_events(
             alter = acc_state.get(d, kalt[d % 7])
             pitches.append({'step': _LETTERS[d % 7], 'octave': d // 7, 'alter': alter})
 
+        trem_raw = e.get('trem', 0)
+        tremolo = (3 if trem_raw else 0) if isinstance(trem_raw, bool) else int(trem_raw or 0)
         out.append(
             _make_event(
                 'chord' if len(pitches) > 1 else 'note',
@@ -169,10 +174,12 @@ def _convert_measure_events(
                 pitches=pitches,
                 tuplet=tuplet,
                 articulations=arts,
-                tremolo=3 if e.get('trem') else 0,
+                ornaments=list(e.get('ornaments', [])),
+                tremolo=tremolo,
                 lyrics=[dict(ly) for ly in e.get('lyrics', [])],
                 slur_start=slur_starts.get(id(e), []),
                 slur_end=slur_ends.get(id(e), []),
+                grace=bool(e.get('grace')),
             )
         )
     return out

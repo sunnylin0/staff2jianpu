@@ -524,7 +524,7 @@ describe('parseEncToProject', () => {
     const v0 = voices[0]!.events;
     expect(v0[0]!.grace).toBe(true);
     expect(v0[1]!.tieStart).toBe(true);
-    expect(v0[1]!.articulations).toContain('trill');
+    expect(v0[1]!.ornaments).toContain('trill');
     expect(v0[1]!.slurStart).toHaveLength(1);
     expect(v0[2]!.tremolo).toBe(3);
     expect(v0[2]!.slurEnd).toEqual(v0[1]!.slurStart);
@@ -589,7 +589,8 @@ describe('parseEncToProject', () => {
     const chEv = proj.parts[0]!.measures[0]!.voices[0]!.events[0]!;
     expect(chEv.type).toBe('chord');
     expect(chEv.pitches.map((p) => p.step)).toEqual(['C', 'G']);
-    expect(chEv.articulations).toEqual(expect.arrayContaining(['fermata', 'trill']));
+    expect(chEv.articulations).toContain('fermata');
+    expect(chEv.ornaments).toContain('trill');
     expect(chEv.lyrics[0]!.syllabic).toBe('begin');
     // 2/4 single hidden rest measure gets half rest '2'
     expect(proj.parts[1]!.measures[0]!.voices[0]!.events[0]!.duration).toBe('2');

@@ -69,7 +69,12 @@ function dashCount(duration: DurationValue, dots: number): number {
   return 0;
 }
 
+export function measureBeats(events: NoteEvent[]): number {
+  return events.reduce((acc, ev) => acc + eventDurationTicks(ev), 0) / 192;
+}
+
 function eventDurationTicks(ev: NoteEvent): number {
+  if (ev.grace) return 0;
   let ticks = DURATION_TICKS[ev.duration] ?? 192;
   if (ev.dots > 0) ticks = Math.round(ticks * 1.5);
   if (ev.tuplet) ticks = Math.round((ticks * ev.tuplet.normal) / ev.tuplet.actual);
@@ -77,20 +82,20 @@ function eventDurationTicks(ev: NoteEvent): number {
 }
 
 interface Token {
-  kind: 'note' | 'dash' | 'rest0' | 'multi';
+  kind: 'note' | 'dash' | 'rest0' | 'multi' | 'grace';
   weight: number;
   event?: NoteEvent;
   eventIndex?: number;
   multiRest?: number;
 }
 
-function buildMeasureTokens(partMeasure: PartMeasure): Token[] {
-  if (partMeasure.multiRest && partMeasure.multiRest > 1) {
-    return [{ kind: 'multi', weight: 64, multiRest: partMeasure.multiRest }];
-  }
-  const events = partMeasure.voices[0]?.events ?? [];
+function buildTokensForEvents(events: NoteEvent[]): Token[] {
   const tokens: Token[] = [];
   events.forEach((ev, eventIndex) => {
+    if (ev.grace) {
+      tokens.push({ kind: 'grace', weight: 7.5, event: ev, eventIndex });
+      return;
+    }
     if (ev.type === 'rest' && (ev.duration === '1' || ev.duration === '2')) {
       const baseBeats = ev.duration === '1' ? 4 : 2;
       const zeroCount = ev.dots > 0 ? Math.round(baseBeats * 1.5) : baseBeats;
@@ -119,7 +124,7 @@ function buildMeasureTokens(partMeasure: PartMeasure): Token[] {
 interface MeasureSlot {
   globalMeasure: GlobalMeasure;
   partMeasure: PartMeasure;
-  tokens: Token[];
+  voiceTokens: Token[][];
   weight: number;
   inlineKeyLabel: string | null;
   inlineTimeChange: boolean;
@@ -129,6 +134,7 @@ interface MeasureSlot {
 interface LineLayout {
   slots: MeasureSlot[];
   maxChord: number;
+  maxVoices: number;
   topSpace: number;
   bottomSpace: number;
   lineHeight: number;
@@ -179,13 +185,21 @@ function buildVisibleSlots(globalMeasures: GlobalMeasure[], part: Part): Measure
     prevKey = effectiveKey;
     prevTs = tsLabel;
 
-    const tokens = buildMeasureTokens(partMeasure);
+    const voiceTokens =
+      partMeasure.multiRest && partMeasure.multiRest > 1
+        ? [[{ kind: 'multi' as const, weight: 64, multiRest: partMeasure.multiRest }]]
+        : (partMeasure.voices.length > 0 ? partMeasure.voices : [{ events: [] }]).map((v) =>
+            buildTokensForEvents(v.events),
+          );
+    const tokenTotalWeight = Math.max(
+      ...voiceTokens.map((vt) => vt.reduce((acc, token) => acc + token.weight, 0)),
+    );
     const extraWeight = (inlineKeyLabel ? 36 : 0) + (inlineTimeChange ? 12 : 0) + (globalMeasure.barLeft === 'repeatStart' ? 8 : 0);
-    const weight = tokens.reduce((acc, token) => acc + token.weight, 8 + extraWeight);
+    const weight = 8 + extraWeight + tokenTotalWeight;
     slots.push({
       globalMeasure,
       partMeasure,
-      tokens,
+      voiceTokens,
       weight,
       inlineKeyLabel,
       inlineTimeChange,
@@ -217,19 +231,37 @@ function buildLines(slots: MeasureSlot[], usableWidth: number, fontSize: number)
   if (cur.length > 0) rawLines.push(cur);
 
   return rawLines.map((lineSlots) => {
-    const allEvents = lineSlots.flatMap((s) => s.partMeasure.voices[0]?.events ?? []);
+    const allEvents = lineSlots.flatMap((s) => s.partMeasure.voices.flatMap((v) => v.events));
     const maxChord = Math.max(1, ...allEvents.map((e) => Math.max(1, e.pitches.length)));
+    const maxVoices = Math.max(1, ...lineSlots.map((s) => s.voiceTokens.length));
     const hasSectionOrVolta = lineSlots.some((s) => s.globalMeasure.section || s.globalMeasure.volta);
     const hasTuplet = allEvents.some((e) => Boolean(e.tuplet));
+    const hasOrnamentOrGrace = allEvents.some(
+      (e) =>
+        e.grace ||
+        e.tremolo > 0 ||
+        Boolean(e.ornaments?.length) ||
+        e.articulations.some((a) => a === 'trill' || a === 'mordent' || a === 'turn'),
+    );
     const hasDynamics = lineSlots.some((s) => s.partMeasure.dynamics.length > 0);
     const hasTexts = lineSlots.some((s) => s.partMeasure.texts.length > 0);
     const maxVerses = Math.max(0, ...allEvents.flatMap((e) => e.lyrics.map((ly) => ly.verse)));
 
-    const topSpace = 20 + (maxChord - 1) * (fontSize * 1.08 + 4) + (hasSectionOrVolta ? 16 : 4);
+    const voiceGap = fontSize * 2.55;
+    const topSpace =
+      20 +
+      (maxChord - 1) * (fontSize * 1.08 + 4) +
+      (hasSectionOrVolta ? 16 : 4) +
+      (hasOrnamentOrGrace ? 10 : 0);
     const bottomSpace =
-      22 + (hasTuplet ? 12 : 0) + (hasDynamics ? 13 : 0) + (hasTexts ? 13 : 0) + maxVerses * 13;
+      22 +
+      (maxVoices - 1) * voiceGap +
+      (hasTuplet ? 12 : 0) +
+      (hasDynamics ? 13 : 0) +
+      (hasTexts ? 13 : 0) +
+      maxVerses * 13;
     const lineHeight = topSpace + fontSize + bottomSpace;
-    return { slots: lineSlots, maxChord, topSpace, bottomSpace, lineHeight };
+    return { slots: lineSlots, maxChord, maxVoices, topSpace, bottomSpace, lineHeight };
   });
 }
 
@@ -283,17 +315,19 @@ function renderArticulationsAndTremolo(
   const parts: string[] = [];
   let topY = startTopY;
 
-  if (ev.tremolo === 3) {
-    for (let j = 0; j < 3; j += 1) {
+  if (ev.tremolo > 0) {
+    const strokesCount = Math.min(4, Math.max(1, ev.tremolo));
+    for (let j = 0; j < strokesCount; j += 1) {
       const y0 = topY - 4 - j * 2.4;
       parts.push(
         `<line x1="${(centerX - 3).toFixed(1)}" y1="${y0.toFixed(1)}" x2="${(centerX + 3).toFixed(1)}" y2="${(y0 - 2).toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
       );
     }
-    topY -= 11;
+    topY -= 4 + strokesCount * 2.4;
   }
 
   const arts = ev.articulations;
+  const orns = ev.ornaments ?? [];
   if (arts.includes('staccato')) {
     const p1 = `${(centerX - 1.8).toFixed(1)},${(topY - 5.5).toFixed(1)}`;
     const p2 = `${(centerX + 1.8).toFixed(1)},${(topY - 5.5).toFixed(1)}`;
@@ -333,7 +367,82 @@ function renderArticulationsAndTremolo(
     topY -= 10;
   }
 
+  if (orns.includes('trill') || arts.includes('trill')) {
+    parts.push(
+      `<text x="${centerX.toFixed(1)}" y="${(topY - 2).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="10" font-style="italic" font-weight="700" fill="#111">tr</text>`,
+    );
+    topY -= 10;
+  }
+  if (orns.includes('mordent') || arts.includes('mordent')) {
+    parts.push(
+      `<path d="M ${(centerX - 4).toFixed(1)} ${(topY - 4).toFixed(1)} l 2 -2 l 2 2 l 2 -2 l 2 2" fill="none" stroke="#111" stroke-width="0.8" />`,
+    );
+    topY -= 8;
+  }
+  if (orns.includes('turn') || arts.includes('turn')) {
+    parts.push(
+      `<text x="${centerX.toFixed(1)}" y="${(topY - 2).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="9.5" font-style="italic" fill="#111">~</text>`,
+    );
+    topY -= 8;
+  }
+
   return { svg: parts.join(''), topY };
+}
+
+function renderGraceTokenSvg(
+  centerX: number,
+  baselineY: number,
+  fontSize: number,
+  ev: NoteEvent,
+  effectiveKey: number,
+  part: Part,
+  targetMainX: number,
+): string {
+  const graceSize = Number((fontSize * 0.68).toFixed(1));
+  const graceY = baselineY - fontSize * 0.48;
+  const parts: string[] = [];
+  if (ev.type === 'rest' || ev.pitches.length === 0) {
+    parts.push(
+      `<text x="${centerX.toFixed(1)}" y="${graceY.toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${graceSize}" font-weight="700" fill="#111">0</text>`,
+    );
+  } else {
+    const pitch = ev.pitches[0]!;
+    const digit = pitchToJianpu(pitch, effectiveKey, part.octaveBase, part.octaveShift);
+    parts.push(
+      `<text x="${centerX.toFixed(1)}" y="${graceY.toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${graceSize}" font-weight="700" fill="#111">${digit.degree}</text>`,
+    );
+    if (digit.accidental) {
+      parts.push(
+        `<text x="${(centerX - graceSize * 0.42).toFixed(1)}" y="${(graceY - graceSize * 0.42).toFixed(1)}" text-anchor="end" font-family="Arial, sans-serif" font-size="6.5" font-weight="700" fill="#111">${digit.accidental}</text>`,
+      );
+    }
+    const highDots = Math.max(0, digit.octave);
+    for (let d = 0; d < highDots; d += 1) {
+      parts.push(
+        `<circle cx="${centerX.toFixed(1)}" cy="${(graceY - graceSize * 0.85 - d * 2.2).toFixed(1)}" r="0.8" fill="#111" />`,
+      );
+    }
+    const lowDots = Math.max(0, -digit.octave);
+    for (let d = 0; d < lowDots; d += 1) {
+      parts.push(
+        `<circle cx="${centerX.toFixed(1)}" cy="${(graceY + 4.5 + d * 2.2).toFixed(1)}" r="0.8" fill="#111" />`,
+      );
+    }
+  }
+  const halfW = graceSize * 0.42;
+  for (let lv = 0; lv < 2; lv += 1) {
+    const ly = graceY + 1.8 + lv * 2.0;
+    parts.push(
+      `<line x1="${(centerX - halfW).toFixed(1)}" y1="${ly.toFixed(1)}" x2="${(centerX + halfW).toFixed(1)}" y2="${(ly - 1.2).toFixed(1)}" stroke="#111" stroke-width="0.7" />`,
+    );
+  }
+  const startX = centerX + 1.5;
+  const endX = Math.max(startX + 4, targetMainX - 1.5);
+  const midX = (startX + endX) / 2;
+  parts.push(
+    `<path d="M ${startX.toFixed(1)} ${(graceY - graceSize * 0.9).toFixed(1)} Q ${midX.toFixed(1)} ${(graceY - graceSize * 1.35).toFixed(1)} ${endX.toFixed(1)} ${(baselineY - fontSize * 0.85).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.65" />`,
+  );
+  return parts.join('');
 }
 
 function renderBezierSlur(x0: number, y0: number, x1: number, y1: number): string {
@@ -440,8 +549,11 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
     }
 
     let lineY = pageNo === 1 ? 108 : 92;
+    const voiceGap = fontSize * 2.55;
     lines.forEach((line, lineIdx) => {
       const baselineY = lineY + line.topSpace;
+      const barTop = baselineY - fontSize - 2;
+      const barBottom = baselineY + (line.maxVoices - 1) * voiceGap + 8;
       const totalWeight = line.slots.reduce((acc, slot) => acc + slot.weight, 0);
       const unit = usableWidth / Math.max(totalWeight, 1);
 
@@ -451,7 +563,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
         );
       }
       const firstBarLeft = line.slots[0]?.globalMeasure.barLeft ?? 'normal';
-      els.push(renderLeftBarline(staffStartX - 4, baselineY - fontSize - 2, baselineY + 8, firstBarLeft));
+      els.push(renderLeftBarline(staffStartX - 4, barTop, barBottom, firstBarLeft));
 
       let cursorX = staffStartX;
       for (const slot of line.slots) {
@@ -476,7 +588,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 
         let tokenOffset = 4 * unit;
         if (slot.midLineRepeatStart) {
-          els.push(renderLeftBarline(measureX0 + 1, baselineY - fontSize - 2, baselineY + 8, 'repeatStart'));
+          els.push(renderLeftBarline(measureX0 + 1, barTop, barBottom, 'repeatStart'));
           tokenOffset += 8 * unit;
         }
         if (slot.inlineKeyLabel) {
@@ -500,213 +612,246 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
           tokenOffset += 11 * unit;
         }
 
-        let tokenX = measureX0 + tokenOffset;
-        const prevAccByPitch = new Map<string, number>();
         const keyScaleAlter = keyAlter(effectiveKey);
         const [tsBeats, tsBeatType] = slot.globalMeasure.time;
         const ticksPerBeat = tsBeatType === 8 && tsBeats % 3 === 0 ? 288 : 192;
-        let onsetTicks = 0;
-        let tupletOrdinal = 0;
-        const placedNotes: PlacedNoteMeta[] = [];
+        const halfDigit = fontSize * 0.32;
+        const availVoiceWidth = Math.max(12, measureWidth - tokenOffset - 4 * unit);
         const eventCenterXByIdx = new Map<number, number>();
         let maxSlotBottomY = baselineY + 8;
 
-        for (const token of slot.tokens) {
-          const tokenWidth = token.weight * unit;
-          const centerX = tokenX + tokenWidth / 2;
-          if (token.kind === 'multi') {
-            const barLeftX = tokenX + 4;
-            const barRightX = tokenX + tokenWidth - 4;
-            els.push(
-              `<rect x="${barLeftX.toFixed(1)}" y="${(baselineY - 6).toFixed(1)}" width="${Math.max(4, barRightX - barLeftX).toFixed(1)}" height="4" fill="#111" />`,
-            );
-            els.push(
-              `<line x1="${barLeftX.toFixed(1)}" y1="${(baselineY - 9).toFixed(1)}" x2="${barLeftX.toFixed(1)}" y2="${(baselineY + 1).toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
-            );
-            els.push(
-              `<line x1="${barRightX.toFixed(1)}" y1="${(baselineY - 9).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(baselineY + 1).toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
-            );
-            els.push(
-              `<text x="${centerX.toFixed(1)}" y="${(baselineY - 10).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="#111">${token.multiRest}</text>`,
-            );
-          } else if (token.kind === 'rest0') {
-            els.push(renderZeroSvg(centerX, baselineY, fontSize));
-          } else if (token.kind === 'dash') {
-            const dashY = baselineY - fontSize * 0.35;
-            els.push(
-              `<line x1="${(centerX - 3.5).toFixed(1)}" y1="${dashY.toFixed(1)}" x2="${(centerX + 3.5).toFixed(1)}" y2="${dashY.toFixed(1)}" stroke="#111" stroke-width="1.2" />`,
-            );
-          } else if (token.event) {
-            const ev = token.event;
-            const evIdx = token.eventIndex ?? 0;
-            eventCenterXByIdx.set(evIdx, centerX);
-            const underlineLevels = UNDERLINE_MAP[ev.duration];
-            const beatIndex = Math.floor(onsetTicks / ticksPerBeat);
-            let tupletKey: string | null = null;
-            if (ev.tuplet) {
-              tupletKey = ev.tuplet.id || `auto-${Math.floor(tupletOrdinal / ev.tuplet.actual)}`;
-              tupletOrdinal += 1;
-            }
-            onsetTicks += eventDurationTicks(ev);
+        slot.voiceTokens.forEach((voiceToks, voiceIdx) => {
+          const rowBaselineY = baselineY + voiceIdx * voiceGap;
+          const voiceWeight = voiceToks.reduce((acc, t) => acc + t.weight, 0);
+          const voiceUnit =
+            slot.voiceTokens.length > 1 ? availVoiceWidth / Math.max(voiceWeight, 1) : unit;
+          let tokenX = measureX0 + tokenOffset;
+          const prevAccByPitch = new Map<string, number>();
+          let onsetTicks = 0;
+          let tupletOrdinal = 0;
+          const placedNotes: PlacedNoteMeta[] = [];
+          let voiceBottomY = rowBaselineY + 8;
 
-            let topY = baselineY - fontSize * 0.9;
-            let bottomLowDots = 0;
-
-            if (ev.type === 'rest') {
-              els.push(renderZeroSvg(centerX, baselineY, fontSize));
-            } else {
-              let curNoteY = baselineY;
-              let prevHighDots = 0;
-
-              ev.pitches.forEach((pitch, idx) => {
-                const digit = pitchToJianpu(pitch, effectiveKey, part.octaveBase, part.octaveShift);
-                const letterIdx = LETTERS.indexOf(pitch.step);
-                const pitchKey = `${pitch.step}${pitch.octave}`;
-                const prevAlter = prevAccByPitch.get(pitchKey);
-                let accidentalText = digit.accidental;
-                if (
-                  accidentalText === '' &&
-                  prevAlter !== undefined &&
-                  prevAlter !== pitch.alter &&
-                  pitch.alter === (keyScaleAlter[letterIdx] ?? 0)
-                ) {
-                  accidentalText = '♮';
-                }
-                prevAccByPitch.set(pitchKey, pitch.alter);
-
-                if (idx > 0) {
-                  const extraGap = prevHighDots > 0 ? prevHighDots * 3.0 + 1.5 : 0;
-                  curNoteY -= fontSize * 1.08 + extraGap;
-                }
-
-                els.push(
-                  `<text x="${centerX.toFixed(1)}" y="${curNoteY.toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${fontSize}" font-weight="700" fill="#111">${digit.degree}</text>`,
-                );
-                if (accidentalText) {
-                  els.push(
-                    `<text x="${(centerX - fontSize * 0.45).toFixed(1)}" y="${(curNoteY - fontSize * 0.45).toFixed(1)}" text-anchor="end" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#111">${accidentalText}</text>`,
-                  );
-                }
-                const highDots = Math.max(0, digit.octave);
-                for (let d = 0; d < highDots; d += 1) {
-                  els.push(
-                    `<circle cx="${centerX.toFixed(1)}" cy="${(curNoteY - fontSize * 0.88 - d * 2.8).toFixed(1)}" r="1" fill="#111" />`,
-                  );
-                }
-                topY = curNoteY - fontSize * 0.88 - highDots * 2.8;
-                prevHighDots = highDots;
-                if (digit.octave < 0 && idx === 0) bottomLowDots = -digit.octave;
-              });
-
-              for (let d = 0; d < bottomLowDots; d += 1) {
-                const dotY = baselineY + 2.5 + underlineLevels * 2.6 + d * 2.8;
-                els.push(`<circle cx="${centerX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="1" fill="#111" />`);
-                maxSlotBottomY = Math.max(maxSlotBottomY, dotY + 2);
-              }
-            }
-
-            if (ev.dots > 0 && ev.duration !== '1' && ev.duration !== '2') {
-              els.push(
-                `<circle cx="${(centerX + fontSize * 0.45).toFixed(1)}" cy="${(baselineY - fontSize * 0.32).toFixed(1)}" r="1.1" fill="#111" />`,
-              );
-            }
-
-            const artRes = renderArticulationsAndTremolo(centerX, topY, ev);
-            if (artRes.svg) els.push(artRes.svg);
-            topY = artRes.topY;
-
-            // tieStart 連結至緊接下一個非休止音符
-            if (pendingTieId !== null && ev.type !== 'rest') {
-              const entry = slurEndpoints.get(pendingTieId) ?? {};
-              entry.end = { pageIdx, lineIdx, x: centerX, y: topY };
-              slurEndpoints.set(pendingTieId, entry);
-              pendingTieId = null;
-            }
-            if (ev.tieStart && ev.type !== 'rest' && ev.slurStart.length === 0) {
-              autoTieSeq += 1;
-              const tieId = `__tie_${autoTieSeq}`;
-              slurEndpoints.set(tieId, { start: { pageIdx, lineIdx, x: centerX, y: topY } });
-              pendingTieId = tieId;
-            }
-
-            for (const sid of ev.slurStart) {
-              const entry = slurEndpoints.get(sid) ?? {};
-              entry.start = { pageIdx, lineIdx, x: centerX, y: topY };
-              slurEndpoints.set(sid, entry);
-            }
-            for (const sid of ev.slurEnd) {
-              const entry = slurEndpoints.get(sid) ?? {};
-              entry.end = { pageIdx, lineIdx, x: centerX, y: topY };
-              slurEndpoints.set(sid, entry);
-            }
-
-            placedNotes.push({
-              centerX,
-              underlineLevels,
-              beatIndex,
-              isTuplet: Boolean(ev.tuplet),
-              tupletKey,
-            });
+          // 先預計算各 token 水平座標，使倚音弧線可精確連向右側相鄰主音
+          const tokenCenters: number[] = [];
+          let simX = tokenX;
+          for (const tk of voiceToks) {
+            const w = tk.weight * voiceUnit;
+            tokenCenters.push(simX + w / 2);
+            simX += w;
           }
-          tokenX += tokenWidth;
-        }
 
-        // 依拍／三連音群組分層相連減時線
-        const halfDigit = fontSize * 0.32;
-        const maxUnderlineLevels = Math.max(0, ...placedNotes.map((p) => p.underlineLevels));
-        for (let lv = 0; lv < maxUnderlineLevels; lv += 1) {
-          const uy = baselineY + 2.5 + lv * 2.6;
-          maxSlotBottomY = Math.max(maxSlotBottomY, uy + 2);
-          let idx = 0;
-          while (idx < placedNotes.length) {
-            const start = placedNotes[idx]!;
-            if (start.underlineLevels <= lv) {
-              idx += 1;
+          voiceToks.forEach((token, tkIdx) => {
+            const tokenWidth = token.weight * voiceUnit;
+            const centerX = tokenCenters[tkIdx]!;
+            if (token.kind === 'multi') {
+              const barLeftX = tokenX + 4;
+              const barRightX = tokenX + tokenWidth - 4;
+              els.push(
+                `<rect x="${barLeftX.toFixed(1)}" y="${(rowBaselineY - 6).toFixed(1)}" width="${Math.max(4, barRightX - barLeftX).toFixed(1)}" height="4" fill="#111" />`,
+              );
+              els.push(
+                `<line x1="${barLeftX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barLeftX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
+              );
+              els.push(
+                `<line x1="${barRightX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
+              );
+              els.push(
+                `<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="#111">${token.multiRest}</text>`,
+              );
+            } else if (token.kind === 'grace' && token.event) {
+              if (token.eventIndex !== undefined && (voiceIdx === 0 || !eventCenterXByIdx.has(token.eventIndex))) {
+                eventCenterXByIdx.set(token.eventIndex, centerX);
+              }
+              let nextMainX = centerX + Math.max(8, tokenWidth);
+              for (let j = tkIdx + 1; j < voiceToks.length; j += 1) {
+                if (voiceToks[j]?.kind === 'note') {
+                  nextMainX = tokenCenters[j]!;
+                  break;
+                }
+              }
+              els.push(
+                renderGraceTokenSvg(centerX, rowBaselineY, fontSize, token.event, effectiveKey, part, nextMainX),
+              );
+            } else if (token.kind === 'rest0') {
+              els.push(renderZeroSvg(centerX, rowBaselineY, fontSize));
+            } else if (token.kind === 'dash') {
+              const dashY = rowBaselineY - fontSize * 0.35;
+              els.push(
+                `<line x1="${(centerX - 3.5).toFixed(1)}" y1="${dashY.toFixed(1)}" x2="${(centerX + 3.5).toFixed(1)}" y2="${dashY.toFixed(1)}" stroke="#111" stroke-width="1.2" />`,
+              );
+            } else if (token.event) {
+              const ev = token.event;
+              const evIdx = token.eventIndex ?? 0;
+              if (voiceIdx === 0 || !eventCenterXByIdx.has(evIdx)) eventCenterXByIdx.set(evIdx, centerX);
+              const underlineLevels = UNDERLINE_MAP[ev.duration];
+              const beatIndex = Math.floor(onsetTicks / ticksPerBeat);
+              let tupletKey: string | null = null;
+              if (ev.tuplet) {
+                tupletKey = ev.tuplet.id || `auto-${Math.floor(tupletOrdinal / ev.tuplet.actual)}`;
+                tupletOrdinal += 1;
+              }
+              onsetTicks += eventDurationTicks(ev);
+
+              let topY = rowBaselineY - fontSize * 0.9;
+              let bottomLowDots = 0;
+
+              if (ev.type === 'rest') {
+                els.push(renderZeroSvg(centerX, rowBaselineY, fontSize));
+              } else {
+                let curNoteY = rowBaselineY;
+                let prevHighDots = 0;
+
+                ev.pitches.forEach((pitch, idx) => {
+                  const digit = pitchToJianpu(pitch, effectiveKey, part.octaveBase, part.octaveShift);
+                  const letterIdx = LETTERS.indexOf(pitch.step);
+                  const pitchKey = `${pitch.step}${pitch.octave}`;
+                  const prevAlter = prevAccByPitch.get(pitchKey);
+                  let accidentalText = digit.accidental;
+                  if (
+                    accidentalText === '' &&
+                    prevAlter !== undefined &&
+                    prevAlter !== pitch.alter &&
+                    pitch.alter === (keyScaleAlter[letterIdx] ?? 0)
+                  ) {
+                    accidentalText = '♮';
+                  }
+                  prevAccByPitch.set(pitchKey, pitch.alter);
+
+                  if (idx > 0) {
+                    const extraGap = prevHighDots > 0 ? prevHighDots * 3.0 + 1.5 : 0;
+                    curNoteY -= fontSize * 1.08 + extraGap;
+                  }
+
+                  els.push(
+                    `<text x="${centerX.toFixed(1)}" y="${curNoteY.toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${fontSize}" font-weight="700" fill="#111">${digit.degree}</text>`,
+                  );
+                  if (accidentalText) {
+                    els.push(
+                      `<text x="${(centerX - fontSize * 0.45).toFixed(1)}" y="${(curNoteY - fontSize * 0.45).toFixed(1)}" text-anchor="end" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#111">${accidentalText}</text>`,
+                    );
+                  }
+                  const highDots = Math.max(0, digit.octave);
+                  for (let d = 0; d < highDots; d += 1) {
+                    els.push(
+                      `<circle cx="${centerX.toFixed(1)}" cy="${(curNoteY - fontSize * 0.88 - d * 2.8).toFixed(1)}" r="1" fill="#111" />`,
+                    );
+                  }
+                  topY = curNoteY - fontSize * 0.88 - highDots * 2.8;
+                  prevHighDots = highDots;
+                  if (digit.octave < 0 && idx === 0) bottomLowDots = -digit.octave;
+                });
+
+                for (let d = 0; d < bottomLowDots; d += 1) {
+                  const dotY = rowBaselineY + 2.5 + underlineLevels * 2.6 + d * 2.8;
+                  els.push(`<circle cx="${centerX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="1" fill="#111" />`);
+                  voiceBottomY = Math.max(voiceBottomY, dotY + 2);
+                }
+              }
+
+              if (ev.dots > 0 && ev.duration !== '1' && ev.duration !== '2') {
+                els.push(
+                  `<circle cx="${(centerX + fontSize * 0.45).toFixed(1)}" cy="${(rowBaselineY - fontSize * 0.32).toFixed(1)}" r="1.1" fill="#111" />`,
+                );
+              }
+
+              const artRes = renderArticulationsAndTremolo(centerX, topY, ev);
+              if (artRes.svg) els.push(artRes.svg);
+              topY = artRes.topY;
+
+              if (pendingTieId !== null && ev.type !== 'rest') {
+                const entry = slurEndpoints.get(pendingTieId) ?? {};
+                entry.end = { pageIdx, lineIdx, x: centerX, y: topY };
+                slurEndpoints.set(pendingTieId, entry);
+                pendingTieId = null;
+              }
+              if (ev.tieStart && ev.type !== 'rest' && ev.slurStart.length === 0) {
+                autoTieSeq += 1;
+                const tieId = `__tie_${autoTieSeq}`;
+                slurEndpoints.set(tieId, { start: { pageIdx, lineIdx, x: centerX, y: topY } });
+                pendingTieId = tieId;
+              }
+
+              for (const sid of ev.slurStart) {
+                const entry = slurEndpoints.get(sid) ?? {};
+                entry.start = { pageIdx, lineIdx, x: centerX, y: topY };
+                slurEndpoints.set(sid, entry);
+              }
+              for (const sid of ev.slurEnd) {
+                const entry = slurEndpoints.get(sid) ?? {};
+                entry.end = { pageIdx, lineIdx, x: centerX, y: topY };
+                slurEndpoints.set(sid, entry);
+              }
+
+              placedNotes.push({
+                centerX,
+                underlineLevels,
+                beatIndex,
+                isTuplet: Boolean(ev.tuplet),
+                tupletKey,
+              });
+            }
+            tokenX += tokenWidth;
+          });
+
+          // 依拍／三連音群組分層相連減時線
+          const maxUnderlineLevels = Math.max(0, ...placedNotes.map((p) => p.underlineLevels));
+          for (let lv = 0; lv < maxUnderlineLevels; lv += 1) {
+            const uy = rowBaselineY + 2.5 + lv * 2.6;
+            voiceBottomY = Math.max(voiceBottomY, uy + 2);
+            let idx = 0;
+            while (idx < placedNotes.length) {
+              const start = placedNotes[idx]!;
+              if (start.underlineLevels <= lv) {
+                idx += 1;
+                continue;
+              }
+              let endIdx = idx;
+              while (endIdx + 1 < placedNotes.length) {
+                const curItem = placedNotes[endIdx]!;
+                const nextItem = placedNotes[endIdx + 1]!;
+                if (nextItem.underlineLevels <= lv || !sameUnderlineGroup(curItem, nextItem)) {
+                  break;
+                }
+                endIdx += 1;
+              }
+              const end = placedNotes[endIdx]!;
+              els.push(
+                `<line x1="${(start.centerX - halfDigit).toFixed(1)}" y1="${uy.toFixed(1)}" x2="${(end.centerX + halfDigit).toFixed(1)}" y2="${uy.toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
+              );
+              idx = endIdx + 1;
+            }
+          }
+
+          // 三連音下方括弧與斜體 3
+          let tupletIdx = 0;
+          while (tupletIdx < placedNotes.length) {
+            const first = placedNotes[tupletIdx]!;
+            if (!first.isTuplet || !first.tupletKey) {
+              tupletIdx += 1;
               continue;
             }
-            let endIdx = idx;
-            while (endIdx + 1 < placedNotes.length) {
-              const curItem = placedNotes[endIdx]!;
-              const nextItem = placedNotes[endIdx + 1]!;
-              if (nextItem.underlineLevels <= lv || !sameUnderlineGroup(curItem, nextItem)) {
-                break;
-              }
+            let endIdx = tupletIdx;
+            while (endIdx + 1 < placedNotes.length && placedNotes[endIdx + 1]!.tupletKey === first.tupletKey) {
               endIdx += 1;
             }
-            const end = placedNotes[endIdx]!;
+            const last = placedNotes[endIdx]!;
+            const tx0 = first.centerX - halfDigit;
+            const tx1 = last.centerX + halfDigit;
+            const ty = voiceBottomY + 4;
+            const midX = (tx0 + tx1) / 2;
             els.push(
-              `<line x1="${(start.centerX - halfDigit).toFixed(1)}" y1="${uy.toFixed(1)}" x2="${(end.centerX + halfDigit).toFixed(1)}" y2="${uy.toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
+              `<path d="M ${tx0.toFixed(1)} ${(ty - 3).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5).toFixed(1)} M ${(midX + 5).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.7" />`,
             );
-            idx = endIdx + 1;
+            els.push(
+              `<text x="${midX.toFixed(1)}" y="${(ty + 2.5).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="8.5" font-style="italic" font-weight="700" fill="#111">3</text>`,
+            );
+            voiceBottomY = ty + 5;
+            tupletIdx = endIdx + 1;
           }
-        }
 
-        // 三連音下方括弧與斜體 3
-        let tupletIdx = 0;
-        while (tupletIdx < placedNotes.length) {
-          const first = placedNotes[tupletIdx]!;
-          if (!first.isTuplet || !first.tupletKey) {
-            tupletIdx += 1;
-            continue;
-          }
-          let endIdx = tupletIdx;
-          while (endIdx + 1 < placedNotes.length && placedNotes[endIdx + 1]!.tupletKey === first.tupletKey) {
-            endIdx += 1;
-          }
-          const last = placedNotes[endIdx]!;
-          const tx0 = first.centerX - halfDigit;
-          const tx1 = last.centerX + halfDigit;
-          const ty = maxSlotBottomY + 4;
-          const midX = (tx0 + tx1) / 2;
-          els.push(
-            `<path d="M ${tx0.toFixed(1)} ${(ty - 3).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5).toFixed(1)} M ${(midX + 5).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.7" />`,
-          );
-          els.push(
-            `<text x="${midX.toFixed(1)}" y="${(ty + 2.5).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="8.5" font-style="italic" font-weight="700" fill="#111">3</text>`,
-          );
-          maxSlotBottomY = ty + 5;
-          tupletIdx = endIdx + 1;
-        }
+          maxSlotBottomY = Math.max(maxSlotBottomY, voiceBottomY);
+        });
 
         // 力度與表情文字依序分行，確保不與第一段歌詞重疊
         let bottomTextY = maxSlotBottomY + 10;
@@ -748,7 +893,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
           }
         });
 
-        els.push(renderRightBarline(measureX0 + measureWidth, baselineY - fontSize - 2, baselineY + 8, slot.globalMeasure.barRight));
+        els.push(renderRightBarline(measureX0 + measureWidth, barTop, barBottom, slot.globalMeasure.barRight));
         cursorX += measureWidth;
       }
 

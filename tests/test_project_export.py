@@ -1,8 +1,8 @@
 import pytest
 
-from staff2jianpu.parse import parse
-from staff2jianpu.project import export_project_file, pdf_to_project
-from tests.test_regression import BANGDI_PDF, PIPA_PDF, STAR_PDF, STAR_XML, _musicxml_notes, _parsed_notes
+from staff2jianpu.parse import check, finish_parts, is_staff_symbol, parse, parse_staff
+from staff2jianpu.project import export_project_file, measures_to_project, pdf_to_project
+from tests.test_regression import BANGDI_PDF, ERHU_PDF, PIPA_PDF, STAR_PDF, STAR_XML, _musicxml_notes, _parsed_notes
 
 
 def _project_measure_notes(m, global_m):
@@ -157,3 +157,64 @@ def test_bangdi_pdf_to_project_full_marks_slurs_and_sections():
     multirests = [pm['multiRest'] for pm in part['measures'] if pm['multiRest'] is not None]
     assert {15, 31, 14, 20} <= set(multirests)
     assert len(multirests) == 16
+
+
+@pytest.mark.skipif(not (BANGDI_PDF.exists() and STAR_PDF.exists()), reason='測試譜不存在')
+def test_bangdi_and_star_pdf_extract_trill_ornaments():
+    bangdi = pdf_to_project(str(BANGDI_PDF))
+    m343 = bangdi['parts'][0]['measures'][342]
+    assert m343['voices'][0]['events'][0].get('ornaments') == ['trill']
+
+    star = pdf_to_project(str(STAR_PDF))
+    piano_low = star['parts'][2]['measures']
+    assert piano_low[0]['voices'][0]['events'][0].get('ornaments') == ['trill']
+    assert piano_low[4]['voices'][0]['events'][0].get('ornaments') == ['trill']
+
+
+@pytest.mark.skipif(not ERHU_PDF.exists(), reason='測試譜 17.繁花二胡.pdf 不存在')
+def test_erhu_pdf_recognizes_16th_flag_and_16th_rest():
+    erhu = pdf_to_project(str(ERHU_PDF))
+    m189 = erhu['parts'][0]['measures'][188]['voices'][0]['events']
+    assert m189[0]['type'] == 'rest' and m189[0]['duration'] == '8'
+    assert m189[1]['type'] == 'chord' and m189[1]['duration'] == '16'
+    assert m189[2]['type'] == 'rest' and m189[2]['duration'] == '16'
+    ms, _ = parse(str(ERHU_PDF))
+    assert check(ms) == []
+
+
+def test_parse_staff_grace_trill_tremolo_and_check_ignores_grace():
+    # 驗證 parse() 的 A/T 分流保留 14pt 倚音，同時把 0xdf/0xcd 大括號與 0x71 節拍記號留給 T
+    assert is_staff_symbol({'font': 'Anastasia', 'size': 14.0, 'c': 0x153}) is True
+    assert is_staff_symbol({'font': 'Anastasia', 'size': 14.0, 'c': 0xdf}) is False
+    assert is_staff_symbol({'font': 'Anastasia', 'size': 11.2, 'c': 0x71}) is False
+
+    # 構造包含小字倚音 (size=14)、顫音 (0x178)、震音 (0x85..0x88) 與十六分休止 (0x2248) 的系統圖元
+    st = {'B': 100.0, 'clef_off': 0, 'x0': 40.0}
+    A = [
+        {'c': 0x3d, 'ch': '=', 'x': 40.0, 'y': 100.0, 'font': 'Anastasia', 'size': 20.0, 'bbox': (40.0, 90.0, 260.0, 100.0)},
+        {'c': 0x3d, 'ch': '=', 'x': 260.0, 'y': 100.0, 'font': 'Anastasia', 'size': 20.0, 'bbox': (240.0, 90.0, 260.0, 100.0)},
+        # 倚音 (size=14 < 16.5) 與標準 4 拍音符
+        {'c': 0x153, 'ch': 'œ', 'x': 60.0, 'y': 95.0, 'font': 'Anastasia', 'size': 14.0, 'bbox': (60.0, 92.5, 64.0, 97.5)},
+        {'c': 0x153, 'ch': 'œ', 'x': 75.0, 'y': 95.0, 'font': 'Anastasia', 'size': 20.0, 'bbox': (75.0, 92.5, 81.0, 97.5)},
+        {'c': 0x178, 'ch': 'Ÿ', 'x': 75.0, 'y': 75.0, 'font': 'Anastasia', 'size': 20.0, 'bbox': (74.0, 70.0, 82.0, 80.0)},
+        {'c': 0x153, 'ch': 'œ', 'x': 110.0, 'y': 92.5, 'font': 'Anastasia', 'size': 20.0, 'bbox': (110.0, 90.0, 116.0, 95.0)},
+        {'c': 0x86, 'ch': '\x86', 'x': 111.0, 'y': 102.0, 'font': 'Anastasia', 'size': 20.0, 'bbox': (110.0, 99.0, 116.0, 105.0)},
+        {'c': 0x2d9, 'ch': '˙', 'x': 150.0, 'y': 90.0, 'font': 'Anastasia', 'size': 20.0, 'bbox': (150.0, 87.5, 156.0, 92.5)},
+        {'c': 0x88, 'ch': '\x88', 'x': 151.0, 'y': 102.0, 'font': 'Anastasia', 'size': 20.0, 'bbox': (150.0, 99.0, 156.0, 105.0)},
+    ]
+    ms: list[dict] = []
+    parse_staff(st, [st], A, [], [], [], 0, 0, '測試', {}, {}, ms)
+    finish_parts(ms)
+    assert len(ms) == 1
+    assert check(ms) == []
+    assert ms[0]['events'][0].get('grace') is True
+    assert ms[0]['events'][1].get('ornaments') == ['trill']
+    assert ms[0]['events'][2].get('trem') == 2
+    assert ms[0]['events'][3].get('trem') == 4
+
+    proj = measures_to_project(ms, {'title': '測試', 'composer': ''}, 'test.pdf')
+    evs = proj['parts'][0]['measures'][0]['voices'][0]['events']
+    assert evs[0]['grace'] is True
+    assert evs[1]['ornaments'] == ['trill']
+    assert evs[2]['tremolo'] == 2
+    assert evs[3]['tremolo'] == 4

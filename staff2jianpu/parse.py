@@ -10,7 +10,11 @@ class UnsupportedScore(Exception):
     """不是本工具支援的樂譜 PDF"""
 
 HEAD_DOWN, HEAD_UP, HEAD_HALF, HEAD_WHOLE = 0x153, 0x2c6, 0x2d9, 0x77
-RESTS = {0x2030: F(1, 2), 0x152: F(1), 0xd3: F(2), 0x2211: None}
+RESTS = {0x2030: F(1, 2), 0x152: F(1), 0xd3: F(2), 0x2211: None, 0x2248: F(1, 4), 0xae: F(1, 8)}
+FLAG_WEIGHTS = {0x4a: 1, 0x6a: 1, 0x4b: 2, 0x6b: 2, 0x4c: 3}
+TRILL_CODES = {0x178, 0xd9, 0x60}
+TREMOLO_SLOTS = {0xe6: 3, 0x85: 1, 0xd6: 1, 0x86: 2, 0xdc: 2, 0x87: 3, 0xe1: 3, 0x88: 4, 0xe0: 4}
+GRACE_SIZE_LIMIT = 16.5
 DYN = {0x66: 'f', 0x46: 'mf', 0x50: 'mp', 0x70: 'p', 0x220f: 'ppp', 0x3c0: 'pp', 0x192: 'ff'}
 DIGITS = {0x30 + i: i for i in range(10)}
 
@@ -56,6 +60,13 @@ def glyphs(p):
     return out
 
 
+def is_staff_symbol(g):
+    """判斷縮放後的音樂字型圖元是否應送入譜表音符串 A（含 70% 縮放之小字倚音，但排除大括號 0xdf/0xcd 與節拍字 q）。"""
+    if g['font'] != MUSIC:
+        return False
+    if g['size'] > 15:
+        return True
+    return g['size'] > 11.5 and g['c'] not in (0xdf, 0xcd, 0x71)
 def page_scale(G):
     """譜表字級相對《繁花》的倍數（小星星字級 24 → 1.2）"""
     from collections import Counter
@@ -115,10 +126,10 @@ def merge_displaced_seconds(groups, stem_x):
 
     absorbed = set()
     for gr in groups:
-        if gr['type'] != HEAD_WHOLE and has_stem(gr):
+        if gr.get('grace') or (gr['type'] != HEAD_WHOLE and has_stem(gr)):
             continue
         for other in groups:
-            if other is gr or id(other) in absorbed or abs(other['hx'] - gr['hx']) > 9 or not second_apart(gr, other):
+            if other is gr or other.get('grace') or id(other) in absorbed or abs(other['hx'] - gr['hx']) > 9 or not second_apart(gr, other):
                 continue
             if gr['type'] == HEAD_WHOLE:
                 ok = other['type'] == HEAD_WHOLE and other['hx'] < gr['hx']
@@ -200,8 +211,8 @@ def parse(pdf_path):
         G = glyphs(p)
         k = page_scale(G)
         scale_glyphs(G, k)
-        A = [g for g in G if g['font'] == MUSIC and g['size'] > 15]
-        T = [g for g in G if g['font'] != MUSIC or g['size'] <= 15]
+        A = [g for g in G if is_staff_symbol(g)]
+        T = [g for g in G if not is_staff_symbol(g)]
         S = strokes(p, k)
         beams = poly_beams(p, [s['raw_rect'] for s in S if s['kind'] == 'cc'], k)
         staves = find_staves(A)
@@ -329,16 +340,17 @@ def parse_staff(st, staves, A, T, S, beams, pi, role, part_name, key_by, ts_by, 
             m['multirest'] = int(''.join(t['ch'] for t in digits))
             measures.append(m)
             continue
-        # 依符桿 x 分組
+        # 依符桿 x 分組（倚音因字級明顯較小，不與主音混為和弦）
         groups = []
         for h in sorted(mh, key=lambda h: h['x']):
+            is_grace = h['size'] < GRACE_SIZE_LIMIT
             sx = h['x'] + (5.6 if h['c'] == HEAD_UP else 0)
             for gr in groups:
-                if abs(gr['hx'] - h['x']) < 0.8 and gr['up'] == (h['c'] == HEAD_UP):
+                if abs(gr['hx'] - h['x']) < 0.8 and gr['up'] == (h['c'] == HEAD_UP) and gr['grace'] == is_grace:
                     gr['heads'].append(h)
                     break
             else:
-                groups.append(dict(hx=h['x'], sx=sx, up=h['c'] == HEAD_UP, heads=[h], type=h['c']))
+                groups.append(dict(hx=h['x'], sx=sx, up=h['c'] == HEAD_UP, heads=[h], type=h['c'], grace=is_grace))
         # 和弦裡有二度音程時，Encore 會把其中一個頭符移到符桿另一側。
         # 被移開的頭符沒有自己的符桿，把它併入左右 9pt 內、音高差一度的和弦。
         # 全音符沒有符桿：相鄰 9pt 內、音高差一度的兩個全音符視為同一個和弦。
@@ -352,7 +364,7 @@ def parse_staff(st, staves, A, T, S, beams, pi, role, part_name, key_by, ts_by, 
                 dur = F(2)
             else:
                 dur = F(1)
-                flags = [g for g in mg if g['c'] in (0x4a, 0x6a, 0x4b, 0x6b, 0x4c) and abs(g['x'] - gr['hx']) < 0.8]
+                flags = [g for g in mg if g['c'] in FLAG_WEIGHTS and abs(g['x'] - gr['hx']) < 0.8]
                 nb = 0
                 ys = [h['y'] for h in gr['heads']]
                 # 符桿末端：符桿由一段段 0xab（向上）／0xbb（向下）字元組成，取最遠一段再延伸 5pt。
@@ -369,7 +381,8 @@ def parse_staff(st, staves, A, T, S, beams, pi, role, part_name, key_by, ts_by, 
                             ok = B - 60 < yb < B + 40 and 7 < dist < 45
                         if ok:
                             nb += 1
-                nflag = len(flags)
+                # 單一複合符尾（如 0x4b/0x6b 雙尾）直接取權重；多片單線符尾疊加則計枚數
+                nflag = FLAG_WEIGHTS[flags[0]['c']] if len(flags) == 1 else len(flags)
                 n = max(nb, nflag)
                 dur = F(1, 2 ** n)
                 gr['nbeam'] = nb
@@ -381,8 +394,15 @@ def parse_staff(st, staves, A, T, S, beams, pi, role, part_name, key_by, ts_by, 
                 dur = dur * F(3, 2)
             gr['dotted'] = bool(dots)
             gr['dur'] = dur
-            trem = [g for g in mg if g['c'] == 0xe6 and abs(g['x'] - gr['hx'] - (3 if gr['up'] else 0)) < 7]
-            gr['trem'] = bool(trem)
+            trem_slashes = max(
+                (
+                    TREMOLO_SLOTS[g['c']]
+                    for g in mg
+                    if g['c'] in TREMOLO_SLOTS and abs(g['x'] - gr['hx'] - (3 if gr['up'] else 0)) < 7
+                ),
+                default=0,
+            )
+            gr['trem'] = trem_slashes
             gr['acc'] = {}
             for a in accs:
                 if a['local'] is not None and a['local'] in gr['heads']:
@@ -404,6 +424,7 @@ def parse_staff(st, staves, A, T, S, beams, pi, role, part_name, key_by, ts_by, 
             yext = [h['y'] for h in gr['heads']] + [g['y'] for g in mg if g['c'] in (0xab, 0xbb) and abs(g['x'] - gr['hx']) < 0.6]
             m['events'].append(dict(kind='note', x=gr['hx'], sx=gr['sx'], steps=sorted(h['step'] for h in gr['heads']),
                                     dur=gr['dur'], dotted=gr['dotted'], trem=gr['trem'], acc=gr['acc'], arts=arts,
+                                    ornaments=[], grace=bool(gr.get('grace')),
                                     beams=gr.get('nbeam', 0), up=gr['up'], ylo=min(yext) - 5, yhi=max(yext) + 5))
         for r in rests:
             d = RESTS[r['c']]
@@ -417,6 +438,13 @@ def parse_staff(st, staves, A, T, S, beams, pi, role, part_name, key_by, ts_by, 
                     d *= F(3, 2)
             m['events'].append(dict(kind='rest', x=r['x'], dur=d, whole=whole, dotted=bool(dots), ylo=r['y'] - 10, yhi=r['y'] + 5))
         m['events'].sort(key=lambda e: e['x'])
+        note_evs = [e for e in m['events'] if e['kind'] == 'note']
+        main_notes = [e for e in note_evs if not e.get('grace')] or note_evs
+        for g in mg:
+            if g['c'] in TRILL_CODES and main_notes:
+                tgt = min(main_notes, key=lambda e: abs(e['x'] - g['x']))
+                if abs(tgt['x'] - g['x']) < 16 and 'trill' not in tgt['ornaments']:
+                    tgt['ornaments'].append('trill')
         # 三連音在整頁解析完後由 assign_tuplets 處理（「3」可能比較靠近鄰行譜表）
         for g in mg:
             if g['c'] == 0x55:
@@ -756,17 +784,17 @@ def describe(m):
                    + ('~' if e.get('trem') else '') + ('t' if e.get('tuplet') else '')) for e in m['events'])
     if 'multirest' in m:
         ev = f"[{m['multirest']} 小節休止]"
-    return f"第{m['no']}小節（原譜第{m['page']}頁）調號={m['key']} 拍號={m['ts'][0]}/{m['ts'][1]}  {ev}"
+    return f"第{m.get('no', '?')}小節（原譜第{m['page']}頁）調號={m['key']} 拍號={m['ts'][0]}/{m['ts'][1]}  {ev}"
 
 
 def check(measures):
     """檢查每小節拍數是否等於拍號；回傳有問題的小節說明。
-    第一小節與最後一小節可能是弱起/不完全小節，另行標示。"""
+    第一小節與最後一小節可能是弱起/不完全小節，另行標示；倚音不計入拍長。"""
     issues = []
     for i, m in enumerate(measures):
         if 'multirest' in m:
             continue
-        tot = sum((e['dur'] for e in m['events']), F(0))
+        tot = sum((e['dur'] for e in m['events'] if not e.get('grace')), F(0))
         exp = F(m['ts'][0] * 4, m['ts'][1])
         if tot != exp:
             note = '（可能是弱起或不完全小節）' if i in (0, len(measures) - 1) else ''

@@ -230,6 +230,7 @@ function derivePitch(
 }
 
 function applyOrnamentIndex(event: NoteEvent, symIdx: number): void {
+  event.ornaments ??= [];
   if (symIdx === 3 || symIdx === 15) {
     event.tremolo = Math.max(event.tremolo, 3);
   } else if (symIdx === 13) {
@@ -239,11 +240,11 @@ function applyOrnamentIndex(event: NoteEvent, symIdx: number): void {
   } else if (symIdx === 16 || symIdx === 17) {
     event.tremolo = Math.max(event.tremolo, 4);
   } else if (symIdx >= 4 && symIdx <= 8) {
-    if (!event.articulations.includes('trill')) event.articulations.push('trill');
+    if (!event.ornaments.includes('trill')) event.ornaments.push('trill');
   } else if (symIdx === 9) {
-    if (!event.articulations.includes('turn')) event.articulations.push('turn');
+    if (!event.ornaments.includes('turn')) event.ornaments.push('turn');
   } else if (symIdx === 10 || symIdx === 11) {
-    if (!event.articulations.includes('mordent')) event.articulations.push('mordent');
+    if (!event.ornaments.includes('mordent')) event.ornaments.push('mordent');
   } else if (symIdx === 18 || symIdx === 34 || symIdx === 35) {
     if (!event.articulations.includes('accent')) event.articulations.push('accent');
   } else if (symIdx === 19 || symIdx === 38 || symIdx === 39) {
@@ -268,6 +269,7 @@ function makeRestNote(duration: DurationValue = '1', dots = 0): NoteEvent {
     slurStart: [],
     slurEnd: [],
     articulations: [],
+    ornaments: [],
     tremolo: 0,
     techniques: [],
     lyrics: [],
@@ -359,7 +361,14 @@ function isPureRestMeasure(pm: PartMeasure): boolean {
   const evs = pm.voices[0]?.events ?? [];
   if (evs.length !== 1) return false;
   const ev = evs[0];
-  return Boolean(ev && ev.type === 'rest' && ev.articulations.length === 0 && ev.lyrics.length === 0);
+  return Boolean(
+    ev &&
+      ev.type === 'rest' &&
+      ev.articulations.length === 0 &&
+      (ev.ornaments?.length ?? 0) === 0 &&
+      ev.tremolo === 0 &&
+      ev.lyrics.length === 0,
+  );
 }
 
 function collapseMultiRests(measures: PartMeasure[], globals: GlobalMeasure[]): void {
@@ -762,6 +771,7 @@ export function parseEncToProject(input: ArrayBuffer | Uint8Array, sourceName = 
           slurStart: [],
           slurEnd: [],
           articulations: [],
+          ornaments: [],
           tremolo: 0,
           techniques: [],
           lyrics: [],
@@ -825,8 +835,11 @@ export function parseEncToProject(input: ArrayBuffer | Uint8Array, sourceName = 
       (n) => n.event.type !== 'rest',
     );
     const target = notesInMeas[resolveAnchorEventIndex(notesInMeas, tr)];
-    if (target && !target.event.articulations.includes('trill')) {
-      target.event.articulations.push('trill');
+    if (target) {
+      target.event.ornaments ??= [];
+      if (!target.event.ornaments.includes('trill')) {
+        target.event.ornaments.push('trill');
+      }
     }
   }
 

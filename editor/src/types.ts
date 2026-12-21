@@ -26,6 +26,7 @@ export interface NoteEvent {
   slurStart: string[];
   slurEnd: string[];
   articulations: string[];
+  ornaments?: string[];
   tremolo: number;
   techniques: string[];
   lyrics: LyricEntry[];
