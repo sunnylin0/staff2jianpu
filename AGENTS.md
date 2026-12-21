@@ -5,9 +5,15 @@
 - `mypy staff2jianpu` — 型別檢查
 - `pytest` — 執行 `tests/` 回歸測試（依賴 `musicnote/` 內測試譜，無檔時自動 skip）
 
+## 提交規範
+- Git commit 訊息（標題與內文說明）一律使用**繁體中文**撰寫。
+
 ## 檔案與職責
 - `轉簡譜.py`：CLI 入口與批次轉換報告
 - `staff2jianpu/parse.py`：Encore PDF 解析（Distiller 與「列印成 PDF」兩種編碼、譜表大小換算、多行譜表系統、低／中音譜號）、`split_parts()` 拆分部、`check()` 拍長驗證、`UnsupportedScore`
+- `staff2jianpu/project.py`、`staff2jianpu/theory.py`：Encore 解析結果轉換為 `jianpu-project` `.json` 專案檔與共用調性計算
+- `server.py`、`開啟簡譜編輯器.bat`：本機 HTTP 伺服器，提供 `dist/` 靜態網頁與磁碟 `.json` 專案檔讀取 API
+- `editor/`：前端 TypeScript / Vite 簡譜編輯器原始碼與單元測試（`pnpm test`、`pnpm run typecheck`、`pnpm build`）
 - `staff2jianpu/render.py`：首調換算（`jianpu()`）與 PyMuPDF 簡譜 PDF 排版（只留給舊版 CLI，新版編輯器不再同步實作，見 ADR-0001）
 - `設計規格.md`：新版 HTML/JS 簡譜編輯器規格（**已定稿、尚未實作**；實作前必讀）
 - `GLOSSARY.md`：領域詞彙（專案檔、分部、聲部、八度基準、簡譜調性模式……），命名與文件用詞以此為準
