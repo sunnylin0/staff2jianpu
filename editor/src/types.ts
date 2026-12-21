@@ -2,6 +2,7 @@ export type PitchStep = 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B';
 export type DurationValue = '1' | '2' | '4' | '8' | '16' | '32' | '64';
 export type BarLineLeft = 'normal' | 'repeatStart';
 export type BarLineRight = 'normal' | 'double' | 'repeatEnd' | 'final';
+export type MetaField = 'title' | 'subtitle' | 'composer' | 'partName' | 'footerNote' | 'section' | 'tempo';
 
 export interface CanonicalPitch {
 	step: PitchStep;
@@ -127,6 +128,7 @@ export interface JianpuProject {
 		title: string;
 		subtitle?: string;
 		composer: string;
+		footerNote?: string;
 		source: string;
 		sourceApp: string;
 	};
@@ -139,6 +141,7 @@ export interface JianpuProject {
 		part?: string;
 		measure?: number;
 		at?: number;
+		dx?: number;
 		dy?: number;
 		page?: number;
 		x?: number;

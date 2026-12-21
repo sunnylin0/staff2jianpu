@@ -170,6 +170,52 @@ def test_server_saves_project_updates_and_validates_payload(running_server):
         assert ev0['beam'] == 'break'
         assert ev0['pitches'][0] == {'step': 'G', 'octave': 4, 'alter': 1}
 
+    # Persist Ticket 05 fields: lyrics, footerNote, skeleton barlines, and anchored texts
+    proj['meta']['footerNote'] = '測試自訂頁尾'
+    proj['global']['measures'][0]['barLeft'] = 'repeatStart'
+    proj['global']['measures'][0]['barRight'] = 'double'
+    proj['global']['measures'][0]['tempo'] = {'beat': '4', 'bpm': 108}
+    proj['parts'][0]['measures'][0]['voices'][0]['events'][0]['lyrics'] = [
+        {'verse': 1, 'text': '春', 'syllabic': 'single', 'extend': False},
+    ]
+    proj['texts'] = [
+        {
+            'anchor': 'measure',
+            'part': 'p1',
+            'measure': 1,
+            'at': 0,
+            'dx': 12.5,
+            'dy': -20.0,
+            'text': '排練 A',
+            'class': 'inserted',
+            'size': 13.0,
+        },
+        {
+            'anchor': 'page',
+            'page': 1,
+            'x': 0.5,
+            'y': 0.9,
+            'text': '頁尾註記',
+            'class': 'inserted',
+            'size': None,
+        },
+    ]
+    req3 = urllib.request.Request(
+        f'{base_url}/api/project?{q}',
+        data=json.dumps(proj, ensure_ascii=False).encode('utf-8'),
+        headers={'Content-Type': 'application/json'},
+        method='POST',
+    )
+    with urllib.request.urlopen(req3) as resp4:
+        assert resp4.status == 200
+    with urllib.request.urlopen(f'{base_url}/api/project?{q}') as resp5:
+        reloaded3 = json.loads(resp5.read().decode('utf-8'))
+        assert reloaded3['meta']['footerNote'] == '測試自訂頁尾'
+        assert reloaded3['global']['measures'][0]['barRight'] == 'double'
+        assert reloaded3['parts'][0]['measures'][0]['voices'][0]['events'][0]['lyrics'][0]['text'] == '春'
+        assert reloaded3['texts'][0]['dx'] == 12.5
+        assert reloaded3['texts'][1]['anchor'] == 'page'
+
     # Reject path traversal
     bad_q = urllib.parse.urlencode({'path': '../outside.json'})
     bad_req = urllib.request.Request(

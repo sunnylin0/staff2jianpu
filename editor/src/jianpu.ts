@@ -16,10 +16,21 @@ import type {
 	ElementStyle,
 	GlobalMeasure,
 	JianpuProject,
+	LyricEntry,
+	MetaField,
 	NoteEvent,
 	Part,
 	PartMeasure,
 } from './types';
+
+export const DEFAULT_PAGE_TEXT_X = 0.1;
+export const DEFAULT_PAGE_TEXT_Y = 0.92;
+
+/** 依歌詞音節與延音狀態格式化譜面顯示字串。 */
+export function formatLyricDisplayText(ly: LyricEntry): string {
+	if (ly.extend) return '_';
+	return ly.syllabic === 'begin' || ly.syllabic === 'middle' ? `${ly.text}-` : ly.text;
+}
 
 function svgColor(color: string): string {
 	const safe = sanitizeColor(color);
@@ -177,11 +188,7 @@ function eventMaxLyricWidth(ev: NoteEvent, lyricSize: number): number {
 	if (ev.lyrics.length === 0) return 0;
 	let maxW = 0;
 	for (const ly of ev.lyrics) {
-		const displayText = ly.extend
-			? '_'
-			: ly.syllabic === 'begin' || ly.syllabic === 'middle'
-				? `${ly.text}-`
-				: ly.text;
+		const displayText = formatLyricDisplayText(ly);
 		const w = estimateTextWidth(displayText, lyricSize);
 		if (w > maxW) maxW = w;
 	}
@@ -460,6 +467,20 @@ function isSelectionActive(sel: EditorSelection | null | undefined, check: Edito
 		);
 	}
 	if (sel.kind === 'slur' && check.kind === 'slur') return sel.slurId === check.slurId;
+	if (sel.kind === 'barline' && check.kind === 'barline') {
+		return sel.measureNo === check.measureNo && sel.side === check.side;
+	}
+	if (sel.kind === 'lyric' && check.kind === 'lyric') {
+		return (
+			sel.measureNo === check.measureNo &&
+			sel.voiceIdx === check.voiceIdx &&
+			sel.eventIdx === check.eventIdx &&
+			sel.verse === check.verse
+		);
+	}
+	if (sel.kind === 'meta' && check.kind === 'meta') {
+		return sel.field === check.field && (sel.measureNo ?? 0) === (check.measureNo ?? 0);
+	}
 	if (sel.kind === 'text' && check.kind === 'text') {
 		if (sel.source === 'inserted') return sel.source === check.source && sel.index === check.index;
 		return sel.measureNo === check.measureNo && sel.source === check.source && sel.index === check.index;
@@ -817,6 +838,40 @@ function renderArticulationsAndTremolo(
 	return { svg: parts.join(''), topY };
 }
 
+/** 為左右小節線加上寬版透明點擊熱區與選取外框標記。 */
+function wrapBarlineSvg(
+	barSvg: string,
+	measureNo: number,
+	side: 'left' | 'right',
+	x: number,
+	top: number,
+	bottom: number,
+	selected?: EditorSelection | null,
+	partIdx = 0,
+): string {
+	const active = isSelectionActive(selected, { kind: 'barline', partIdx, measureNo, side });
+	const hitX = side === 'left' ? x - 1.5 : x - 4;
+	const hitRect = `<rect x="${hitX.toFixed(1)}" y="${top.toFixed(1)}" width="5.5" height="${Math.max(8, bottom - top).toFixed(1)}" fill="transparent" />`;
+	return wrapSelectable(
+		`${hitRect}${barSvg}`,
+		`data-select-type="barline" data-measure-no="${measureNo}" data-barline-side="${side}"`,
+		active,
+	);
+}
+
+/** 為曲名、編曲、分部名、段落、速度或頁尾等欄位加上可雙擊改字外框標記。 */
+function wrapMetaSvg(
+	innerSvg: string,
+	partIdx: number,
+	field: MetaField,
+	selected?: EditorSelection | null,
+	measureNo?: number,
+): string {
+	const active = isSelectionActive(selected, { kind: 'meta', partIdx, field, measureNo });
+	const mAttr = measureNo !== undefined ? ` data-measure-no="${measureNo}"` : '';
+	return wrapSelectable(innerSvg, `data-select-type="meta" data-meta-field="${field}"${mAttr}`, active);
+}
+
 /** 繪製音符上方指法／技巧記號並加上可點選外框標記。 */
 function renderTechniquesSvg(
 	centerX: number,
@@ -1122,20 +1177,40 @@ export function renderPartPagesSvg(
 			if (pageNo === 1) {
 				const hdrY = marginTop + 14;
 				els.push(
-					`<text x="${marginLeft}" y="${hdrY}" ${styleAttrs(st.partName)}>${escapeXml(partLabel)}</text>`,
+					wrapMetaSvg(
+						`<text x="${marginLeft}" y="${hdrY}" ${styleAttrs(st.partName)}>${escapeXml(partLabel)}</text>`,
+						partIndex,
+						'partName',
+						selected,
+					),
 				);
 				els.push(
-					`<text x="${pageWidth / 2}" y="${hdrY}" text-anchor="middle" ${styleAttrs(st.title)}>${escapeXml(titleText)}</text>`,
+					wrapMetaSvg(
+						`<text x="${pageWidth / 2}" y="${hdrY}" text-anchor="middle" ${styleAttrs(st.title)}>${escapeXml(titleText)}</text>`,
+						partIndex,
+						'title',
+						selected,
+					),
 				);
 				if (hasSubtitle) {
 					const subText = project.meta.subtitle!.trim();
 					els.push(
-						`<text x="${pageWidth / 2}" y="${hdrY + subtitleExtraY}" text-anchor="middle" ${styleAttrs(st.subtitle)}>${escapeXml(subText)}</text>`,
+						wrapMetaSvg(
+							`<text x="${pageWidth / 2}" y="${hdrY + subtitleExtraY}" text-anchor="middle" ${styleAttrs(st.subtitle)}>${escapeXml(subText)}</text>`,
+							partIndex,
+							'subtitle',
+							selected,
+						),
 					);
 				}
 				if (project.meta.composer) {
 					els.push(
-						`<text x="${pageWidth - marginRight}" y="${hdrY}" text-anchor="end" ${styleAttrs(st.composer)}>${escapeXml(project.meta.composer)}</text>`,
+						wrapMetaSvg(
+							`<text x="${pageWidth - marginRight}" y="${hdrY}" text-anchor="end" ${styleAttrs(st.composer)}>${escapeXml(project.meta.composer)}</text>`,
+							partIndex,
+							'composer',
+							selected,
+						),
 					);
 				}
 				const ruleY = hdrY + 10 + subtitleExtraY;
@@ -1149,7 +1224,12 @@ export function renderPartPagesSvg(
 				const compactPartBold = st.partName.bold ? ' font-weight="700"' : '';
 				const compactPartItalic = st.partName.italic ? ' font-style="italic"' : '';
 				els.push(
-					`<text x="${marginLeft}" y="${hdrY}" font-family="${escapeXml(st.title.font)}" font-size="12"${compactTitleItalic}${compactTitleBold} fill="${svgColor(st.title.color)}">${escapeXml(titleText)}  <tspan font-family="${escapeXml(st.partName.font)}" font-size="9.5"${compactPartItalic}${compactPartBold} fill="${svgColor(st.partName.color)}">${escapeXml(partLabel)}</tspan></text>`,
+					wrapMetaSvg(
+						`<text x="${marginLeft}" y="${hdrY}" font-family="${escapeXml(st.title.font)}" font-size="12"${compactTitleItalic}${compactTitleBold} fill="${svgColor(st.title.color)}">${escapeXml(titleText)}  <tspan font-family="${escapeXml(st.partName.font)}" font-size="9.5"${compactPartItalic}${compactPartBold} fill="${svgColor(st.partName.color)}">${escapeXml(partLabel)}</tspan></text>`,
+						partIndex,
+						'title',
+						selected,
+					),
 				);
 				els.push(
 					`<line x1="${marginLeft}" y1="${hdrY + 8}" x2="${pageWidth - marginRight}" y2="${hdrY + 8}" stroke="#666" stroke-width="0.7" />`,
@@ -1167,11 +1247,23 @@ export function renderPartPagesSvg(
 				const lastEndNo = lastSlot.globalMeasure.no + restSpan;
 				const curKey = resolveJianpuKey(part, firstSlot.globalMeasure.no, firstSlot.globalMeasure.key);
 				const curTs = `${firstSlot.globalMeasure.time[0]}/${firstSlot.globalMeasure.time[1]}`;
-				const bpmText = firstSlot.globalMeasure.tempo ? `\u3000♩ = ${firstSlot.globalMeasure.tempo.bpm}` : '';
+				const infoPrefix = `1 = ${keySignatureLabel(curKey)}\u3000${curTs}`;
 				const infoY = pageNo === 1 ? marginTop + 42 + subtitleExtraY : marginTop + 30;
 				els.push(
-					`<text x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}>1 = ${escapeXml(keySignatureLabel(curKey))}\u3000${escapeXml(curTs)}${escapeXml(bpmText)}</text>`,
+					`<text x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}>${escapeXml(infoPrefix)}</text>`,
 				);
+				if (firstSlot.globalMeasure.tempo) {
+					const prefixWidth = estimateTextWidth(infoPrefix, st.info.size) + st.info.size * 0.8;
+					els.push(
+						wrapMetaSvg(
+							`<text x="${(marginLeft + prefixWidth).toFixed(1)}" y="${infoY}" ${styleAttrs(st.info)}>♩ = ${firstSlot.globalMeasure.tempo.bpm}</text>`,
+							partIndex,
+							'tempo',
+							selected,
+							firstSlot.globalMeasure.no,
+						),
+					);
+				}
 				els.push(
 					`<text x="${pageWidth - marginRight}" y="${infoY}" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. ${firstSlot.globalMeasure.no} – ${lastEndNo}</text>`,
 				);
@@ -1197,8 +1289,20 @@ export function renderPartPagesSvg(
 					`<text x="${marginLeft}" y="${baselineY.toFixed(1)}" ${styleAttrs(st.measureNo)}>${line.slots[0].globalMeasure.no}</text>`,
 				);
 			}
+			const firstMeasureNo = line.slots[0]?.globalMeasure.no ?? 1;
 			const firstBarLeft = line.slots[0]?.globalMeasure.barLeft ?? 'normal';
-			els.push(renderLeftBarline(staffStartX - 4, barTop, barBottom, firstBarLeft));
+			els.push(
+				wrapBarlineSvg(
+					renderLeftBarline(staffStartX - 4, barTop, barBottom, firstBarLeft),
+					firstMeasureNo,
+					'left',
+					staffStartX - 4,
+					barTop,
+					barBottom,
+					selected,
+					partIndex,
+				),
+			);
 
 			let cursorX = staffStartX;
 			for (const slot of line.slots) {
@@ -1215,6 +1319,7 @@ export function renderPartPagesSvg(
 				els.push(
 					`<g class="measure-group${isInvalid ? ' measure-invalid' : ''}" data-measure-no="${measureNo}">`,
 				);
+				const hitRectIdx = els.length;
 				els.push(
 					`<rect x="${measureX0.toFixed(1)}" y="${hitTop.toFixed(1)}" width="${measureWidth.toFixed(1)}" height="${hitHeight.toFixed(1)}" ${rectFillAttr} />`,
 				);
@@ -1222,7 +1327,13 @@ export function renderPartPagesSvg(
 				if (slot.globalMeasure.section) {
 					const sectionY = Math.min(baselineY - fontSize - 20 * noteScale, lineY + st.section.size + 2);
 					els.push(
-						`<text x="${(measureX0 + 2).toFixed(1)}" y="${sectionY.toFixed(1)}" ${styleAttrs(st.section)}>${escapeXml(slot.globalMeasure.section)}</text>`,
+						wrapMetaSvg(
+							`<text x="${(measureX0 + 2).toFixed(1)}" y="${sectionY.toFixed(1)}" ${styleAttrs(st.section)}>${escapeXml(slot.globalMeasure.section)}</text>`,
+							partIndex,
+							'section',
+							selected,
+							measureNo,
+						),
 					);
 				}
 				if (slot.globalMeasure.volta) {
@@ -1237,7 +1348,18 @@ export function renderPartPagesSvg(
 
 				let tokenOffset = 4 * unit;
 				if (slot.midLineRepeatStart) {
-					els.push(renderLeftBarline(measureX0 + 1, barTop, barBottom, 'repeatStart'));
+					els.push(
+						wrapBarlineSvg(
+							renderLeftBarline(measureX0 + 1, barTop, barBottom, 'repeatStart'),
+							measureNo,
+							'left',
+							measureX0 + 1,
+							barTop,
+							barBottom,
+							selected,
+							partIndex,
+						),
+					);
 					tokenOffset += 8 * unit;
 				}
 				if (slot.inlineKeyLabel) {
@@ -1697,7 +1819,7 @@ export function renderPartPagesSvg(
 				(project.texts ?? []).forEach((it, itIdx) => {
 					if (it.anchor !== 'measure' || it.measure !== measureNo) return;
 					if (it.part && it.part !== part.id) return;
-					const ix = eventCenterXByIdx.get(it.at ?? 0) ?? measureX0 + 8;
+					const ix = (eventCenterXByIdx.get(it.at ?? 0) ?? measureX0 + 8) + (it.dx ?? 0);
 					const iy = baselineY + (it.dy ?? -16);
 					const active = isSelectionActive(selected, {
 						kind: 'text',
@@ -1723,20 +1845,41 @@ export function renderPartPagesSvg(
 					if (lx === undefined) return;
 					for (const ly of ev.lyrics) {
 						const lyY = bottomTextY + (ly.verse - 1) * (lyricSize + lyCfg.lyricSpacing);
-						const displayText = ly.extend
-							? '_'
-							: ly.syllabic === 'begin' || ly.syllabic === 'middle'
-								? `${ly.text}-`
-								: ly.text;
+						const displayText = formatLyricDisplayText(ly);
+						const lyActive = isSelectionActive(selected, {
+							kind: 'lyric',
+							partIdx: partIndex,
+							measureNo,
+							voiceIdx: 0,
+							eventIdx: evIdx,
+							verse: ly.verse,
+						});
 						els.push(
-							`<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.lyric)}>${escapeXml(displayText)}</text>`,
+							wrapSelectable(
+								`<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.lyric)}>${escapeXml(displayText)}</text>`,
+								`data-select-type="lyric" data-measure-no="${measureNo}" data-voice-idx="0" data-event-idx="${evIdx}" data-verse="${ly.verse}"`,
+								lyActive,
+							),
 						);
 					}
 				});
 
+				const rightBarX = measureX0 + measureWidth;
 				els.push(
-					renderRightBarline(measureX0 + measureWidth, barTop, barBottom, slot.globalMeasure.barRight),
+					wrapBarlineSvg(
+						renderRightBarline(rightBarX, barTop, barBottom, slot.globalMeasure.barRight),
+						measureNo,
+						'right',
+						rightBarX,
+						barTop,
+						barBottom,
+						selected,
+						partIndex,
+					),
 				);
+				const at0X = eventCenterXByIdx.get(0) ?? measureX0 + 8;
+				els[hitRectIdx] =
+					`<rect x="${measureX0.toFixed(1)}" y="${hitTop.toFixed(1)}" width="${measureWidth.toFixed(1)}" height="${hitHeight.toFixed(1)}" data-at0-x="${at0X.toFixed(1)}" data-baseline-y="${baselineY.toFixed(1)}" ${rectFillAttr} />`;
 				els.push('</g>');
 				cursorX += measureWidth;
 			}
@@ -1747,8 +1890,8 @@ export function renderPartPagesSvg(
 		// 頁面錨定插入文字
 		(project.texts ?? []).forEach((it, itIdx) => {
 			if (it.anchor !== 'page' || (it.page ?? 1) !== pageNo) return;
-			const px = (it.x ?? 0.1) * pageWidth;
-			const py = (it.y ?? 0.92) * pageHeight;
+			const px = (it.x ?? DEFAULT_PAGE_TEXT_X) * pageWidth;
+			const py = (it.y ?? DEFAULT_PAGE_TEXT_Y) * pageHeight;
 			const active = isSelectionActive(selected, {
 				kind: 'text',
 				partIdx: partIndex,
@@ -1767,8 +1910,14 @@ export function renderPartPagesSvg(
 
 		if (lyCfg.showFooter) {
 			const footerY = pageHeight - Math.max(10, Math.min(marginBottom - 6, 24));
+			const footerLabel = project.meta.footerNote?.trim() || formatFooterOctaveText(part);
 			els.push(
-				`<text x="${marginLeft}" y="${footerY}" ${styleAttrs(st.footer)}>${escapeXml(formatFooterOctaveText(part))}</text>`,
+				wrapMetaSvg(
+					`<text x="${marginLeft}" y="${footerY}" ${styleAttrs(st.footer)}>${escapeXml(footerLabel)}</text>`,
+					partIndex,
+					'footerNote',
+					selected,
+				),
 			);
 			els.push(
 				`<text x="${pageWidth - marginRight}" y="${footerY}" text-anchor="end" ${styleAttrs(st.footer)}>${pageNo} / ${totalPages}</text>`,

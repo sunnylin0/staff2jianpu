@@ -2,12 +2,21 @@ import './style.css';
 import {
 	EditorHistory,
 	addChordToneCommand,
+	deleteMeasureCommand,
 	deleteSelectionCommand,
+	insertAnchoredTextCommand,
+	insertMeasureCommand,
 	insertNoteAfterCommand,
+	moveAnchoredTextCommand,
 	moveNoteSelection,
+	nextLyricNoteCursor,
 	setAccidentalCommand,
+	setAnchoredTextSizeCommand,
 	setBeamCommand,
+	setEventLyricCommand,
+	setMeasureSkeletonCommand,
 	setPitchDegreeCommand,
+	setTextContentCommand,
 	shiftOctaveCommand,
 	stepDurationCommand,
 	toggleArticulationCommand,
@@ -20,6 +29,9 @@ import {
 } from './editor';
 import { parseEncToProject } from './enc';
 import {
+	DEFAULT_PAGE_TEXT_X,
+	DEFAULT_PAGE_TEXT_Y,
+	formatLyricDisplayText,
 	getSortedJianpuKeySegments,
 	keySignatureLabel,
 	removePartJianpuKeySegment,
@@ -40,7 +52,16 @@ import {
 	toggleMeasureBreak,
 } from './styles';
 import { KEY_TONICS } from './theory';
-import type { ElementStyle, JianpuKeySegment, JianpuProject, Part, StyleCategoryKey } from './types';
+import type {
+	BarLineLeft,
+	BarLineRight,
+	ElementStyle,
+	JianpuKeySegment,
+	JianpuProject,
+	MetaField,
+	Part,
+	StyleCategoryKey,
+} from './types';
 
 interface ProjectListItem {
 	name: string;
@@ -68,6 +89,7 @@ const encFileInput = document.getElementById('enc-file-input') as HTMLInputEleme
 const saveProjectBtn = document.getElementById('save-project-btn') as HTMLButtonElement;
 const undoBtn = document.getElementById('undo-btn') as HTMLButtonElement;
 const redoBtn = document.getElementById('redo-btn') as HTMLButtonElement;
+const insertTextBtn = document.getElementById('insert-text-btn') as HTMLButtonElement;
 const togglePanelBtn = document.getElementById('toggle-panel-btn') as HTMLButtonElement;
 const metaBadge = document.getElementById('meta-badge') as HTMLSpanElement;
 const canvas = document.getElementById('canvas') as HTMLElement;
@@ -110,7 +132,12 @@ const ctxMeasureTitle = document.getElementById('ctx-measure-title') as HTMLElem
 const ctxSysBreakBtn = document.getElementById('ctx-sysbreak-btn') as HTMLButtonElement;
 const ctxPageBreakBtn = document.getElementById('ctx-pagebreak-btn') as HTMLButtonElement;
 const ctxWholeEventBtn = document.getElementById('ctx-whole-event-btn') as HTMLButtonElement;
+const ctxLyricBtn = document.getElementById('ctx-lyric-btn') as HTMLButtonElement;
+const ctxTextSizeBtn = document.getElementById('ctx-textsize-btn') as HTMLButtonElement;
 const ctxDeleteBtn = document.getElementById('ctx-delete-btn') as HTMLButtonElement;
+const inlineEditBox = document.getElementById('inline-edit-box') as HTMLElement;
+const inlineEditLabel = document.getElementById('inline-edit-label') as HTMLElement;
+const inlineEditInput = document.getElementById('inline-edit-input') as HTMLInputElement;
 
 const partSettingsEl = document.getElementById('part-settings') as HTMLElement;
 const octaveBaseSelect = document.getElementById('octave-base-select') as HTMLSelectElement;
@@ -126,7 +153,41 @@ let currentDiskPath = '';
 let loadSeq = 0;
 let contextMeasureNo: number | null = null;
 let currentSelection: EditorSelection | null = null;
+let insertTextMode = false;
+let suppressNextCanvasClick = false;
 const history = new EditorHistory();
+
+interface LyricInlineState {
+	kind: 'lyric';
+	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>;
+	verse: number;
+}
+
+interface TextInlineState {
+	kind: 'text';
+	sel: EditorSelection;
+}
+
+let inlineEditState: LyricInlineState | TextInlineState | null = null;
+
+interface DragTextState {
+	index: number;
+	el: SVGGElement;
+	startClientX: number;
+	startClientY: number;
+	scaleX: number;
+	scaleY: number;
+	pageW: number;
+	pageH: number;
+	anchor: 'measure' | 'page';
+	origDx: number;
+	origDy: number;
+	origX: number;
+	origY: number;
+	moved: boolean;
+}
+
+let dragTextState: DragTextState | null = null;
 
 interface SingleTextRef {
 	label: string;
@@ -155,10 +216,56 @@ function findChoiceIndex(seg: JianpuKeySegment): number {
 	return idx >= 0 ? idx : 0;
 }
 
+const META_FIELDS = new Set<MetaField>([
+	'title',
+	'subtitle',
+	'composer',
+	'partName',
+	'footerNote',
+	'section',
+	'tempo',
+]);
+const VALID_BAR_LEFT = new Set<BarLineLeft>(['normal', 'repeatStart']);
+const VALID_BAR_RIGHT = new Set<BarLineRight>(['normal', 'double', 'repeatEnd', 'final']);
+const VALID_TIME_DENOMS = new Set([1, 2, 4, 8, 16, 32, 64]);
+
+function activePartIndex(): number {
+	return Math.max(0, Number(partSelect.value) || 0);
+}
+
+function getSvgMetrics(svgEl: SVGSVGElement): {
+	rect: DOMRect;
+	pageW: number;
+	pageH: number;
+	scaleX: number;
+	scaleY: number;
+} {
+	const rect = svgEl.getBoundingClientRect();
+	const vb = svgEl.viewBox.baseVal;
+	const pageW = vb.width || 595;
+	const pageH = vb.height || 842;
+	return {
+		rect,
+		pageW,
+		pageH,
+		scaleX: pageW / Math.max(1, rect.width),
+		scaleY: pageH / Math.max(1, rect.height),
+	};
+}
+
+function isSingableLyricSelection(
+	proj: JianpuProject | null,
+	sel: EditorSelection | null,
+): sel is Extract<EditorSelection, { voiceIdx: number; eventIdx: number }> {
+	if (!proj || !sel || (sel.kind !== 'pitch' && sel.kind !== 'lyric') || sel.voiceIdx !== 0) return false;
+	const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+	const ev = pm?.voices[0]?.events[sel.eventIdx];
+	return Boolean(ev && ev.type !== 'rest' && !ev.grace && ev.pitches.length > 0);
+}
+
 function activePart(): Part | null {
 	if (!currentProject) return null;
-	const idx = Math.max(0, Number(partSelect.value) || 0);
-	return currentProject.parts[idx] ?? null;
+	return currentProject.parts[activePartIndex()] ?? null;
 }
 
 function syncPartControls(part: Part | null): void {
@@ -253,6 +360,23 @@ function selectionFromElement(el: Element, partIdx: number): EditorSelection | n
 		const slurId = el.getAttribute('data-slur-id') ?? '';
 		return slurId ? { kind: 'slur', partIdx, slurId } : null;
 	}
+	if (type === 'barline') {
+		const side = el.getAttribute('data-barline-side');
+		if (measureNo === null || (side !== 'left' && side !== 'right')) return null;
+		return { kind: 'barline', partIdx, measureNo, side };
+	}
+	if (type === 'lyric') {
+		const voiceIdx = parseFiniteInt(el, 'data-voice-idx');
+		const eventIdx = parseFiniteInt(el, 'data-event-idx');
+		const verse = parseFiniteInt(el, 'data-verse');
+		if (measureNo === null || voiceIdx === null || eventIdx === null || verse === null) return null;
+		return { kind: 'lyric', partIdx, measureNo, voiceIdx, eventIdx, verse };
+	}
+	if (type === 'meta') {
+		const field = el.getAttribute('data-meta-field') as MetaField | null;
+		if (!field || !META_FIELDS.has(field)) return null;
+		return { kind: 'meta', partIdx, field, measureNo: measureNo ?? undefined };
+	}
 	if (type === 'text') {
 		const src = el.getAttribute('data-text-source');
 		const index = parseFiniteInt(el, 'data-index');
@@ -281,9 +405,68 @@ function clampSelectionAfterDelete(proj: JianpuProject, sel: EditorSelection): E
 	};
 }
 
+function updateStatusBarSummary(pageCount?: number): void {
+	if (!currentProject) return;
+	const part = activePart();
+	const measureCount = currentProject.global.measures.length;
+	const pages = pageCount ?? canvas.querySelectorAll('.page-sheet').length;
+	const selMeasureLabel =
+		currentSelection &&
+		'measureNo' in currentSelection &&
+		typeof currentSelection.measureNo === 'number' &&
+		currentSelection.measureNo > 0
+			? `｜第 ${currentSelection.measureNo} 小節`
+			: '';
+	metaBadge.textContent = `${currentProject.meta.title || '未命名'}｜${currentProject.parts.length} 個分部`;
+	statusInfo.textContent = `已開啟：${currentPath}｜分部：${part?.name ?? '—'}${selMeasureLabel}｜共 ${measureCount} 小節｜${pages} 頁`;
+}
+
+/** 依 currentSelection 就地切換 SVG 元素之 .is-selected 類別，避免重建 DOM 中斷雙擊與焦點。 */
+function updateSelectionHighlightOnly(): void {
+	canvas.querySelectorAll('.selectable.is-selected').forEach((el) => el.classList.remove('is-selected'));
+	const sel = currentSelection;
+	if (sel && currentProject) {
+		const esc = (v: string): string => v.replaceAll('"', '\\"');
+		let selector = '';
+		if (sel.kind === 'pitch') {
+			const indices = sel.range && sel.range.length > 1 ? sel.range : [sel.eventIdx];
+			for (const idx of indices) {
+				const q =
+					sel.wholeEvent || (sel.range && sel.range.length > 1)
+						? `[data-select-type="pitch"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${idx}"]`
+						: `[data-select-type="pitch"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${idx}"][data-pitch-idx="${sel.pitchIdx}"]`;
+				canvas.querySelectorAll(q).forEach((el) => el.classList.add('is-selected'));
+			}
+		} else if (sel.kind === 'key') {
+			selector = `[data-select-type="key"][data-measure-no="${sel.measureNo}"]`;
+		} else if (sel.kind === 'technique') {
+			selector = `[data-select-type="technique"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${sel.eventIdx}"][data-index="${sel.index}"]`;
+		} else if (sel.kind === 'articulation') {
+			selector = `[data-select-type="articulation"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${sel.eventIdx}"][data-attr="${esc(sel.attr)}"]`;
+		} else if (sel.kind === 'tie') {
+			selector = `[data-select-type="tie"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${sel.eventIdx}"]`;
+		} else if (sel.kind === 'slur') {
+			selector = `[data-select-type="slur"][data-slur-id="${esc(sel.slurId)}"]`;
+		} else if (sel.kind === 'barline') {
+			selector = `[data-select-type="barline"][data-measure-no="${sel.measureNo}"][data-barline-side="${sel.side}"]`;
+		} else if (sel.kind === 'lyric') {
+			selector = `[data-select-type="lyric"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${sel.eventIdx}"][data-verse="${sel.verse}"]`;
+		} else if (sel.kind === 'meta') {
+			const m = sel.measureNo !== undefined ? `[data-measure-no="${sel.measureNo}"]` : '';
+			selector = `[data-select-type="meta"][data-meta-field="${sel.field}"]${m}`;
+		} else if (sel.kind === 'text') {
+			selector = `[data-select-type="text"][data-measure-no="${sel.measureNo}"][data-text-source="${sel.source}"][data-index="${sel.index}"]`;
+		}
+		if (selector) {
+			canvas.querySelectorAll(selector).forEach((el) => el.classList.add('is-selected'));
+		}
+	}
+	updateStatusBarSummary();
+}
+
 function renderCurrentPart(): void {
 	if (!currentProject) return;
-	const partIndex = Math.max(0, Number(partSelect.value) || 0);
+	const partIndex = activePartIndex();
 	const part = currentProject.parts[partIndex];
 	const beatIssues = part ? validatePartBeats(currentProject.global.measures, part) : [];
 	const invalidMeasures = new Set(beatIssues.map((b) => b.measureNo));
@@ -324,16 +507,17 @@ function renderCurrentPart(): void {
 	}
 
 	syncUndoRedoButtons();
-	const measureCount = currentProject.global.measures.length;
-	const selMeasureLabel =
-		currentSelection && 'measureNo' in currentSelection && currentSelection.measureNo > 0
-			? `｜第 ${currentSelection.measureNo} 小節`
-			: '';
-	metaBadge.textContent = `${currentProject.meta.title || '未命名'}｜${currentProject.parts.length} 個分部`;
-	statusInfo.textContent = `已開啟：${currentPath}｜分部：${part?.name ?? '—'}${selMeasureLabel}｜共 ${measureCount} 小節｜${pages.length} 頁`;
+	updateStatusBarSummary(pages.length);
 }
 
 function refreshAllControls(): void {
+	if (currentProject) {
+		const pIdx = activePartIndex();
+		const activeOpt = partSelect.options[pIdx];
+		if (activeOpt && currentProject.parts[pIdx]) {
+			activeOpt.textContent = currentProject.parts[pIdx]!.name;
+		}
+	}
 	syncPartControls(activePart());
 	syncStyleControls();
 	syncLayoutControls();
@@ -356,6 +540,7 @@ function applyHistoryStep(dir: 'undo' | 'redo'): void {
 	if (!currentProject) return;
 	const nextState = dir === 'undo' ? history.undo(currentProject) : history.redo(currentProject);
 	if (!nextState) return;
+	closeInlineEditor();
 	currentProject = nextState;
 	currentSelection = null;
 	contextMenu.hidden = true;
@@ -392,6 +577,7 @@ function syncStyleControls(): void {
 }
 
 function syncSingleTextSelect(): void {
+	const prevIndex = singleTextSelect.selectedIndex;
 	singleTextRefs = [];
 	singleTextSelect.replaceChildren();
 	const part = activePart();
@@ -442,8 +628,10 @@ function syncSingleTextSelect(): void {
 		opt.textContent = item.label;
 		singleTextSelect.appendChild(opt);
 	});
-	const firstSize = singleTextRefs[0]?.getSize();
-	singleTextSizeInput.value = firstSize != null ? String(firstSize) : '';
+	const targetIdx = prevIndex >= 0 && prevIndex < singleTextRefs.length ? prevIndex : 0;
+	singleTextSelect.selectedIndex = targetIdx;
+	const targetSize = singleTextRefs[targetIdx]?.getSize();
+	singleTextSizeInput.value = targetSize != null ? String(targetSize) : '';
 }
 
 function syncLayoutControls(): void {
@@ -481,6 +669,7 @@ function syncTemplateSelect(): void {
 }
 
 function applyLoadedProject(project: JianpuProject, displayLabel: string, diskPath: string): void {
+	closeInlineEditor();
 	currentProject = project;
 	currentPath = displayLabel;
 	currentDiskPath = diskPath;
@@ -661,6 +850,7 @@ openPathBtn.addEventListener('click', () => {
 });
 
 partSelect.addEventListener('change', () => {
+	closeInlineEditor();
 	currentSelection = null;
 	syncPartControls(activePart());
 	syncSingleTextSelect();
@@ -771,16 +961,20 @@ applySingleSizeBtn.addEventListener('click', () => {
 	if (!ref || !Number.isFinite(rawVal)) return;
 	const clamped = clampFinite(rawVal, 4, 72, 12);
 	singleTextSizeInput.value = String(clamped);
-	ref.setSize(clamped);
-	renderCurrentPart();
+	runProjectEdit(() => {
+		ref.setSize(clamped);
+		return true;
+	});
 });
 
 clearSingleSizeBtn.addEventListener('click', () => {
 	const ref = singleTextRefs[Number(singleTextSelect.value)];
 	if (!ref) return;
-	ref.setSize(null);
+	runProjectEdit(() => {
+		ref.setSize(null);
+		return true;
+	});
 	singleTextSizeInput.value = '';
-	renderCurrentPart();
 });
 
 [
@@ -834,15 +1028,310 @@ function hasActiveLineBreak(pm: Part['measures'][number]): boolean {
 	return mode === 'source' ? Boolean(pm.manualBreak ?? pm.sysBreak) : pm.manualBreak === true;
 }
 
-canvas.addEventListener('click', (e) => {
+function closeInlineEditor(): void {
+	inlineEditState = null;
+	inlineEditBox.hidden = true;
+}
+
+function positionInlineBox(rect: DOMRect | null): void {
+	const left = rect ? Math.max(8, Math.min(window.innerWidth - 250, rect.left)) : 120;
+	const top = rect ? Math.max(48, Math.min(window.innerHeight - 44, rect.bottom + 4)) : 120;
+	inlineEditBox.style.left = `${left}px`;
+	inlineEditBox.style.top = `${top}px`;
+	inlineEditBox.hidden = false;
+	inlineEditInput.focus();
+	inlineEditInput.select();
+}
+
+function getCurrentLyricDisplayInput(
+	proj: JianpuProject,
+	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>,
+	verse: number,
+): string {
+	const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+	const ev = pm?.voices[sel.voiceIdx]?.events[sel.eventIdx];
+	const ly = ev?.lyrics.find((l) => l.verse === verse);
+	return ly ? formatLyricDisplayText(ly) : '';
+}
+
+/** 開啟音符下方行內歌詞輸入框，自動定位於對應音符下方。 */
+function openLyricEditor(
+	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>,
+	verse = 1,
+): void {
+	if (!isSingableLyricSelection(currentProject, sel)) return;
+	inlineEditState = { kind: 'lyric', sel, verse };
+	inlineEditLabel.textContent = `第 ${verse} 段歌詞`;
+	inlineEditInput.value = getCurrentLyricDisplayInput(currentProject!, sel, verse);
+	const selector = `[data-select-type="pitch"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${sel.eventIdx}"]`;
+	const anchorEl = canvas.querySelector(selector);
+	positionInlineBox(anchorEl?.getBoundingClientRect() ?? null);
+}
+
+function getMetaOrTextLabelAndValue(
+	proj: JianpuProject,
+	sel: EditorSelection,
+): { label: string; value: string } | null {
+	if (sel.kind === 'meta') {
+		const gm = proj.global.measures.find((m) => m.no === (sel.measureNo ?? 1));
+		const part = proj.parts[sel.partIdx];
+		switch (sel.field) {
+			case 'title':
+				return { label: '修改曲名', value: proj.meta.title };
+			case 'subtitle':
+				return { label: '修改副標題', value: proj.meta.subtitle ?? '' };
+			case 'composer':
+				return { label: '修改編曲者', value: proj.meta.composer };
+			case 'partName':
+				return { label: '修改分部名稱', value: part?.name ?? '' };
+			case 'footerNote':
+				return { label: '修改頁尾說明（留空恢復自動）', value: proj.meta.footerNote ?? '' };
+			case 'section':
+				return { label: `第 ${sel.measureNo ?? 1} 小節段落標題`, value: gm?.section ?? '' };
+			case 'tempo':
+				return { label: '修改速度 (BPM，留空清除)', value: gm?.tempo ? String(gm.tempo.bpm) : '' };
+		}
+	}
+	if (sel.kind === 'text') {
+		if (sel.source === 'inserted') {
+			const it = proj.texts?.[sel.index];
+			return it ? { label: '修改插入文字', value: it.text } : null;
+		}
+		const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+		const arr = sel.source === 'dynamics' ? pm?.dynamics : pm?.texts;
+		const it = arr?.[sel.index];
+		return it ? { label: sel.source === 'dynamics' ? '修改力度' : '修改表情文字', value: it.text } : null;
+	}
+	return null;
+}
+
+/** 開啟雙擊文字原地編輯浮動輸入框（曲名、編曲、分部名、段落、速度、力度、表情與插入文字）。 */
+function openTextEditor(sel: EditorSelection, anchorEl: Element | null): void {
 	if (!currentProject) return;
-	const partIdx = Math.max(0, Number(partSelect.value) || 0);
+	const info = getMetaOrTextLabelAndValue(currentProject, sel);
+	if (!info) return;
+	inlineEditState = { kind: 'text', sel };
+	inlineEditLabel.textContent = info.label;
+	inlineEditInput.value = info.value;
+	positionInlineBox(anchorEl?.getBoundingClientRect() ?? null);
+}
+
+insertTextBtn.addEventListener('click', () => {
+	closeInlineEditor();
+	insertTextMode = !insertTextMode;
+	insertTextBtn.classList.toggle('is-active', insertTextMode);
+	statusInfo.textContent = insertTextMode
+		? '請點擊譜面（小節內為隨小節移動文字，頁緣為頁面固定文字）'
+		: '已退出插入文字模式';
+});
+
+inlineEditInput.addEventListener('keydown', (e) => {
+	if (!inlineEditState || !currentProject || e.isComposing) return;
+	if (e.key === 'Escape') {
+		e.preventDefault();
+		closeInlineEditor();
+		return;
+	}
+	if (inlineEditState.kind === 'text') {
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			const { sel } = inlineEditState;
+			const val = inlineEditInput.value;
+			runProjectEdit((proj) => setTextContentCommand(proj, sel, val));
+			closeInlineEditor();
+		}
+		return;
+	}
+
+	const { sel, verse } = inlineEditState;
+	const commitLyric = (): void => {
+		const raw = inlineEditInput.value;
+		runProjectEdit((proj) => setEventLyricCommand(proj, sel, verse, raw));
+	};
+
+	if (e.key === 'Enter' && e.shiftKey) {
+		e.preventDefault();
+		commitLyric();
+		if (currentSelection?.kind === 'lyric') {
+			currentSelection = { ...currentSelection, verse: verse + 1 };
+			updateSelectionHighlightOnly();
+		}
+		openLyricEditor(sel, verse + 1);
+		return;
+	}
+	if (e.key === 'Enter') {
+		e.preventDefault();
+		commitLyric();
+		closeInlineEditor();
+		return;
+	}
+
+	const caretAtStart = inlineEditInput.selectionStart === 0 && inlineEditInput.selectionEnd === 0;
+	const caretAtEnd =
+		inlineEditInput.selectionStart === inlineEditInput.value.length &&
+		inlineEditInput.selectionEnd === inlineEditInput.value.length;
+	const isForwardStep = e.key === ' ' || e.key === 'Tab' || (e.key === 'ArrowRight' && caretAtEnd);
+	const isBackStep = (e.key === 'Tab' && e.shiftKey) || (e.key === 'ArrowLeft' && caretAtStart);
+	if (isForwardStep || isBackStep) {
+		e.preventDefault();
+		commitLyric();
+		const next = nextLyricNoteCursor(currentProject, sel, isBackStep ? -1 : 1);
+		if (next) {
+			currentSelection = next;
+			updateSelectionHighlightOnly();
+			openLyricEditor(next, verse);
+		} else {
+			closeInlineEditor();
+		}
+	}
+});
+
+canvas.addEventListener('pointerdown', (e) => {
+	if (e.button !== 0 || !currentProject || insertTextMode) return;
 	const target = e.target as Element | null;
+	const textGroup = target?.closest('.selectable[data-select-type="text"][data-text-source="inserted"]');
+	if (!(textGroup instanceof SVGGElement)) return;
+	const index = parseFiniteInt(textGroup, 'data-index');
+	const svgEl = textGroup.ownerSVGElement;
+	if (index === null || !svgEl) return;
+	const item = currentProject.texts?.[index];
+	if (!item) return;
+	e.preventDefault();
+	const metrics = getSvgMetrics(svgEl);
+	dragTextState = {
+		index,
+		el: textGroup,
+		startClientX: e.clientX,
+		startClientY: e.clientY,
+		scaleX: metrics.scaleX,
+		scaleY: metrics.scaleY,
+		pageW: metrics.pageW,
+		pageH: metrics.pageH,
+		anchor: item.anchor,
+		origDx: item.dx ?? 0,
+		origDy: item.dy ?? -16,
+		origX: item.x ?? DEFAULT_PAGE_TEXT_X,
+		origY: item.y ?? DEFAULT_PAGE_TEXT_Y,
+		moved: false,
+	};
+});
+
+window.addEventListener('pointermove', (e) => {
+	if (!dragTextState) return;
+	const dxPx = e.clientX - dragTextState.startClientX;
+	const dyPx = e.clientY - dragTextState.startClientY;
+	if (!dragTextState.moved && Math.hypot(dxPx, dyPx) > 4) {
+		dragTextState.moved = true;
+	}
+	if (dragTextState.moved) {
+		const svgDx = dxPx * dragTextState.scaleX;
+		const svgDy = dyPx * dragTextState.scaleY;
+		dragTextState.el.setAttribute('transform', `translate(${svgDx.toFixed(1)}, ${svgDy.toFixed(1)})`);
+	}
+});
+
+window.addEventListener('pointercancel', () => {
+	if (dragTextState) dragTextState = null;
+});
+
+window.addEventListener('pointerup', (e) => {
+	if (!dragTextState) return;
+	const st = dragTextState;
+	dragTextState = null;
+	if (!st.moved) return;
+	suppressNextCanvasClick = true;
+	window.setTimeout(() => {
+		suppressNextCanvasClick = false;
+	}, 0);
+	const svgDx = (e.clientX - st.startClientX) * st.scaleX;
+	const svgDy = (e.clientY - st.startClientY) * st.scaleY;
+	runProjectEdit((proj) => {
+		if (st.anchor === 'measure') {
+			return moveAnchoredTextCommand(proj, st.index, {
+				dx: st.origDx + svgDx,
+				dy: st.origDy + svgDy,
+			});
+		}
+		return moveAnchoredTextCommand(proj, st.index, {
+			x: st.origX + svgDx / st.pageW,
+			y: st.origY + svgDy / st.pageH,
+		});
+	});
+});
+
+canvas.addEventListener('dblclick', (e) => {
+	if (!currentProject) return;
+	const partIdx = activePartIndex();
+	const selectableEl = (e.target as Element | null)?.closest('.selectable');
+	if (!selectableEl) return;
+	const sel = selectionFromElement(selectableEl, partIdx);
+	if (!sel) return;
+	currentSelection = sel;
+	updateSelectionHighlightOnly();
+	if (sel.kind === 'lyric') {
+		openLyricEditor(sel, sel.verse);
+	} else if (sel.kind === 'meta' || sel.kind === 'text') {
+		openTextEditor(sel, selectableEl);
+	}
+});
+
+canvas.addEventListener('click', (e) => {
+	if (suppressNextCanvasClick) {
+		suppressNextCanvasClick = false;
+		return;
+	}
+	closeInlineEditor();
+	if (!currentProject) return;
+	const partIdx = activePartIndex();
+	const target = e.target as Element | null;
+
+	if (insertTextMode) {
+		const txt = window.prompt('輸入要插入的文字（留空取消）：');
+		insertTextMode = false;
+		insertTextBtn.classList.remove('is-active');
+		if (!txt?.trim()) return;
+		const part = currentProject.parts[partIdx];
+		const sheet = target?.closest('.page-sheet');
+		const svgEl = sheet?.querySelector('svg');
+		const metrics = svgEl ? getSvgMetrics(svgEl) : null;
+		const pageW = metrics?.pageW ?? 595;
+		const pageH = metrics?.pageH ?? 842;
+		const svgX = metrics ? (e.clientX - metrics.rect.left) * metrics.scaleX : pageW * 0.5;
+		const svgY = metrics ? (e.clientY - metrics.rect.top) * metrics.scaleY : pageH * 0.5;
+		const measureGroup = target?.closest('.measure-group[data-measure-no]');
+		const mNo = measureGroup ? parseFiniteInt(measureGroup, 'data-measure-no') : null;
+		const pageIndex = sheet ? Array.from(canvas.querySelectorAll('.page-sheet')).indexOf(sheet) : 0;
+		runProjectEdit((proj) => {
+			if (mNo !== null && part) {
+				const hitRect = measureGroup?.querySelector('rect');
+				const at0X = Number(hitRect?.getAttribute('data-at0-x'));
+				const baseY = Number(hitRect?.getAttribute('data-baseline-y'));
+				const dx = Number.isFinite(at0X) ? Math.round(svgX - at0X) : 0;
+				const dy = Number.isFinite(baseY) ? Math.round(svgY - baseY) : -16;
+				return insertAnchoredTextCommand(proj, txt, {
+					anchor: 'measure',
+					part: part.id,
+					measure: mNo,
+					at: 0,
+					dx,
+					dy,
+				});
+			}
+			return insertAnchoredTextCommand(proj, txt, {
+				anchor: 'page',
+				page: Math.max(1, pageIndex + 1),
+				x: svgX / pageW,
+				y: svgY / pageH,
+			});
+		});
+		return;
+	}
+
 	const selectableEl = target?.closest('.selectable');
 	if (!selectableEl) {
 		if (currentSelection !== null) {
 			currentSelection = null;
-			renderCurrentPart();
+			updateSelectionHighlightOnly();
 		}
 		return;
 	}
@@ -869,11 +1358,12 @@ canvas.addEventListener('click', (e) => {
 	} else {
 		currentSelection = nextSel;
 	}
-	renderCurrentPart();
+	updateSelectionHighlightOnly();
 });
 
-function syncContextMenuAvailability(): void {
-	const isPitch = currentSelection?.kind === 'pitch';
+function syncContextMenuAvailability(hasMeasure: boolean): void {
+	const sel = currentSelection;
+	const isPitch = sel?.kind === 'pitch';
 	contextMenu.querySelectorAll<HTMLElement>('[data-ctx-role="pitch"]').forEach((el) => {
 		if (el instanceof HTMLButtonElement) {
 			el.disabled = !isPitch;
@@ -883,55 +1373,77 @@ function syncContextMenuAvailability(): void {
 			});
 		}
 	});
+	contextMenu
+		.querySelectorAll<HTMLButtonElement>(
+			'[data-ctx-action="barline"], [data-ctx-action="skel"], [data-ctx-action="measureOp"]',
+		)
+		.forEach((btn) => {
+			btn.disabled = !hasMeasure;
+		});
+	ctxSysBreakBtn.disabled = !hasMeasure;
+	ctxPageBreakBtn.disabled = !hasMeasure;
 	ctxWholeEventBtn.textContent =
-		currentSelection?.kind === 'pitch' && currentSelection.wholeEvent
-			? '取消選取整顆和弦事件'
-			: '選取整顆音符／和弦事件';
-	ctxDeleteBtn.disabled = currentSelection === null;
+		sel?.kind === 'pitch' && sel.wholeEvent ? '取消選取整顆和弦事件' : '選取整顆音符／和弦事件';
+	ctxLyricBtn.disabled = !isSingableLyricSelection(currentProject, sel);
+	ctxTextSizeBtn.disabled = !(sel?.kind === 'text' && sel.source === 'inserted');
+	ctxDeleteBtn.disabled = sel === null;
 }
 
 canvas.addEventListener('contextmenu', (e) => {
+	closeInlineEditor();
 	const target = e.target as Element | null;
-	const group = target?.closest('[data-measure-no]');
 	const part = activePart();
-	if (!group || !part || !currentProject) {
+	if (!part || !currentProject) {
 		contextMenu.hidden = true;
 		return;
 	}
-	const measureNo = Number(group.getAttribute('data-measure-no'));
-	const pm = part.measures.find((m) => m.no === measureNo);
-	if (!pm) return;
-
-	const partIdx = Math.max(0, Number(partSelect.value) || 0);
+	const partIdx = activePartIndex();
 	const selectableEl = target?.closest('.selectable');
-	if (selectableEl) {
-		const parsed = selectionFromElement(selectableEl, partIdx);
-		if (parsed) {
-			const sameMulti =
-				parsed.kind === 'pitch' &&
-				currentSelection?.kind === 'pitch' &&
-				currentSelection.measureNo === parsed.measureNo &&
-				currentSelection.range?.includes(parsed.eventIdx);
-			if (!sameMulti) currentSelection = parsed;
-			renderCurrentPart();
-		}
+	const parsedSel = selectableEl ? selectionFromElement(selectableEl, partIdx) : null;
+	const group = target?.closest('[data-measure-no]');
+	const rawMeasureNo = group ? parseFiniteInt(group, 'data-measure-no') : null;
+	const pm = rawMeasureNo && rawMeasureNo > 0 ? part.measures.find((m) => m.no === rawMeasureNo) : undefined;
+	const isPageInsertedText =
+		parsedSel?.kind === 'text' && parsedSel.source === 'inserted' && parsedSel.measureNo === 0;
+
+	if (!pm && !isPageInsertedText) {
+		contextMenu.hidden = true;
+		return;
+	}
+
+	if (parsedSel) {
+		const sameMulti =
+			parsedSel.kind === 'pitch' &&
+			currentSelection?.kind === 'pitch' &&
+			currentSelection.measureNo === parsedSel.measureNo &&
+			currentSelection.range?.includes(parsedSel.eventIdx);
+		if (!sameMulti) currentSelection = parsedSel;
+		updateSelectionHighlightOnly();
 	} else if (
+		pm &&
 		currentSelection &&
 		'measureNo' in currentSelection &&
-		currentSelection.measureNo !== measureNo
+		currentSelection.measureNo !== pm.no
 	) {
 		currentSelection = null;
-		renderCurrentPart();
+		updateSelectionHighlightOnly();
 	}
 
 	e.preventDefault();
-	contextMeasureNo = measureNo;
-	ctxMeasureTitle.textContent = `第 ${measureNo} 小節`;
-	const hasManualLineBreak = hasActiveLineBreak(pm);
-	const hasPageBreak = Boolean(pm.pageBreak);
-	ctxSysBreakBtn.textContent = hasManualLineBreak ? '取消手動換行' : '設定手動換行';
-	ctxPageBreakBtn.textContent = hasPageBreak ? '取消手動換頁' : '設定手動換頁';
-	syncContextMenuAvailability();
+	if (pm) {
+		contextMeasureNo = pm.no;
+		ctxMeasureTitle.textContent = `第 ${pm.no} 小節`;
+		const hasManualLineBreak = hasActiveLineBreak(pm);
+		const hasPageBreak = Boolean(pm.pageBreak);
+		ctxSysBreakBtn.textContent = hasManualLineBreak ? '取消手動換行' : '設定手動換行';
+		ctxPageBreakBtn.textContent = hasPageBreak ? '取消手動換頁' : '設定手動換頁';
+	} else {
+		contextMeasureNo = null;
+		ctxMeasureTitle.textContent = '頁面錨定文字';
+		ctxSysBreakBtn.textContent = '設定手動換行';
+		ctxPageBreakBtn.textContent = '設定手動換頁';
+	}
+	syncContextMenuAvailability(Boolean(pm));
 	contextMenu.hidden = false;
 	const menuW = contextMenu.offsetWidth || 256;
 	const menuH = contextMenu.offsetHeight || 420;
@@ -948,7 +1460,74 @@ function executeDeleteSelection(): void {
 	renderCurrentPart();
 }
 
+/** 透過 prompt 互動修改目前小節的拍號、原譜調號、速度、跳房或段落標題。 */
+function handleSkeletonPromptAction(field: string): void {
+	if (!currentProject || contextMeasureNo === null) return;
+	const mNo = contextMeasureNo;
+	const gm = currentProject.global.measures.find((m) => m.no === mNo);
+	if (!gm) return;
+	if (field === 'time') {
+		const raw = window.prompt('設定拍號（例如 4/4、3/4、6/8）：', `${gm.time[0]}/${gm.time[1]}`);
+		if (!raw) return;
+		const m = raw.trim().match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);
+		if (!m) return;
+		const num = Number(m[1]);
+		const den = Number(m[2]);
+		if (num < 1 || num > 32 || !VALID_TIME_DENOMS.has(den)) return;
+		runProjectEdit((proj) => setMeasureSkeletonCommand(proj, mNo, { time: [num, den] }));
+	} else if (field === 'key') {
+		const raw = window.prompt('設定原譜調號升降記號數（-7..7，例如 C=0、G=1、F=-1）：', String(gm.key));
+		if (raw === null || raw.trim() === '') return;
+		const k = Math.trunc(Number(raw));
+		if (!Number.isFinite(k) || k < -7 || k > 7) return;
+		runProjectEdit((proj) => setMeasureSkeletonCommand(proj, mNo, { key: k }));
+	} else if (field === 'tempo') {
+		const raw = window.prompt('設定速度 BPM（留空清除）：', gm.tempo ? String(gm.tempo.bpm) : '');
+		if (raw === null) return;
+		const trimmed = raw.trim();
+		const bpm = trimmed ? Math.trunc(Number(trimmed)) : null;
+		if (bpm !== null && (!Number.isFinite(bpm) || bpm < 20 || bpm > 360)) return;
+		runProjectEdit((proj) =>
+			setMeasureSkeletonCommand(proj, mNo, { tempo: bpm ? { beat: '4', bpm } : null }),
+		);
+	} else if (field === 'volta') {
+		const raw = window.prompt('設定反覆跳房（例如 1 或 2，留空清除）：', gm.volta ?? '');
+		if (raw === null) return;
+		runProjectEdit((proj) => setMeasureSkeletonCommand(proj, mNo, { volta: raw.trim() || null }));
+	} else if (field === 'section') {
+		const raw = window.prompt('設定段落標題（留空清除）：', gm.section ?? '');
+		if (raw === null) return;
+		runProjectEdit((proj) => setMeasureSkeletonCommand(proj, mNo, { section: raw.trim() || null }));
+	}
+}
+
+/** 依選單動作派發小節線、骨架、小節增刪及音符／文字編輯指令。 */
 function handleContextAction(action: string, arg: string | null): void {
+	if (action === 'barline' && contextMeasureNo !== null && arg) {
+		const [side, kind] = arg.split(':');
+		const mNo = contextMeasureNo;
+		if (side === 'left' && VALID_BAR_LEFT.has(kind as BarLineLeft)) {
+			runProjectEdit((proj) => setMeasureSkeletonCommand(proj, mNo, { barLeft: kind as BarLineLeft }));
+		} else if (side === 'right' && VALID_BAR_RIGHT.has(kind as BarLineRight)) {
+			runProjectEdit((proj) => setMeasureSkeletonCommand(proj, mNo, { barRight: kind as BarLineRight }));
+		}
+		return;
+	}
+	if (action === 'skel' && arg) {
+		handleSkeletonPromptAction(arg);
+		return;
+	}
+	if (action === 'measureOp' && contextMeasureNo !== null) {
+		const mNo = contextMeasureNo;
+		const did = runProjectEdit((proj) =>
+			arg === 'insertAfter' ? insertMeasureCommand(proj, mNo) : deleteMeasureCommand(proj, mNo),
+		);
+		if (did) {
+			currentSelection = null;
+			renderCurrentPart();
+		}
+		return;
+	}
 	const sel = currentSelection;
 	if (!sel) return;
 	const actions: Record<string, (proj: JianpuProject) => boolean> = {
@@ -984,6 +1563,27 @@ contextMenu.addEventListener('click', (e) => {
 				const enabled = kind === 'sysBreak' ? !hasActiveLineBreak(m) : !m.pageBreak;
 				return toggleMeasureBreak(p, contextMeasureNo!, kind, enabled);
 			});
+		}
+		contextMenu.hidden = true;
+		return;
+	}
+	if (btn === ctxLyricBtn) {
+		if (isSingableLyricSelection(currentProject, currentSelection)) {
+			openLyricEditor(currentSelection, currentSelection.kind === 'lyric' ? currentSelection.verse : 1);
+		}
+		contextMenu.hidden = true;
+		return;
+	}
+	if (btn === ctxTextSizeBtn && currentSelection?.kind === 'text' && currentSelection.source === 'inserted') {
+		const idx = currentSelection.index;
+		const curSize = currentProject?.texts?.[idx]?.size;
+		const raw = window.prompt('設定此插入文字字級（pt，留空恢復類別預設）：', curSize ? String(curSize) : '');
+		if (raw !== null) {
+			const trimmed = raw.trim();
+			const sz = trimmed ? Number(trimmed) : null;
+			if (sz === null || Number.isFinite(sz)) {
+				runProjectEdit((proj) => setAnchoredTextSizeCommand(proj, idx, sz));
+			}
 		}
 		contextMenu.hidden = true;
 		return;
@@ -1101,6 +1701,11 @@ function handleEditorKeydown(e: KeyboardEvent, sel: EditorSelection): void {
 		runProjectEdit((proj) => setAccidentalCommand(proj, sel, 'flat'));
 		return;
 	}
+	if (!e.shiftKey && e.code === 'KeyL' && isSingableLyricSelection(currentProject, sel)) {
+		e.preventDefault();
+		openLyricEditor(sel, sel.kind === 'lyric' ? sel.verse : 1);
+		return;
+	}
 
 	const keyMap: Record<string, (proj: JianpuProject) => boolean> = {
 		KeyN: (proj) => setAccidentalCommand(proj, sel, 'natural'),
@@ -1119,6 +1724,11 @@ function handleEditorKeydown(e: KeyboardEvent, sel: EditorSelection): void {
 document.addEventListener('keydown', (e) => {
 	if (e.key === 'Escape') {
 		contextMenu.hidden = true;
+		closeInlineEditor();
+		if (insertTextMode) {
+			insertTextMode = false;
+			insertTextBtn.classList.remove('is-active');
+		}
 		return;
 	}
 	const activeEl = document.activeElement;

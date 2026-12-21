@@ -2,12 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
 	EditorHistory,
 	addChordToneCommand,
+	deleteMeasureCommand,
 	deleteSelectionCommand,
+	insertAnchoredTextCommand,
+	insertMeasureCommand,
 	insertNoteAfterCommand,
+	moveAnchoredTextCommand,
 	moveNoteSelection,
+	nextLyricNoteCursor,
 	setAccidentalCommand,
+	setAnchoredTextSizeCommand,
 	setBeamCommand,
+	setEventLyricCommand,
+	setMeasureSkeletonCommand,
 	setPitchDegreeCommand,
+	setTextContentCommand,
 	shiftOctaveCommand,
 	stepDurationCommand,
 	toggleArticulationCommand,
@@ -529,5 +538,281 @@ describe('Ticket 04 — SVG 互動外框、beam 減時線與拍數異常標紅 (
 		};
 		expect(deleteSelectionCommand(proj, delEndSel)).toBe(true);
 		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.slurStart).toEqual([]);
+	});
+});
+
+describe('Ticket 05 — 歌詞行內編輯與跨小節音符遊標 (Seam 1)', () => {
+	it('支援歌詞輸入、- 拆音節（begin/middle/end）、_ 延音佔位、多段 Verse 與自動略過休止符跳音符', () => {
+		const proj = makeEditProject();
+		const m1Events = proj.parts[0]!.measures[0]!.voices[0]!.events;
+		// 將第 2 音改為休止符，第 3 音改為倚音，驗證跳轉自動略過休止與倚音
+		m1Events[1] = mkNote('C', '8', { type: 'rest', pitches: [] });
+		m1Events[2] = mkNote('B', '8', { grace: true });
+
+		const c0: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 0,
+			pitchIdx: 0,
+		};
+		expect(setEventLyricCommand(proj, c0, 1, 'hap-')).toBe(true);
+		expect(m1Events[0]!.lyrics).toEqual([{ verse: 1, text: 'hap', syllabic: 'begin', extend: false }]);
+
+		const cNext1 = nextLyricNoteCursor(proj, c0, 1)!;
+		expect(cNext1).toMatchObject({ measureNo: 1, eventIdx: 3 });
+
+		expect(setEventLyricCommand(proj, cNext1, 1, 'pi-')).toBe(true);
+		expect(m1Events[3]!.lyrics).toEqual([{ verse: 1, text: 'pi', syllabic: 'middle', extend: false }]);
+
+		const cNext2 = nextLyricNoteCursor(proj, cNext1, 1)!;
+		expect(setEventLyricCommand(proj, cNext2, 1, 'ness')).toBe(true);
+		expect(m1Events[4]!.lyrics).toEqual([{ verse: 1, text: 'ness', syllabic: 'end', extend: false }]);
+
+		// 下一顆音符（index 5）輸入延音 _ 與第 2 段 Verse，再跨小節跳至第 2 小節
+		const cNext3 = nextLyricNoteCursor(proj, cNext2, 1)!;
+		expect(setEventLyricCommand(proj, cNext3, 1, '_')).toBe(true);
+		expect(setEventLyricCommand(proj, cNext3, 2, '愛')).toBe(true);
+		expect(m1Events[5]!.lyrics).toEqual([
+			{ verse: 1, text: '', syllabic: 'single', extend: true },
+			{ verse: 2, text: '愛', syllabic: 'single', extend: false },
+		]);
+
+		const cNextM2 = nextLyricNoteCursor(proj, cNext3, 1)!;
+		expect(cNextM2).toMatchObject({ measureNo: 2, eventIdx: 0 });
+		expect(nextLyricNoteCursor(proj, cNextM2, -1)).toMatchObject({ measureNo: 1, eventIdx: 5 });
+
+		// 清空歌詞並驗證 Undo 復原
+		const history = new EditorHistory();
+		history.record(proj);
+		expect(setEventLyricCommand(proj, c0, 1, '')).toBe(true);
+		expect(m1Events[0]!.lyrics).toEqual([]);
+		const restored = history.undo(proj)!;
+		expect(restored.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics).toHaveLength(1);
+	});
+});
+
+describe('Ticket 05 — 小節線選刪與全曲小節骨架跨分部同步 (Seam 2)', () => {
+	it('可單獨選取刪除左右小節線、修改拍號調號速度跳房與段落標題，且增刪小節時所有分部與分段調號同步重編並支援 Undo/Redo', () => {
+		const proj = makeEditProject();
+		// 加入第二分部驗證跨分部同步
+		proj.parts.push({
+			id: 'p2',
+			name: '二胡',
+			octaveBase: 'D4',
+			octaveShift: 0,
+			jianpuKey: [{ from: 1, mode: 'follow' }],
+			measures: [
+				{ no: 1, multiRest: null, voices: [{ events: [mkNote('D', '1')] }], dynamics: [], texts: [] },
+				{ no: 2, multiRest: null, voices: [{ events: [mkNote('E', '1')] }], dynamics: [], texts: [] },
+			],
+		});
+
+		// 修改第 1 小節骨架（含左反覆、右雙線、速度、段落與跳房）
+		expect(
+			setMeasureSkeletonCommand(proj, 1, {
+				time: [3, 4],
+				key: 2,
+				tempo: { beat: '4', bpm: 108 },
+				barLeft: 'repeatStart',
+				barRight: 'double',
+				volta: '1',
+				section: '引子',
+			}),
+		).toBe(true);
+		expect(proj.global.measures[0]).toMatchObject({
+			time: [3, 4],
+			key: 2,
+			tempo: { beat: '4', bpm: 108 },
+			barLeft: 'repeatStart',
+			barRight: 'double',
+			volta: '1',
+			section: '引子',
+		});
+
+		// 單獨刪除右小節線（恢復 normal）、段落標題、歌詞條目
+		proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics = [{ verse: 1, text: '春', syllabic: 'single' }];
+		expect(deleteSelectionCommand(proj, { kind: 'barline', partIdx: 0, measureNo: 1, side: 'right' })).toBe(
+			true,
+		);
+		expect(proj.global.measures[0]!.barRight).toBe('normal');
+		expect(deleteSelectionCommand(proj, { kind: 'meta', partIdx: 0, field: 'section', measureNo: 1 })).toBe(
+			true,
+		);
+		expect(proj.global.measures[0]!.section).toBeNull();
+		expect(
+			deleteSelectionCommand(proj, {
+				kind: 'lyric',
+				partIdx: 0,
+				measureNo: 1,
+				voiceIdx: 0,
+				eventIdx: 0,
+				verse: 1,
+			}),
+		).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics).toEqual([]);
+
+		// 在第 1 小節後方插入新小節：所有分部應皆變成 3 小節，且原第 2 小節的 fixed key 應順移至 from: 3
+		const history = new EditorHistory();
+		history.record(proj);
+		expect(insertMeasureCommand(proj, 1)).toBe(true);
+		expect(proj.global.measures.map((m) => m.no)).toEqual([1, 2, 3]);
+		expect(proj.parts[0]!.measures.map((m) => m.no)).toEqual([1, 2, 3]);
+		expect(proj.parts[1]!.measures.map((m) => m.no)).toEqual([1, 2, 3]);
+		expect(proj.parts[0]!.jianpuKey).toEqual([
+			{ from: 1, mode: 'follow' },
+			{ from: 3, mode: 'fixed', key: 0 },
+		]);
+
+		// 記錄 3 小節狀態，再刪除第 2 小節：應同步移除並回復 2 小節、from 回到 2
+		history.record(proj);
+		expect(deleteMeasureCommand(proj, 2)).toBe(true);
+		expect(proj.global.measures.map((m) => m.no)).toEqual([1, 2]);
+		expect(proj.parts[1]!.measures.map((m) => m.no)).toEqual([1, 2]);
+		expect(proj.parts[0]!.jianpuKey).toEqual([
+			{ from: 1, mode: 'follow' },
+			{ from: 2, mode: 'fixed', key: 0 },
+		]);
+
+		// 多步 Undo/Redo：先退回插入後的 3 小節狀態，再退回最初 2 小節，再 Redo 回 3 小節
+		const backTo3 = history.undo(proj)!;
+		expect(backTo3.global.measures).toHaveLength(3);
+		const backTo2 = history.undo(backTo3)!;
+		expect(backTo2.global.measures).toHaveLength(2);
+		const redoTo3 = history.redo(backTo2)!;
+		expect(redoTo3.global.measures).toHaveLength(3);
+
+		// 邊界：刪除第 1 小節保留 m.1 固定調號、清除跨小節孤立 slur、以及同步調整 multiRest 跨度
+		const edgeProj = makeEditProject();
+		edgeProj.parts[0]!.jianpuKey = [{ from: 1, mode: 'fixed', key: 2 }];
+		edgeProj.parts[0]!.measures[0]!.voices[0]!.events[0]!.slurStart = ['cross-slur'];
+		edgeProj.parts[0]!.measures[1]!.voices[0]!.events[0]!.slurEnd = ['cross-slur'];
+		edgeProj.parts.push({
+			id: 'p-rest',
+			name: '休止部',
+			octaveBase: 'C4',
+			octaveShift: 0,
+			jianpuKey: [{ from: 1, mode: 'follow' }],
+			measures: [
+				{ no: 1, multiRest: 2, voices: [{ events: [] }], dynamics: [], texts: [] },
+				{ no: 2, multiRest: null, voices: [{ events: [] }], dynamics: [], texts: [] },
+			],
+		});
+		expect(insertMeasureCommand(edgeProj, 1)).toBe(true);
+		expect(edgeProj.parts[1]!.measures[0]!.multiRest).toBe(3);
+		expect(deleteMeasureCommand(edgeProj, 1)).toBe(true);
+		expect(edgeProj.parts[0]!.jianpuKey[0]).toEqual({ from: 1, mode: 'fixed', key: 2 });
+		expect(edgeProj.parts[0]!.measures[1]!.voices[0]!.events[0]!.slurEnd).toEqual([]);
+		expect(edgeProj.parts[1]!.measures[0]!.multiRest).toBe(2);
+	});
+});
+
+describe('Ticket 05 — 錨定文字管理、原地改字與全元素 SVG 外框 (Seam 3)', () => {
+	it('支援小節／頁面錨定文字新增拖曳與單獨字級覆寫、雙擊項目改字與小節重排跟隨，並為 barline/lyric/meta 輸出選取外框', () => {
+		const proj = makeEditProject();
+		proj.meta.subtitle = '測試副標';
+		proj.meta.composer = '王編曲';
+		proj.global.measures[0]!.section = '主歌';
+		proj.global.measures[0]!.tempo = { beat: '4', bpm: 120 };
+		proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics = [{ verse: 1, text: '花', syllabic: 'single' }];
+
+		// 原地改字（meta 各欄位 + 表情 + 力度 + 插入文字）與 Undo/Redo 測試
+		const history = new EditorHistory();
+		history.record(proj);
+		expect(setTextContentCommand(proj, { kind: 'meta', partIdx: 0, field: 'title' }, '新曲名')).toBe(true);
+		expect(setTextContentCommand(proj, { kind: 'meta', partIdx: 0, field: 'subtitle' }, '新副標')).toBe(true);
+		expect(setTextContentCommand(proj, { kind: 'meta', partIdx: 0, field: 'composer' }, '新編曲')).toBe(true);
+		expect(setTextContentCommand(proj, { kind: 'meta', partIdx: 0, field: 'partName' }, '笛子')).toBe(true);
+		expect(setTextContentCommand(proj, { kind: 'meta', partIdx: 0, field: 'footerNote' }, '自訂頁尾')).toBe(
+			true,
+		);
+		expect(
+			setTextContentCommand(proj, { kind: 'meta', partIdx: 0, field: 'tempo', measureNo: 1 }, '96'),
+		).toBe(true);
+		expect(
+			setTextContentCommand(
+				proj,
+				{ kind: 'text', partIdx: 0, measureNo: 1, source: 'dynamics', index: 0 },
+				'pp',
+			),
+		).toBe(true);
+		expect(
+			setTextContentCommand(
+				proj,
+				{ kind: 'text', partIdx: 0, measureNo: 1, source: 'measureText', index: 0 },
+				'漸強',
+			),
+		).toBe(true);
+		expect(proj.meta.title).toBe('新曲名');
+		expect(proj.meta.subtitle).toBe('新副標');
+		expect(proj.meta.composer).toBe('新編曲');
+		expect(proj.parts[0]!.name).toBe('笛子');
+		expect(proj.meta.footerNote).toBe('自訂頁尾');
+		expect(proj.global.measures[0]!.tempo?.bpm).toBe(96);
+		expect(proj.parts[0]!.measures[0]!.dynamics[0]!.text).toBe('pp');
+		expect(proj.parts[0]!.measures[0]!.texts[0]!.text).toBe('漸強');
+
+		// 驗證改字與移動文字可 Undo/Redo 回復
+		const undoneMeta = history.undo(proj)!;
+		expect(undoneMeta.meta.title).toBe('編輯測試');
+		const redoneMeta = history.redo(undoneMeta)!;
+		expect(redoneMeta.meta.title).toBe('新曲名');
+
+		// 插入小節錨定文字並拖曳移動 dx/dy、單獨覆寫字級；插入第 1 小節後方時應順移至 m.3，重排換寬度後仍跟隨移動
+		history.record(proj);
+		expect(
+			insertAnchoredTextCommand(proj, '排練 A', {
+				anchor: 'measure',
+				part: 'p1',
+				measure: 2,
+				at: 0,
+				dx: 4,
+				dy: -18,
+			}),
+		).toBe(true);
+		const mTextIdx = proj.texts.length - 1;
+		expect(moveAnchoredTextCommand(proj, mTextIdx, { dx: 12, dy: -22 })).toBe(true);
+		expect(setAnchoredTextSizeCommand(proj, mTextIdx, 14)).toBe(true);
+		expect(proj.texts[mTextIdx]!.size).toBe(14);
+		expect(insertMeasureCommand(proj, 1)).toBe(true);
+		expect(proj.texts[mTextIdx]!.measure).toBe(3);
+		expect(deleteMeasureCommand(proj, 2)).toBe(true);
+		expect(proj.texts[mTextIdx]!.measure).toBe(2);
+
+		expect(insertAnchoredTextCommand(proj, '頁頂記號', { anchor: 'page', page: 1, x: 0.25, y: 0.15 })).toBe(
+			true,
+		);
+		const pTextIdx = proj.texts.length - 1;
+		expect(moveAnchoredTextCommand(proj, pTextIdx, { x: 0.6, y: 0.85 })).toBe(true);
+
+		const svgWide = renderPartPagesSvg(proj, 0, {
+			selected: { kind: 'barline', partIdx: 0, measureNo: 1, side: 'right' },
+		})[0]!;
+		expect(svgWide).toContain('data-at0-x=');
+		expect(svgWide).toContain('data-baseline-y=');
+		expect(svgWide).toContain('data-select-type="barline" data-measure-no="1" data-barline-side="right"');
+		expect(svgWide).toContain('class="selectable is-selected" data-select-type="barline"');
+		expect(svgWide).toContain('data-select-type="lyric" data-measure-no="1" data-voice-idx="0"');
+		expect(svgWide).toContain('data-select-type="meta" data-meta-field="title"');
+		expect(svgWide).toContain('data-select-type="meta" data-meta-field="partName"');
+		expect(svgWide).toContain('data-select-type="meta" data-meta-field="footerNote"');
+		expect(svgWide).toContain('data-select-type="meta" data-meta-field="section"');
+		expect(svgWide).toContain('data-select-type="meta" data-meta-field="tempo"');
+		expect(svgWide).toContain('自訂頁尾');
+		expect(svgWide).toContain('>排練 A</text>');
+
+		// 變更每行 1 小節重排：頁 2 應攜帶第 2 小節錨定文字，而頁 1 頁面文字仍留在第 1 頁
+		proj.layout = { paper: 'A4', orientation: 'portrait', lineBreakMode: 'fixed', barsPerLine: 1 };
+		const pages = renderPartPagesSvg(proj, 0);
+		expect(pages[0]).toContain('頁頂記號');
+		const mTextPage = pages.find((p) => p.includes('排練 A'));
+		expect(mTextPage).toContain('data-measure-no="2"');
+
+		// 驗證刪除 meta 可選欄位
+		expect(deleteSelectionCommand(proj, { kind: 'meta', partIdx: 0, field: 'footerNote' })).toBe(true);
+		expect(proj.meta.footerNote).toBeUndefined();
+		expect(deleteSelectionCommand(proj, { kind: 'meta', partIdx: 0, field: 'subtitle' })).toBe(true);
+		expect(proj.meta.subtitle).toBeUndefined();
 	});
 });

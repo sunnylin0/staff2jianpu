@@ -5,7 +5,19 @@ import {
 	removePartJianpuKeySegment,
 	resolveJianpuKey,
 } from './theory';
-import type { DurationValue, GlobalMeasure, JianpuProject, NoteEvent, Part, PartMeasure } from './types';
+import type {
+	BarLineLeft,
+	BarLineRight,
+	DurationValue,
+	GlobalMeasure,
+	JianpuKeySegment,
+	JianpuProject,
+	LyricEntry,
+	MetaField,
+	NoteEvent,
+	Part,
+	PartMeasure,
+} from './types';
 
 export type EditorSelection =
 	| {
@@ -38,6 +50,16 @@ export type EditorSelection =
 	  }
 	| { kind: 'tie'; partIdx: number; measureNo: number; voiceIdx: number; eventIdx: number }
 	| { kind: 'slur'; partIdx: number; slurId: string }
+	| {
+			kind: 'lyric';
+			partIdx: number;
+			measureNo: number;
+			voiceIdx: number;
+			eventIdx: number;
+			verse: number;
+	  }
+	| { kind: 'barline'; partIdx: number; measureNo: number; side: 'left' | 'right' }
+	| { kind: 'meta'; partIdx: number; field: MetaField; measureNo?: number }
 	| {
 			kind: 'text';
 			partIdx: number;
@@ -622,6 +644,45 @@ export function toggleArticulationCommand(
 
 /** 依目前選取目標種類執行獨立刪除，不影響所在音符或鄰近元素。 */
 export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelection): boolean {
+	if (sel.kind === 'barline') {
+		return setMeasureSkeletonCommand(
+			project,
+			sel.measureNo,
+			sel.side === 'left' ? { barLeft: 'normal' } : { barRight: 'normal' },
+		);
+	}
+
+	if (sel.kind === 'meta') {
+		if (sel.field === 'section' || sel.field === 'tempo') {
+			const gm = project.global.measures.find((m) => m.no === (sel.measureNo ?? 1));
+			if (!gm) return false;
+			if (sel.field === 'section') {
+				if (!gm.section) return false;
+				gm.section = null;
+				return true;
+			}
+			if (!gm.tempo) return false;
+			gm.tempo = null;
+			return true;
+		}
+		if (sel.field === 'subtitle') {
+			if (!project.meta.subtitle) return false;
+			delete project.meta.subtitle;
+			return true;
+		}
+		if (sel.field === 'composer') {
+			if (!project.meta.composer) return false;
+			project.meta.composer = '';
+			return true;
+		}
+		if (sel.field === 'footerNote') {
+			if (!project.meta.footerNote) return false;
+			delete project.meta.footerNote;
+			return true;
+		}
+		return false;
+	}
+
 	if (sel.kind === 'key') {
 		const part = project.parts[sel.partIdx];
 		if (!part || sel.measureNo <= 1) return false;
@@ -693,6 +754,12 @@ export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelect
 		return removed;
 	}
 
+	if (sel.kind === 'lyric') {
+		const before = ctx.ev.lyrics.length;
+		ctx.ev.lyrics = ctx.ev.lyrics.filter((ly) => ly.verse !== sel.verse);
+		return ctx.ev.lyrics.length < before;
+	}
+
 	// sel.kind === 'pitch'
 	const removeIndices: number[] =
 		sel.range && sel.range.length > 1
@@ -722,5 +789,489 @@ export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelect
 		return true;
 	}
 	ctx.events.splice(sel.eventIdx, 1);
+	return true;
+}
+
+function isSingableEvent(ev: NoteEvent): boolean {
+	return ev.type !== 'rest' && !ev.grace && ev.pitches.length > 0;
+}
+
+/** 依方向搜尋同分部下一個（或上一個）可填入歌詞之音符事件，自動跨小節並略過休止符與倚音。 */
+export function nextLyricNoteCursor(
+	project: JianpuProject,
+	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>,
+	dir: 1 | -1,
+): Extract<EditorSelection, { kind: 'pitch' }> | null {
+	const part = project.parts[sel.partIdx];
+	if (!part) return null;
+	const mIdx = part.measures.findIndex((m) => m.no === sel.measureNo);
+	if (mIdx < 0) return null;
+
+	const curEvents = part.measures[mIdx]!.voices[sel.voiceIdx]?.events ?? [];
+	for (let i = sel.eventIdx + dir; i >= 0 && i < curEvents.length; i += dir) {
+		if (isSingableEvent(curEvents[i]!)) {
+			return {
+				kind: 'pitch',
+				partIdx: sel.partIdx,
+				measureNo: sel.measureNo,
+				voiceIdx: sel.voiceIdx,
+				eventIdx: i,
+				pitchIdx: 0,
+			};
+		}
+	}
+
+	for (let step = mIdx + dir; step >= 0 && step < part.measures.length; step += dir) {
+		const pm = part.measures[step]!;
+		if (pm.multiRest && pm.multiRest > 1) continue;
+		const vIdx = pm.voices[sel.voiceIdx] ? sel.voiceIdx : 0;
+		const evs = pm.voices[vIdx]?.events ?? [];
+		const start = dir > 0 ? 0 : evs.length - 1;
+		for (let i = start; i >= 0 && i < evs.length; i += dir) {
+			if (isSingableEvent(evs[i]!)) {
+				return {
+					kind: 'pitch',
+					partIdx: sel.partIdx,
+					measureNo: pm.no,
+					voiceIdx: vIdx,
+					eventIdx: i,
+					pitchIdx: 0,
+				};
+			}
+		}
+	}
+	return null;
+}
+
+/** 設定或清空指定音符某段（verse）歌詞，自動依 `-` 判定 begin/middle/end 及 `_` 延音。 */
+export function setEventLyricCommand(
+	project: JianpuProject,
+	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>,
+	verse: number,
+	rawInput: string,
+): boolean {
+	if (verse < 1 || sel.voiceIdx !== 0) return false;
+	const ctx = getTargetEvent(project, sel);
+	if (!ctx || !isSingableEvent(ctx.ev)) return false;
+
+	const trimmed = rawInput.trim();
+	const prevLen = ctx.ev.lyrics.length;
+	const existing = ctx.ev.lyrics.find((ly) => ly.verse === verse);
+
+	if (trimmed === '') {
+		ctx.ev.lyrics = ctx.ev.lyrics.filter((ly) => ly.verse !== verse);
+		return ctx.ev.lyrics.length !== prevLen;
+	}
+
+	const prevCursor = nextLyricNoteCursor(project, sel, -1);
+	const prevEv = prevCursor ? getTargetEvent(project, prevCursor)?.ev : undefined;
+	const prevLy = prevEv?.lyrics.find((ly) => ly.verse === verse);
+	const prevContinues = Boolean(prevLy && (prevLy.syllabic === 'begin' || prevLy.syllabic === 'middle'));
+
+	let entry: LyricEntry;
+	if (trimmed === '_') {
+		entry = { verse, text: '', syllabic: 'single', extend: true };
+	} else if (trimmed.endsWith('-') && trimmed.length > 1) {
+		entry = {
+			verse,
+			text: trimmed.slice(0, -1),
+			syllabic: prevContinues ? 'middle' : 'begin',
+			extend: false,
+		};
+	} else {
+		entry = {
+			verse,
+			text: trimmed,
+			syllabic: prevContinues ? 'end' : 'single',
+			extend: false,
+		};
+	}
+
+	if (
+		existing &&
+		existing.text === entry.text &&
+		existing.syllabic === entry.syllabic &&
+		Boolean(existing.extend) === Boolean(entry.extend)
+	) {
+		return false;
+	}
+
+	ctx.ev.lyrics = [...ctx.ev.lyrics.filter((ly) => ly.verse !== verse), entry].sort(
+		(a, b) => a.verse - b.verse,
+	);
+	return true;
+}
+
+export interface MeasureSkeletonPatch {
+	time?: [number, number];
+	key?: number;
+	tempo?: { beat: string; bpm: number } | null;
+	barLeft?: BarLineLeft;
+	barRight?: BarLineRight;
+	volta?: string | null;
+	section?: string | null;
+}
+
+/** 更新全曲小節骨架屬性（拍號、原譜調號、速度、左右小節線、跳房與段落標題）。 */
+export function setMeasureSkeletonCommand(
+	project: JianpuProject,
+	measureNo: number,
+	patch: MeasureSkeletonPatch,
+): boolean {
+	const gm = project.global.measures.find((m) => m.no === measureNo);
+	if (!gm) return false;
+	let changed = false;
+	if (patch.time && (gm.time[0] !== patch.time[0] || gm.time[1] !== patch.time[1])) {
+		gm.time = [patch.time[0], patch.time[1]];
+		changed = true;
+	}
+	if (patch.key !== undefined && gm.key !== patch.key) {
+		gm.key = patch.key;
+		changed = true;
+	}
+	if (patch.tempo !== undefined) {
+		const same =
+			gm.tempo === patch.tempo ||
+			(gm.tempo !== null &&
+				patch.tempo !== null &&
+				gm.tempo.beat === patch.tempo.beat &&
+				gm.tempo.bpm === patch.tempo.bpm);
+		if (!same) {
+			gm.tempo = patch.tempo ? { ...patch.tempo } : null;
+			changed = true;
+		}
+	}
+	if (patch.barLeft !== undefined && gm.barLeft !== patch.barLeft) {
+		gm.barLeft = patch.barLeft;
+		changed = true;
+	}
+	if (patch.barRight !== undefined && gm.barRight !== patch.barRight) {
+		gm.barRight = patch.barRight;
+		changed = true;
+	}
+	if (patch.volta !== undefined && gm.volta !== patch.volta) {
+		gm.volta = patch.volta;
+		changed = true;
+	}
+	if (patch.section !== undefined && gm.section !== patch.section) {
+		gm.section = patch.section;
+		changed = true;
+	}
+	return changed;
+}
+
+/** 增刪小節後重新編號全曲小節號，並依映射函式順移各分部調號分段與小節錨定文字。 */
+function renumberMeasuresAndShiftRefs(
+	project: JianpuProject,
+	shiftFrom: (fromNo: number) => number | null,
+	fallbackM1Seg?: JianpuKeySegment,
+): void {
+	project.global.measures.forEach((gm, idx) => {
+		gm.no = idx + 1;
+	});
+	for (const part of project.parts) {
+		part.measures.forEach((pm, idx) => {
+			pm.no = idx + 1;
+		});
+		const nextSegs: JianpuKeySegment[] = [];
+		for (const seg of part.jianpuKey) {
+			const mapped = shiftFrom(seg.from);
+			if (mapped !== null) nextSegs.push({ ...seg, from: mapped });
+		}
+		if (!nextSegs.some((s) => s.from === 1)) {
+			nextSegs.unshift(fallbackM1Seg ? { ...fallbackM1Seg, from: 1 } : { from: 1, mode: 'follow' });
+		}
+		nextSegs.sort((a, b) => a.from - b.from);
+		part.jianpuKey = nextSegs;
+	}
+	const nextTexts: JianpuProject['texts'] = [];
+	for (const t of project.texts ?? []) {
+		if (t.anchor !== 'measure') {
+			nextTexts.push(t);
+			continue;
+		}
+		const mapped = shiftFrom(t.measure ?? 1);
+		if (mapped !== null) nextTexts.push({ ...t, measure: mapped });
+	}
+	project.texts = nextTexts;
+}
+
+/** 在指定小節後方插入新小節，同步擴充 global.measures 與全部分部並順移分段／錨定小節號。 */
+export function insertMeasureCommand(project: JianpuProject, afterMeasureNo: number): boolean {
+	const afterIdx =
+		afterMeasureNo <= 0 ? -1 : project.global.measures.findIndex((m) => m.no === afterMeasureNo);
+	if (afterMeasureNo > 0 && afterIdx < 0) return false;
+	const insertIdx = afterIdx + 1;
+	const refGm = project.global.measures[Math.max(0, afterIdx)] ?? project.global.measures[0];
+	const newGm: GlobalMeasure = {
+		no: insertIdx + 1,
+		time: refGm ? [refGm.time[0], refGm.time[1]] : [4, 4],
+		key: refGm ? refGm.key : 0,
+		tempo: null,
+		barLeft: 'normal',
+		barRight: 'normal',
+		volta: null,
+		section: null,
+	};
+	project.global.measures.splice(insertIdx, 0, newGm);
+	for (const part of project.parts) {
+		for (let k = 0; k < Math.min(insertIdx, part.measures.length); k += 1) {
+			const mr = part.measures[k]!.multiRest;
+			if (mr && mr > 1 && k + mr > insertIdx) {
+				part.measures[k]!.multiRest = mr + 1;
+				break;
+			}
+		}
+		part.measures.splice(insertIdx, 0, {
+			no: insertIdx + 1,
+			multiRest: null,
+			voices: [{ events: [] }],
+			dynamics: [],
+			texts: [],
+		});
+	}
+	renumberMeasuresAndShiftRefs(project, (no) => (no > afterMeasureNo ? no + 1 : no));
+	return true;
+}
+
+/** 刪除指定小節並同步移除所有分部對應小節與跨小節孤立圓滑線，確保全曲對齊與 multiRest 跨度一致。 */
+export function deleteMeasureCommand(project: JianpuProject, measureNo: number): boolean {
+	if (project.global.measures.length <= 1) return false;
+	const mIdx = project.global.measures.findIndex((m) => m.no === measureNo);
+	if (mIdx < 0) return false;
+	project.global.measures.splice(mIdx, 1);
+
+	let fallbackM1: JianpuKeySegment | undefined;
+	if (measureNo === 1 && project.parts[0]) {
+		const m1Seg = project.parts[0].jianpuKey.find((s) => s.from === 1);
+		if (m1Seg) fallbackM1 = { ...m1Seg };
+	}
+
+	for (const part of project.parts) {
+		const pIdx = part.measures.findIndex((pm) => pm.no === measureNo);
+		const rmIdx = pIdx >= 0 ? pIdx : mIdx < part.measures.length ? mIdx : -1;
+		if (rmIdx < 0) continue;
+
+		const removedPm = part.measures[rmIdx]!;
+		const removedSlurs = new Set<string>();
+		for (const v of removedPm.voices) {
+			for (const ev of v.events) {
+				ev.slurStart.forEach((id) => removedSlurs.add(id));
+				ev.slurEnd.forEach((id) => removedSlurs.add(id));
+			}
+		}
+
+		// 若為連續休止起點或區間內刪除，調整或順移 multiRest
+		if (removedPm.multiRest && removedPm.multiRest > 1 && rmIdx + 1 < part.measures.length) {
+			const nextSpan = removedPm.multiRest - 1;
+			part.measures[rmIdx + 1]!.multiRest = nextSpan > 1 ? nextSpan : null;
+		} else {
+			for (let k = 0; k < rmIdx; k += 1) {
+				const mr = part.measures[k]!.multiRest;
+				if (mr && mr > 1 && k + mr > rmIdx) {
+					const nextSpan = mr - 1;
+					part.measures[k]!.multiRest = nextSpan > 1 ? nextSpan : null;
+					break;
+				}
+			}
+		}
+
+		if (measureNo === 1) {
+			const m1Seg = part.jianpuKey.find((s) => s.from === 1);
+			const m2Seg = part.jianpuKey.find((s) => s.from === 2);
+			if (m1Seg && !m2Seg) {
+				part.jianpuKey.push({ ...m1Seg, from: 2 });
+			}
+		}
+
+		part.measures.splice(rmIdx, 1);
+		if (removedSlurs.size > 0) {
+			cleanupOrphanedSlursAndTuplets(part, [], removedSlurs, new Set());
+		}
+	}
+	renumberMeasuresAndShiftRefs(
+		project,
+		(no) => (no === measureNo ? null : no > measureNo ? no - 1 : no),
+		fallbackM1,
+	);
+	return true;
+}
+
+/** 原地修改雙擊項目文字（曲名、副標、編曲、分部名、頁尾、段落、速度、力度或表情／插入文字）。 */
+export function setTextContentCommand(
+	project: JianpuProject,
+	sel: EditorSelection,
+	newValue: string,
+): boolean {
+	const trimmed = newValue.trim();
+	if (sel.kind === 'meta') {
+		if (sel.field === 'title') {
+			if (!trimmed || project.meta.title === trimmed) return false;
+			project.meta.title = trimmed;
+			return true;
+		}
+		if (sel.field === 'subtitle') {
+			if ((project.meta.subtitle ?? '') === trimmed) return false;
+			if (trimmed) project.meta.subtitle = trimmed;
+			else delete project.meta.subtitle;
+			return true;
+		}
+		if (sel.field === 'composer') {
+			if (project.meta.composer === trimmed) return false;
+			project.meta.composer = trimmed;
+			return true;
+		}
+		if (sel.field === 'partName') {
+			const part = project.parts[sel.partIdx];
+			if (!part || !trimmed || part.name === trimmed) return false;
+			part.name = trimmed;
+			return true;
+		}
+		if (sel.field === 'footerNote') {
+			if ((project.meta.footerNote ?? '') === trimmed) return false;
+			if (trimmed) project.meta.footerNote = trimmed;
+			else delete project.meta.footerNote;
+			return true;
+		}
+		const gm = project.global.measures.find((m) => m.no === (sel.measureNo ?? 1));
+		if (!gm) return false;
+		if (sel.field === 'section') {
+			const nextVal = trimmed || null;
+			if (gm.section === nextVal) return false;
+			gm.section = nextVal;
+			return true;
+		}
+		if (sel.field === 'tempo') {
+			if (!trimmed) {
+				if (!gm.tempo) return false;
+				gm.tempo = null;
+				return true;
+			}
+			const m = trimmed.match(/(\d+)/);
+			if (!m) return false;
+			const bpm = Math.max(20, Math.min(360, Number(m[1])));
+			if (gm.tempo?.bpm === bpm) return false;
+			gm.tempo = { beat: gm.tempo?.beat ?? '4', bpm };
+			return true;
+		}
+		return false;
+	}
+
+	if (sel.kind === 'text') {
+		if (!trimmed) return false;
+		if (sel.source === 'inserted') {
+			const item = project.texts[sel.index];
+			if (!item || item.text === trimmed) return false;
+			item.text = trimmed;
+			return true;
+		}
+		const ctx = getMeasureContext(project, sel.partIdx, sel.measureNo);
+		if (!ctx) return false;
+		const arr = sel.source === 'dynamics' ? ctx.pm.dynamics : ctx.pm.texts;
+		const item = arr[sel.index];
+		if (!item || item.text === trimmed) return false;
+		item.text = trimmed;
+		return true;
+	}
+
+	return false;
+}
+
+export interface AnchoredTextOptions {
+	anchor: 'measure' | 'page';
+	part?: string;
+	measure?: number;
+	at?: number;
+	dx?: number;
+	dy?: number;
+	page?: number;
+	x?: number;
+	y?: number;
+	size?: number | null;
+}
+
+/** 新增一筆小節錨定或頁面錨定插入文字。 */
+export function insertAnchoredTextCommand(
+	project: JianpuProject,
+	text: string,
+	options: AnchoredTextOptions,
+): boolean {
+	const trimmed = text.trim();
+	if (!trimmed) return false;
+	if (!project.texts) project.texts = [];
+	if (options.anchor === 'measure') {
+		project.texts.push({
+			anchor: 'measure',
+			part: options.part,
+			measure: Math.max(1, options.measure ?? 1),
+			at: Math.max(0, options.at ?? 0),
+			dx: options.dx ?? 0,
+			dy: options.dy ?? -16,
+			text: trimmed,
+			class: 'inserted',
+			size: options.size ?? null,
+		});
+		return true;
+	}
+	project.texts.push({
+		anchor: 'page',
+		page: Math.max(1, options.page ?? 1),
+		x: Math.max(0.02, Math.min(0.98, options.x ?? 0.5)),
+		y: Math.max(0.02, Math.min(0.98, options.y ?? 0.9)),
+		text: trimmed,
+		class: 'inserted',
+		size: options.size ?? null,
+	});
+	return true;
+}
+
+/** 拖曳或調整指定索引之錨定文字位置（dx/dy 或頁面比例 x/y）。 */
+export function moveAnchoredTextCommand(
+	project: JianpuProject,
+	index: number,
+	pos: { dx?: number; dy?: number; x?: number; y?: number },
+): boolean {
+	const item = project.texts?.[index];
+	if (!item) return false;
+	let changed = false;
+	if (item.anchor === 'measure') {
+		if (pos.dx !== undefined && Number.isFinite(pos.dx) && item.dx !== pos.dx) {
+			item.dx = Number(pos.dx.toFixed(1));
+			changed = true;
+		}
+		if (pos.dy !== undefined && Number.isFinite(pos.dy) && item.dy !== pos.dy) {
+			item.dy = Number(pos.dy.toFixed(1));
+			changed = true;
+		}
+		return changed;
+	}
+	if (pos.x !== undefined && Number.isFinite(pos.x)) {
+		const nx = Math.max(0.02, Math.min(0.98, Number(pos.x.toFixed(4))));
+		if (item.x !== nx) {
+			item.x = nx;
+			changed = true;
+		}
+	}
+	if (pos.y !== undefined && Number.isFinite(pos.y)) {
+		const ny = Math.max(0.02, Math.min(0.98, Number(pos.y.toFixed(4))));
+		if (item.y !== ny) {
+			item.y = ny;
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+/** 單獨覆寫或清除指定錨定插入文字之字級（pt）。 */
+export function setAnchoredTextSizeCommand(
+	project: JianpuProject,
+	index: number,
+	size: number | null,
+): boolean {
+	const item = project.texts?.[index];
+	if (!item) return false;
+	const normalized = size === null ? null : Math.max(6, Math.min(48, Number(size.toFixed(1))));
+	if ((item.size ?? null) === normalized) return false;
+	item.size = normalized;
 	return true;
 }

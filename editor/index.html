@@ -20,6 +20,7 @@
       <button id="save-project-btn" type="button">儲存專案</button>
       <button id="undo-btn" type="button" disabled title="復原 (Ctrl+Z)">復原</button>
       <button id="redo-btn" type="button" disabled title="重做 (Ctrl+Y)">重做</button>
+      <button id="insert-text-btn" type="button" title="點擊譜面插入小節或頁面文字">插入文字</button>
       <label class="control">
         分部：
         <select id="part-select"></select>
@@ -196,7 +197,36 @@
       <button id="ctx-tremolo-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="tremolo">輪指 (R)</button>
       <hr class="ctx-sep" />
       <button id="ctx-insert-btn" type="button" data-ctx-role="pitch" data-ctx-action="insert">插入音符 (Insert)</button>
+      <button id="ctx-lyric-btn" type="button">編輯歌詞 (L)</button>
+      <button id="ctx-textsize-btn" type="button">調整選取文字字級</button>
       <button id="ctx-delete-btn" type="button">刪除選取元素 (Delete)</button>
+      <hr class="ctx-sep" />
+      <div class="ctx-row">
+        <span class="ctx-row-label">小節線</span>
+        <button type="button" class="ctx-mini" data-ctx-action="barline" data-ctx-arg="left:normal">左一般</button>
+        <button type="button" class="ctx-mini" data-ctx-action="barline" data-ctx-arg="left:repeatStart">左反覆</button>
+        <button type="button" class="ctx-mini" data-ctx-action="barline" data-ctx-arg="right:normal">右一般</button>
+        <button type="button" class="ctx-mini" data-ctx-action="barline" data-ctx-arg="right:double">右雙線</button>
+        <button type="button" class="ctx-mini" data-ctx-action="barline" data-ctx-arg="right:repeatEnd">右反覆</button>
+        <button type="button" class="ctx-mini" data-ctx-action="barline" data-ctx-arg="right:final">終止線</button>
+      </div>
+      <div class="ctx-row">
+        <span class="ctx-row-label">骨架</span>
+        <button type="button" class="ctx-mini" data-ctx-action="skel" data-ctx-arg="time">拍號</button>
+        <button type="button" class="ctx-mini" data-ctx-action="skel" data-ctx-arg="key">原譜調號</button>
+        <button type="button" class="ctx-mini" data-ctx-action="skel" data-ctx-arg="tempo">速度</button>
+        <button type="button" class="ctx-mini" data-ctx-action="skel" data-ctx-arg="volta">跳房</button>
+        <button type="button" class="ctx-mini" data-ctx-action="skel" data-ctx-arg="section">段落</button>
+      </div>
+      <div class="ctx-row">
+        <span class="ctx-row-label">小節</span>
+        <button type="button" class="ctx-mini" data-ctx-action="measureOp" data-ctx-arg="insertAfter">後方插入小節</button>
+        <button type="button" class="ctx-mini" data-ctx-action="measureOp" data-ctx-arg="delete">刪除此小節</button>
+      </div>
+    </div>
+    <div id="inline-edit-box" class="inline-edit-box" hidden>
+      <span id="inline-edit-label" class="inline-edit-label">第 1 段歌詞</span>
+      <input id="inline-edit-input" type="text" autocomplete="off" />
     </div>
     <footer id="status-bar" class="status-bar">
       <span id="status-info">準備就緒</span>

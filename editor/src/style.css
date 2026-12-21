@@ -324,6 +324,42 @@ button:hover {
   margin: 2px 0;
 }
 
+.toolbar button.is-active {
+  background: #0969da;
+  border-color: #0969da;
+  color: #ffffff;
+}
+
+.inline-edit-box {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1.5px solid #0969da;
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+  padding: 4px 6px;
+}
+
+.inline-edit-box[hidden] {
+  display: none;
+}
+
+.inline-edit-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0969da;
+  white-space: nowrap;
+}
+
+.inline-edit-box input {
+  width: 140px;
+  font-size: 12px;
+  padding: 3px 6px;
+}
+
 .empty-hint {
   max-width: 560px;
   padding: 24px;
