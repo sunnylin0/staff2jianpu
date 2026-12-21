@@ -2,7 +2,7 @@ import pytest
 
 from staff2jianpu.parse import parse
 from staff2jianpu.project import export_project_file, pdf_to_project
-from tests.test_regression import PIPA_PDF, STAR_PDF, STAR_XML, _musicxml_notes, _parsed_notes
+from tests.test_regression import BANGDI_PDF, PIPA_PDF, STAR_PDF, STAR_XML, _musicxml_notes, _parsed_notes
 
 
 def _project_measure_notes(m, global_m):
@@ -95,3 +95,65 @@ def test_star_pdf_to_project_preserves_canonical_pitches():
         exp = ref[mapping[part['name']]]
         for gm, pm in zip(proj['global']['measures'], part['measures'], strict=True):
             assert Counter(_project_measure_notes(pm, gm)) == Counter(exp[gm['no']]), f"{part['name']} 第 {gm['no']} 小節"
+
+    # 驗證《小星星》人聲第 1–4 系統中英文歌詞正確擷取並對齊音符
+    vocal = proj['parts'][0]
+    vocal_lyrics = ''.join(
+        ly['text']
+        for pm in vocal['measures'][:14]
+        for ev in pm['voices'][0]['events']
+        for ly in ev['lyrics']
+        if ly['verse'] == 1
+    )
+    assert vocal_lyrics == '一閃一閃亮晶晶滿天都是小星星掛在天上放光明好像許多小眼睛一閃一閃亮晶晶滿天都是小星星abcdefghijkm'
+    # 鋼琴分部的 legato / rit 不應被誤認為歌詞
+    for piano_part in proj['parts'][1:]:
+        assert all(not ev['lyrics'] for pm in piano_part['measures'] for ev in pm['voices'][0]['events'])
+
+
+@pytest.mark.skipif(not BANGDI_PDF.exists(), reason='測試譜 01.繁花梆笛.pdf 不存在')
+def test_bangdi_pdf_to_project_full_marks_slurs_and_sections():
+    from collections import Counter
+
+    proj = pdf_to_project(str(BANGDI_PDF))
+    g_ms = proj['global']['measures']
+    assert len(g_ms) == 347
+
+    sections = {gm['no']: gm['section'] for gm in g_ms if gm['section']}
+    assert sections[6] == '(一) 桃花開'
+    assert sections[327] == '(六) 茉莉花'
+    assert g_ms[125]['volta'] == '1' and g_ms[126]['volta'] == '2'
+
+    part = proj['parts'][0]
+    arts = Counter(
+        a
+        for pm in part['measures']
+        for ev in pm['voices'][0]['events']
+        for a in ev['articulations']
+    )
+    assert arts == {'staccato': 143, 'accent': 46, 'tenuto': 74, 'fermata': 1}
+
+    slur_starts = [sid for pm in part['measures'] for ev in pm['voices'][0]['events'] for sid in ev['slurStart']]
+    slur_ends = [sid for pm in part['measures'] for ev in pm['voices'][0]['events'] for sid in ev['slurEnd']]
+    assert len(slur_starts) > 80
+    assert set(slur_starts) == set(slur_ends)
+
+    tuplet_ids = [
+        ev['tuplet']['id']
+        for pm in part['measures']
+        for ev in pm['voices'][0]['events']
+        if ev['tuplet']
+    ]
+    assert len(tuplet_ids) == 15
+    assert len(set(tuplet_ids)) == 5
+
+    # 跳房文字 '1.'/'2.' 不應重複出現在表情 texts，而 '漸慢' 應保留
+    m52_texts = [t['text'] for t in part['measures'][51]['texts']]
+    m126_texts = [t['text'] for t in part['measures'][125]['texts']]
+    assert m52_texts == ['漸慢']
+    assert m126_texts == []
+
+    # 兩位數數小節休止應完整保留
+    multirests = [pm['multiRest'] for pm in part['measures'] if pm['multiRest'] is not None]
+    assert {15, 31, 14, 20} <= set(multirests)
+    assert len(multirests) == 16

@@ -1,6 +1,12 @@
+import {
+  keyAlter,
+  keySignatureLabel,
+  pitchToJianpu,
+  resolveJianpuKey,
+} from './theory';
 import type {
+  BarLineLeft,
   BarLineRight,
-  CanonicalPitch,
   DurationValue,
   GlobalMeasure,
   JianpuProject,
@@ -9,27 +15,18 @@ import type {
   PartMeasure,
 } from './types';
 
-const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const;
-const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]; // F C G D A E B
-const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]; // B E A D G C F
+export {
+  getSortedJianpuKeySegments,
+  keyAlter,
+  keySignatureLabel,
+  pitchToJianpu,
+  removePartJianpuKeySegment,
+  resolveJianpuKey,
+  setPartJianpuKeySegment,
+} from './theory';
+export type { JianpuDigit } from './theory';
 
-const KEY_TONICS: Record<number, { letter: number; label: string }> = {
-  0: { letter: 0, label: 'C' },
-  1: { letter: 4, label: 'G' },
-  2: { letter: 1, label: 'D' },
-  3: { letter: 5, label: 'A' },
-  4: { letter: 2, label: 'E' },
-  5: { letter: 6, label: 'B' },
-  6: { letter: 3, label: '♯F' },
-  7: { letter: 0, label: '♯C' },
-  [-1]: { letter: 3, label: 'F' },
-  [-2]: { letter: 6, label: '♭B' },
-  [-3]: { letter: 2, label: '♭E' },
-  [-4]: { letter: 5, label: '♭A' },
-  [-5]: { letter: 1, label: '♭D' },
-  [-6]: { letter: 4, label: '♭G' },
-  [-7]: { letter: 0, label: '♭C' },
-};
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const;
 
 const UNDERLINE_MAP: Record<DurationValue, number> = {
   '1': 0,
@@ -50,75 +47,6 @@ const DURATION_TICKS: Record<DurationValue, number> = {
   '32': 24,
   '64': 12,
 };
-
-function eventDurationTicks(ev: NoteEvent): number {
-  let ticks = DURATION_TICKS[ev.duration] ?? 192;
-  if (ev.dots > 0) ticks = Math.round(ticks * 1.5);
-  if (ev.tuplet) ticks = Math.round((ticks * ev.tuplet.normal) / ev.tuplet.actual);
-  return ticks;
-}
-
-interface PlacedUnderlineItem {
-  centerX: number;
-  underlineLevels: number;
-  beatIndex: number;
-  isTuplet: boolean;
-  tupletKey: string | null;
-}
-
-function sameUnderlineGroup(a: PlacedUnderlineItem, b: PlacedUnderlineItem): boolean {
-  if (a.isTuplet || b.isTuplet) {
-    return a.tupletKey !== null && a.tupletKey === b.tupletKey;
-  }
-  return a.beatIndex === b.beatIndex;
-}
-
-export interface JianpuDigit {
-  degree: number;
-  octave: number;
-  accidental: string;
-}
-
-export function keySignatureLabel(key: number): string {
-  return KEY_TONICS[key]?.label ?? 'C';
-}
-
-export function keyAlter(key: number): number[] {
-  const alt = [0, 0, 0, 0, 0, 0, 0];
-  if (key > 0) {
-    for (const idx of SHARP_ORDER.slice(0, key)) alt[idx] = 1;
-  } else if (key < 0) {
-    for (const idx of FLAT_ORDER.slice(0, -key)) alt[idx] = -1;
-  }
-  return alt;
-}
-
-function parseOctaveBase(octaveBase: string): number {
-  const match = /(\d+)$/.exec(octaveBase);
-  return match ? Number(match[1]) : 4;
-}
-
-export function pitchToJianpu(
-  pitch: CanonicalPitch,
-  key: number,
-  octaveBase = 'C4',
-  octaveShift = 0,
-): JianpuDigit {
-  const letterIdx = LETTERS.indexOf(pitch.step);
-  const tonic = KEY_TONICS[key] ?? { letter: 0, label: 'C' };
-  const baseOctave = parseOctaveBase(octaveBase);
-  const tonicStep = baseOctave * 7 + tonic.letter;
-  const pitchStep = pitch.octave * 7 + letterIdx;
-
-  const degree = (((letterIdx - tonic.letter) % 7) + 7) % 7 + 1;
-  const octave = Math.floor((pitchStep - tonicStep) / 7) + octaveShift;
-
-  const keyScaleAlter = keyAlter(key);
-  const diff = pitch.alter - (keyScaleAlter[letterIdx] ?? 0);
-  const accidental = diff === 1 ? '♯' : diff === -1 ? '♭' : diff >= 2 ? '𝄪' : diff <= -2 ? '𝄫' : '';
-
-  return { degree, octave, accidental };
-}
 
 function escapeXml(text: string): string {
   return text
@@ -141,10 +69,18 @@ function dashCount(duration: DurationValue, dots: number): number {
   return 0;
 }
 
+function eventDurationTicks(ev: NoteEvent): number {
+  let ticks = DURATION_TICKS[ev.duration] ?? 192;
+  if (ev.dots > 0) ticks = Math.round(ticks * 1.5);
+  if (ev.tuplet) ticks = Math.round((ticks * ev.tuplet.normal) / ev.tuplet.actual);
+  return ticks;
+}
+
 interface Token {
   kind: 'note' | 'dash' | 'rest0' | 'multi';
   weight: number;
   event?: NoteEvent;
+  eventIndex?: number;
   multiRest?: number;
 }
 
@@ -154,24 +90,29 @@ function buildMeasureTokens(partMeasure: PartMeasure): Token[] {
   }
   const events = partMeasure.voices[0]?.events ?? [];
   const tokens: Token[] = [];
-  for (const ev of events) {
+  events.forEach((ev, eventIndex) => {
     if (ev.type === 'rest' && (ev.duration === '1' || ev.duration === '2')) {
       const baseBeats = ev.duration === '1' ? 4 : 2;
       const zeroCount = ev.dots > 0 ? Math.round(baseBeats * 1.5) : baseBeats;
       for (let i = 0; i < zeroCount; i += 1) {
-        tokens.push({ kind: 'rest0', weight: 15, event: ev });
+        tokens.push({ kind: 'rest0', weight: 15, event: ev, eventIndex });
       }
-      continue;
+      return;
     }
     const underlineLevels = UNDERLINE_MAP[ev.duration];
     const baseWeight =
       underlineLevels === 0 ? (ev.dots > 0 ? 19 : 15) : underlineLevels === 1 ? 11.5 : underlineLevels === 2 ? 9.8 : 8.6;
-    tokens.push({ kind: 'note', weight: baseWeight + (underlineLevels > 0 && ev.dots > 0 ? 3.5 : 0), event: ev });
+    tokens.push({
+      kind: 'note',
+      weight: baseWeight + (underlineLevels > 0 && ev.dots > 0 ? 3.5 : 0),
+      event: ev,
+      eventIndex,
+    });
     const dashes = dashCount(ev.duration, ev.dots);
     for (let i = 0; i < dashes; i += 1) {
-      tokens.push({ kind: 'dash', weight: 14, event: ev });
+      tokens.push({ kind: 'dash', weight: 14, event: ev, eventIndex });
     }
-  }
+  });
   return tokens.length > 0 ? tokens : [{ kind: 'rest0', weight: 16 }];
 }
 
@@ -180,12 +121,39 @@ interface MeasureSlot {
   partMeasure: PartMeasure;
   tokens: Token[];
   weight: number;
+  inlineKeyLabel: string | null;
+  inlineTimeChange: boolean;
+  midLineRepeatStart: boolean;
 }
 
 interface LineLayout {
   slots: MeasureSlot[];
   maxChord: number;
+  topSpace: number;
+  bottomSpace: number;
   lineHeight: number;
+}
+
+interface PlacedNoteMeta {
+  centerX: number;
+  underlineLevels: number;
+  beatIndex: number;
+  isTuplet: boolean;
+  tupletKey: string | null;
+}
+
+interface SlurAnchor {
+  pageIdx: number;
+  lineIdx: number;
+  x: number;
+  y: number;
+}
+
+function sameUnderlineGroup(a: PlacedNoteMeta, b: PlacedNoteMeta): boolean {
+  if (a.isTuplet || b.isTuplet) {
+    return a.tupletKey !== null && a.tupletKey === b.tupletKey;
+  }
+  return a.beatIndex === b.beatIndex;
 }
 
 function buildVisibleSlots(globalMeasures: GlobalMeasure[], part: Part): MeasureSlot[] {
@@ -193,6 +161,8 @@ function buildVisibleSlots(globalMeasures: GlobalMeasure[], part: Part): Measure
   for (const m of part.measures) byNo.set(m.no, m);
 
   const slots: MeasureSlot[] = [];
+  let prevKey: number | null = null;
+  let prevTs: string | null = null;
   for (let i = 0; i < globalMeasures.length; ) {
     const globalMeasure = globalMeasures[i]!;
     const partMeasure = byNo.get(globalMeasure.no) ?? {
@@ -202,9 +172,25 @@ function buildVisibleSlots(globalMeasures: GlobalMeasure[], part: Part): Measure
       dynamics: [],
       texts: [],
     };
+    const effectiveKey = resolveJianpuKey(part, globalMeasure.no, globalMeasure.key);
+    const tsLabel = `${globalMeasure.time[0]}/${globalMeasure.time[1]}`;
+    const inlineKeyLabel = prevKey !== null && effectiveKey !== prevKey ? `‖ 1 = ${keySignatureLabel(effectiveKey)}` : null;
+    const inlineTimeChange = prevTs !== null && tsLabel !== prevTs;
+    prevKey = effectiveKey;
+    prevTs = tsLabel;
+
     const tokens = buildMeasureTokens(partMeasure);
-    const weight = tokens.reduce((acc, token) => acc + token.weight, 8);
-    slots.push({ globalMeasure, partMeasure, tokens, weight });
+    const extraWeight = (inlineKeyLabel ? 36 : 0) + (inlineTimeChange ? 12 : 0) + (globalMeasure.barLeft === 'repeatStart' ? 8 : 0);
+    const weight = tokens.reduce((acc, token) => acc + token.weight, 8 + extraWeight);
+    slots.push({
+      globalMeasure,
+      partMeasure,
+      tokens,
+      weight,
+      inlineKeyLabel,
+      inlineTimeChange,
+      midLineRepeatStart: false,
+    });
     i += partMeasure.multiRest && partMeasure.multiRest > 1 ? partMeasure.multiRest : 1;
   }
   return slots;
@@ -224,22 +210,43 @@ function buildLines(slots: MeasureSlot[], usableWidth: number, fontSize: number)
       cur = [];
       curWeight = 0;
     }
+    slot.midLineRepeatStart = cur.length > 0 && slot.globalMeasure.barLeft === 'repeatStart';
     cur.push(slot);
     curWeight += slot.weight;
   }
   if (cur.length > 0) rawLines.push(cur);
 
   return rawLines.map((lineSlots) => {
-    const maxChord = Math.max(
-      1,
-      ...lineSlots.flatMap((s) => (s.partMeasure.voices[0]?.events ?? []).map((e) => Math.max(1, e.pitches.length))),
-    );
-    const lineHeight = 56 + (maxChord - 1) * (fontSize * 1.08 + 4);
-    return { slots: lineSlots, maxChord, lineHeight };
+    const allEvents = lineSlots.flatMap((s) => s.partMeasure.voices[0]?.events ?? []);
+    const maxChord = Math.max(1, ...allEvents.map((e) => Math.max(1, e.pitches.length)));
+    const hasSectionOrVolta = lineSlots.some((s) => s.globalMeasure.section || s.globalMeasure.volta);
+    const hasTuplet = allEvents.some((e) => Boolean(e.tuplet));
+    const hasDynamics = lineSlots.some((s) => s.partMeasure.dynamics.length > 0);
+    const hasTexts = lineSlots.some((s) => s.partMeasure.texts.length > 0);
+    const maxVerses = Math.max(0, ...allEvents.flatMap((e) => e.lyrics.map((ly) => ly.verse)));
+
+    const topSpace = 20 + (maxChord - 1) * (fontSize * 1.08 + 4) + (hasSectionOrVolta ? 16 : 4);
+    const bottomSpace =
+      22 + (hasTuplet ? 12 : 0) + (hasDynamics ? 13 : 0) + (hasTexts ? 13 : 0) + maxVerses * 13;
+    const lineHeight = topSpace + fontSize + bottomSpace;
+    return { slots: lineSlots, maxChord, topSpace, bottomSpace, lineHeight };
   });
 }
 
-function renderBarline(x: number, top: number, bottom: number, kind: BarLineRight): string {
+function renderLeftBarline(x: number, top: number, bottom: number, kind: BarLineLeft): string {
+  if (kind === 'repeatStart') {
+    const mid = (top + bottom) / 2;
+    return (
+      `<line x1="${(x - 1.5).toFixed(1)}" y1="${top}" x2="${(x - 1.5).toFixed(1)}" y2="${bottom}" stroke="#111" stroke-width="2.2" />` +
+      `<line x1="${(x + 2).toFixed(1)}" y1="${top}" x2="${(x + 2).toFixed(1)}" y2="${bottom}" stroke="#111" stroke-width="0.7" />` +
+      `<circle cx="${(x + 5.5).toFixed(1)}" cy="${(mid - 3).toFixed(1)}" r="1.1" fill="#111" />` +
+      `<circle cx="${(x + 5.5).toFixed(1)}" cy="${(mid + 3).toFixed(1)}" r="1.1" fill="#111" />`
+    );
+  }
+  return `<line x1="${x.toFixed(1)}" y1="${top}" x2="${x.toFixed(1)}" y2="${bottom}" stroke="#111" stroke-width="0.7" />`;
+}
+
+function renderRightBarline(x: number, top: number, bottom: number, kind: BarLineRight): string {
   if (kind === 'final') {
     return (
       `<line x1="${(x - 3.5).toFixed(1)}" y1="${top}" x2="${(x - 3.5).toFixed(1)}" y2="${bottom}" stroke="#111" stroke-width="0.7" />` +
@@ -268,6 +275,86 @@ function renderZeroSvg(centerX: number, baselineY: number, fontSize: number): st
   return `<text x="${centerX.toFixed(1)}" y="${baselineY.toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${fontSize}" font-weight="700" fill="#111">0</text>`;
 }
 
+function renderArticulationsAndTremolo(
+  centerX: number,
+  startTopY: number,
+  ev: NoteEvent,
+): { svg: string; topY: number } {
+  const parts: string[] = [];
+  let topY = startTopY;
+
+  if (ev.tremolo === 3) {
+    for (let j = 0; j < 3; j += 1) {
+      const y0 = topY - 4 - j * 2.4;
+      parts.push(
+        `<line x1="${(centerX - 3).toFixed(1)}" y1="${y0.toFixed(1)}" x2="${(centerX + 3).toFixed(1)}" y2="${(y0 - 2).toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
+      );
+    }
+    topY -= 11;
+  }
+
+  const arts = ev.articulations;
+  if (arts.includes('staccato')) {
+    const p1 = `${(centerX - 1.8).toFixed(1)},${(topY - 5.5).toFixed(1)}`;
+    const p2 = `${(centerX + 1.8).toFixed(1)},${(topY - 5.5).toFixed(1)}`;
+    const p3 = `${centerX.toFixed(1)},${(topY - 1.5).toFixed(1)}`;
+    parts.push(`<polygon points="${p1} ${p2} ${p3}" fill="#111" />`);
+    topY -= 7;
+  }
+
+  const hasAccent = arts.includes('accent');
+  const hasTenuto = arts.includes('tenuto');
+  if (hasAccent && hasTenuto) {
+    // 強音保持（> 加短橫緊貼疊在一起）
+    parts.push(
+      `<text x="${centerX.toFixed(1)}" y="${(topY - 1.5).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" font-weight="700" fill="#111">&gt;</text>`,
+    );
+    parts.push(
+      `<line x1="${(centerX - 3.2).toFixed(1)}" y1="${(topY - 8.5).toFixed(1)}" x2="${(centerX + 3.2).toFixed(1)}" y2="${(topY - 8.5).toFixed(1)}" stroke="#111" stroke-width="1.0" />`,
+    );
+    topY -= 10.5;
+  } else if (hasTenuto) {
+    parts.push(
+      `<line x1="${(centerX - 3.2).toFixed(1)}" y1="${(topY - 2.5).toFixed(1)}" x2="${(centerX + 3.2).toFixed(1)}" y2="${(topY - 2.5).toFixed(1)}" stroke="#111" stroke-width="1.0" />`,
+    );
+    topY -= 5;
+  } else if (hasAccent) {
+    parts.push(
+      `<text x="${centerX.toFixed(1)}" y="${(topY - 1.5).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" font-weight="700" fill="#111">&gt;</text>`,
+    );
+    topY -= 7.5;
+  }
+
+  if (arts.includes('fermata')) {
+    parts.push(
+      `<path d="M ${(centerX - 5).toFixed(1)} ${(topY - 2.5).toFixed(1)} Q ${centerX.toFixed(1)} ${(topY - 10).toFixed(1)} ${(centerX + 5).toFixed(1)} ${(topY - 2.5).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.9" />`,
+    );
+    parts.push(`<circle cx="${centerX.toFixed(1)}" cy="${(topY - 3.5).toFixed(1)}" r="0.9" fill="#111" />`);
+    topY -= 10;
+  }
+
+  return { svg: parts.join(''), topY };
+}
+
+function renderBezierSlur(x0: number, y0: number, x1: number, y1: number): string {
+  const ay = Math.min(y0, y1) - 2;
+  const mx = (x0 + x1) / 2;
+  const cy = ay - Math.min(12, Math.max(6, (x1 - x0) * 0.14));
+  return `<path d="M ${x0.toFixed(1)} ${ay.toFixed(1)} Q ${mx.toFixed(1)} ${cy.toFixed(1)} ${x1.toFixed(1)} ${ay.toFixed(1)}" fill="none" stroke="#111" stroke-width="0.8" />`;
+}
+
+function formatFooterOctaveText(part: Part): string {
+  const base = `不加點的 1 = ${part.octaveBase}`;
+  const shift =
+    part.octaveShift !== 0
+      ? ` · 移八度顯示 ${part.octaveShift > 0 ? `+${part.octaveShift}` : part.octaveShift}`
+      : '';
+  const fixedSegs = part.jianpuKey
+    .filter((s) => s.mode === 'fixed')
+    .map((s) => `m.${s.from} 起固定 1=${keySignatureLabel(s.key ?? 0)}`);
+  return fixedSegs.length > 0 ? `${base}${shift} · ${fixedSegs.join('、')}` : `${base}${shift}`;
+}
+
 export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): string[] {
   const part = project.parts[partIndex];
   if (!part) return [];
@@ -277,20 +364,22 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
   const marginLeft = 42;
   const marginRight = 42;
   const fontSize = project.styles.noteSize ?? 12.5;
+  const lyricSize = project.styles.lyricSize ?? 9.5;
   const staffStartX = marginLeft + 18;
-  const usableWidth = pageWidth - marginRight - staffStartX;
+  const staffEndX = pageWidth - marginRight;
+  const usableWidth = staffEndX - staffStartX;
 
   const slots = buildVisibleSlots(project.global.measures, part);
   const allLines = buildLines(slots, usableWidth, fontSize);
 
   const pagesLines: LineLayout[][] = [];
   let curPage: LineLayout[] = [];
-  let cursorY = 112;
+  let cursorY = 108;
   for (const line of allLines) {
-    if (curPage.length > 0 && cursorY + line.lineHeight > pageHeight - 46) {
+    if (curPage.length > 0 && cursorY + line.lineHeight > pageHeight - 44) {
       pagesLines.push(curPage);
       curPage = [];
-      cursorY = 92;
+      cursorY = 88;
     }
     curPage.push(line);
     cursorY += line.lineHeight;
@@ -298,11 +387,13 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
   if (curPage.length > 0 || pagesLines.length === 0) pagesLines.push(curPage);
 
   const totalPages = pagesLines.length;
-  let runningKey: number | null = null;
-  let runningTime: string | null = null;
+  const pageElements: string[][] = pagesLines.map(() => []);
+  const slurEndpoints = new Map<string, { start?: SlurAnchor; end?: SlurAnchor }>();
+  let pendingTieId: string | null = null;
+  let autoTieSeq = 0;
 
-  return pagesLines.map((lines, pageIdx) => {
-    const els: string[] = [];
+  pagesLines.forEach((lines, pageIdx) => {
+    const els = pageElements[pageIdx]!;
     const pageNo = pageIdx + 1;
     const titleText = formatSpacedTitle(project.meta.title);
     const partLabel = `${part.name}簡譜`;
@@ -336,10 +427,10 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
           ? lastSlot.partMeasure.multiRest - 1
           : 0;
       const lastEndNo = lastSlot.globalMeasure.no + restSpan;
-      const curKey = firstSlot.globalMeasure.key;
+      const curKey = resolveJianpuKey(part, firstSlot.globalMeasure.no, firstSlot.globalMeasure.key);
       const curTs = `${firstSlot.globalMeasure.time[0]}/${firstSlot.globalMeasure.time[1]}`;
       const bpmText = firstSlot.globalMeasure.tempo ? `　♩ = ${firstSlot.globalMeasure.tempo.bpm}` : '';
-      const infoY = pageNo === 1 ? 88 : 76;
+      const infoY = pageNo === 1 ? 86 : 74;
       els.push(
         `<text x="${marginLeft}" y="${infoY}" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="10" font-weight="700" fill="#111">1 = ${escapeXml(keySignatureLabel(curKey))}　${escapeXml(curTs)}${escapeXml(bpmText)}</text>`,
       );
@@ -348,9 +439,9 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
       );
     }
 
-    let lineY = pageNo === 1 ? 114 : 98;
-    for (const line of lines) {
-      const baselineY = lineY + 18 + (line.maxChord - 1) * (fontSize * 1.08 + 4);
+    let lineY = pageNo === 1 ? 108 : 92;
+    lines.forEach((line, lineIdx) => {
+      const baselineY = lineY + line.topSpace;
       const totalWeight = line.slots.reduce((acc, slot) => acc + slot.weight, 0);
       const unit = usableWidth / Math.max(totalWeight, 1);
 
@@ -359,36 +450,66 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
           `<text x="${marginLeft}" y="${baselineY.toFixed(1)}" font-family="Arial, sans-serif" font-size="7.5" fill="#666">${line.slots[0].globalMeasure.no}</text>`,
         );
       }
-      els.push(
-        `<line x1="${(staffStartX - 4).toFixed(1)}" y1="${(baselineY - fontSize - 2).toFixed(1)}" x2="${(staffStartX - 4).toFixed(1)}" y2="${(baselineY + 8).toFixed(1)}" stroke="#111" stroke-width="0.7" />`,
-      );
+      const firstBarLeft = line.slots[0]?.globalMeasure.barLeft ?? 'normal';
+      els.push(renderLeftBarline(staffStartX - 4, baselineY - fontSize - 2, baselineY + 8, firstBarLeft));
 
       let cursorX = staffStartX;
       for (const slot of line.slots) {
         const measureX0 = cursorX;
         const measureWidth = slot.weight * unit;
-        const tsLabel = `${slot.globalMeasure.time[0]}/${slot.globalMeasure.time[1]}`;
-        if (runningKey !== null && slot.globalMeasure.key !== runningKey) {
-          els.push(
-            `<text x="${(measureX0 + 2).toFixed(1)}" y="${(baselineY - fontSize - 6).toFixed(1)}" font-family="Arial, sans-serif" font-size="8.5" font-weight="700" fill="#111">1=${escapeXml(keySignatureLabel(slot.globalMeasure.key))}</text>`,
-          );
-        }
-        runningKey = slot.globalMeasure.key;
-        if (runningTime !== null && tsLabel !== runningTime) {
-          els.push(
-            `<text x="${(measureX0 + 2).toFixed(1)}" y="${(baselineY - 4).toFixed(1)}" font-family="Arial, sans-serif" font-size="7" font-weight="700" fill="#333">${escapeXml(tsLabel)}</text>`,
-          );
-        }
-        runningTime = tsLabel;
+        const effectiveKey = resolveJianpuKey(part, slot.globalMeasure.no, slot.globalMeasure.key);
 
-        let tokenX = measureX0 + 4 * unit;
+        if (slot.globalMeasure.section) {
+          els.push(
+            `<text x="${(measureX0 + 2).toFixed(1)}" y="${(baselineY - fontSize - 20).toFixed(1)}" font-family="'Microsoft JhengHei', 'Noto Sans TC', sans-serif" font-size="10" font-weight="700" fill="#8b2500">${escapeXml(slot.globalMeasure.section)}</text>`,
+          );
+        }
+        if (slot.globalMeasure.volta) {
+          const vy = baselineY - fontSize - 14;
+          els.push(
+            `<path d="M ${(measureX0 + 1).toFixed(1)} ${(vy + 6).toFixed(1)} V ${vy.toFixed(1)} H ${(measureX0 + measureWidth - 3).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.7" />`,
+          );
+          els.push(
+            `<text x="${(measureX0 + 4).toFixed(1)}" y="${(vy + 8).toFixed(1)}" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#111">${escapeXml(slot.globalMeasure.volta)}.</text>`,
+          );
+        }
+
+        let tokenOffset = 4 * unit;
+        if (slot.midLineRepeatStart) {
+          els.push(renderLeftBarline(measureX0 + 1, baselineY - fontSize - 2, baselineY + 8, 'repeatStart'));
+          tokenOffset += 8 * unit;
+        }
+        if (slot.inlineKeyLabel) {
+          const kx = measureX0 + tokenOffset;
+          els.push(
+            `<text x="${kx.toFixed(1)}" y="${(baselineY - 1).toFixed(1)}" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#111">${escapeXml(slot.inlineKeyLabel)}</text>`,
+          );
+          tokenOffset += 34 * unit;
+        }
+        if (slot.inlineTimeChange) {
+          const tsX = measureX0 + tokenOffset;
+          els.push(
+            `<text x="${(tsX + 3.5).toFixed(1)}" y="${(baselineY - 5).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">${slot.globalMeasure.time[0]}</text>`,
+          );
+          els.push(
+            `<line x1="${tsX.toFixed(1)}" y1="${(baselineY - 3.5).toFixed(1)}" x2="${(tsX + 7).toFixed(1)}" y2="${(baselineY - 3.5).toFixed(1)}" stroke="#111" stroke-width="0.6" />`,
+          );
+          els.push(
+            `<text x="${(tsX + 3.5).toFixed(1)}" y="${(baselineY + 4).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">${slot.globalMeasure.time[1]}</text>`,
+          );
+          tokenOffset += 11 * unit;
+        }
+
+        let tokenX = measureX0 + tokenOffset;
         const prevAccByPitch = new Map<string, number>();
-        const keyScaleAlter = keyAlter(slot.globalMeasure.key);
+        const keyScaleAlter = keyAlter(effectiveKey);
         const [tsBeats, tsBeatType] = slot.globalMeasure.time;
         const ticksPerBeat = tsBeatType === 8 && tsBeats % 3 === 0 ? 288 : 192;
         let onsetTicks = 0;
         let tupletOrdinal = 0;
-        const placedForUnderlines: PlacedUnderlineItem[] = [];
+        const placedNotes: PlacedNoteMeta[] = [];
+        const eventCenterXByIdx = new Map<number, number>();
+        let maxSlotBottomY = baselineY + 8;
 
         for (const token of slot.tokens) {
           const tokenWidth = token.weight * unit;
@@ -417,6 +538,8 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
             );
           } else if (token.event) {
             const ev = token.event;
+            const evIdx = token.eventIndex ?? 0;
+            eventCenterXByIdx.set(evIdx, centerX);
             const underlineLevels = UNDERLINE_MAP[ev.duration];
             const beatIndex = Math.floor(onsetTicks / ticksPerBeat);
             let tupletKey: string | null = null;
@@ -424,24 +547,19 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
               tupletKey = ev.tuplet.id || `auto-${Math.floor(tupletOrdinal / ev.tuplet.actual)}`;
               tupletOrdinal += 1;
             }
-            placedForUnderlines.push({
-              centerX,
-              underlineLevels,
-              beatIndex,
-              isTuplet: Boolean(ev.tuplet),
-              tupletKey,
-            });
             onsetTicks += eventDurationTicks(ev);
+
+            let topY = baselineY - fontSize * 0.9;
+            let bottomLowDots = 0;
 
             if (ev.type === 'rest') {
               els.push(renderZeroSvg(centerX, baselineY, fontSize));
             } else {
-              let bottomLowDots = 0;
               let curNoteY = baselineY;
               let prevHighDots = 0;
 
               ev.pitches.forEach((pitch, idx) => {
-                const digit = pitchToJianpu(pitch, slot.globalMeasure.key, part.octaveBase, part.octaveShift);
+                const digit = pitchToJianpu(pitch, effectiveKey, part.octaveBase, part.octaveShift);
                 const letterIdx = LETTERS.indexOf(pitch.step);
                 const pitchKey = `${pitch.step}${pitch.octave}`;
                 const prevAlter = prevAccByPitch.get(pitchKey);
@@ -475,45 +593,87 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
                     `<circle cx="${centerX.toFixed(1)}" cy="${(curNoteY - fontSize * 0.88 - d * 2.8).toFixed(1)}" r="1" fill="#111" />`,
                   );
                 }
+                topY = curNoteY - fontSize * 0.88 - highDots * 2.8;
                 prevHighDots = highDots;
                 if (digit.octave < 0 && idx === 0) bottomLowDots = -digit.octave;
               });
+
               for (let d = 0; d < bottomLowDots; d += 1) {
                 const dotY = baselineY + 2.5 + underlineLevels * 2.6 + d * 2.8;
                 els.push(`<circle cx="${centerX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="1" fill="#111" />`);
+                maxSlotBottomY = Math.max(maxSlotBottomY, dotY + 2);
               }
             }
+
             if (ev.dots > 0 && ev.duration !== '1' && ev.duration !== '2') {
               els.push(
                 `<circle cx="${(centerX + fontSize * 0.45).toFixed(1)}" cy="${(baselineY - fontSize * 0.32).toFixed(1)}" r="1.1" fill="#111" />`,
               );
             }
+
+            const artRes = renderArticulationsAndTremolo(centerX, topY, ev);
+            if (artRes.svg) els.push(artRes.svg);
+            topY = artRes.topY;
+
+            // tieStart 連結至緊接下一個非休止音符
+            if (pendingTieId !== null && ev.type !== 'rest') {
+              const entry = slurEndpoints.get(pendingTieId) ?? {};
+              entry.end = { pageIdx, lineIdx, x: centerX, y: topY };
+              slurEndpoints.set(pendingTieId, entry);
+              pendingTieId = null;
+            }
+            if (ev.tieStart && ev.type !== 'rest' && ev.slurStart.length === 0) {
+              autoTieSeq += 1;
+              const tieId = `__tie_${autoTieSeq}`;
+              slurEndpoints.set(tieId, { start: { pageIdx, lineIdx, x: centerX, y: topY } });
+              pendingTieId = tieId;
+            }
+
+            for (const sid of ev.slurStart) {
+              const entry = slurEndpoints.get(sid) ?? {};
+              entry.start = { pageIdx, lineIdx, x: centerX, y: topY };
+              slurEndpoints.set(sid, entry);
+            }
+            for (const sid of ev.slurEnd) {
+              const entry = slurEndpoints.get(sid) ?? {};
+              entry.end = { pageIdx, lineIdx, x: centerX, y: topY };
+              slurEndpoints.set(sid, entry);
+            }
+
+            placedNotes.push({
+              centerX,
+              underlineLevels,
+              beatIndex,
+              isTuplet: Boolean(ev.tuplet),
+              tupletKey,
+            });
           }
           tokenX += tokenWidth;
         }
 
         // 依拍／三連音群組分層相連減時線
         const halfDigit = fontSize * 0.32;
-        const maxUnderlineLevels = Math.max(0, ...placedForUnderlines.map((p) => p.underlineLevels));
+        const maxUnderlineLevels = Math.max(0, ...placedNotes.map((p) => p.underlineLevels));
         for (let lv = 0; lv < maxUnderlineLevels; lv += 1) {
           const uy = baselineY + 2.5 + lv * 2.6;
+          maxSlotBottomY = Math.max(maxSlotBottomY, uy + 2);
           let idx = 0;
-          while (idx < placedForUnderlines.length) {
-            const start = placedForUnderlines[idx]!;
+          while (idx < placedNotes.length) {
+            const start = placedNotes[idx]!;
             if (start.underlineLevels <= lv) {
               idx += 1;
               continue;
             }
             let endIdx = idx;
-            while (endIdx + 1 < placedForUnderlines.length) {
-              const curItem = placedForUnderlines[endIdx]!;
-              const nextItem = placedForUnderlines[endIdx + 1]!;
+            while (endIdx + 1 < placedNotes.length) {
+              const curItem = placedNotes[endIdx]!;
+              const nextItem = placedNotes[endIdx + 1]!;
               if (nextItem.underlineLevels <= lv || !sameUnderlineGroup(curItem, nextItem)) {
                 break;
               }
               endIdx += 1;
             }
-            const end = placedForUnderlines[endIdx]!;
+            const end = placedNotes[endIdx]!;
             els.push(
               `<line x1="${(start.centerX - halfDigit).toFixed(1)}" y1="${uy.toFixed(1)}" x2="${(end.centerX + halfDigit).toFixed(1)}" y2="${uy.toFixed(1)}" stroke="#111" stroke-width="0.9" />`,
             );
@@ -521,20 +681,104 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
           }
         }
 
-        els.push(renderBarline(measureX0 + measureWidth, baselineY - fontSize - 2, baselineY + 8, slot.globalMeasure.barRight));
+        // 三連音下方括弧與斜體 3
+        let tupletIdx = 0;
+        while (tupletIdx < placedNotes.length) {
+          const first = placedNotes[tupletIdx]!;
+          if (!first.isTuplet || !first.tupletKey) {
+            tupletIdx += 1;
+            continue;
+          }
+          let endIdx = tupletIdx;
+          while (endIdx + 1 < placedNotes.length && placedNotes[endIdx + 1]!.tupletKey === first.tupletKey) {
+            endIdx += 1;
+          }
+          const last = placedNotes[endIdx]!;
+          const tx0 = first.centerX - halfDigit;
+          const tx1 = last.centerX + halfDigit;
+          const ty = maxSlotBottomY + 4;
+          const midX = (tx0 + tx1) / 2;
+          els.push(
+            `<path d="M ${tx0.toFixed(1)} ${(ty - 3).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5).toFixed(1)} M ${(midX + 5).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.7" />`,
+          );
+          els.push(
+            `<text x="${midX.toFixed(1)}" y="${(ty + 2.5).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="8.5" font-style="italic" font-weight="700" fill="#111">3</text>`,
+          );
+          maxSlotBottomY = ty + 5;
+          tupletIdx = endIdx + 1;
+        }
+
+        // 力度與表情文字依序分行，確保不與第一段歌詞重疊
+        let bottomTextY = maxSlotBottomY + 10;
+        if (slot.partMeasure.dynamics.length > 0) {
+          for (const dyn of slot.partMeasure.dynamics) {
+            const dx = eventCenterXByIdx.get(dyn.at) ?? measureX0 + 8;
+            els.push(
+              `<text x="${dx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="9.5" font-style="italic" font-weight="700" fill="#111">${escapeXml(dyn.text)}</text>`,
+            );
+          }
+          bottomTextY += 12;
+        }
+        if (slot.partMeasure.texts.length > 0) {
+          for (const txt of slot.partMeasure.texts) {
+            const tx = eventCenterXByIdx.get(txt.at) ?? measureX0 + 8;
+            els.push(
+              `<text x="${tx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" font-family="'Microsoft JhengHei', 'Noto Sans TC', sans-serif" font-size="9" font-weight="700" fill="#111">${escapeXml(txt.text)}</text>`,
+            );
+          }
+          bottomTextY += 12;
+        }
+
+        // 多段歌詞（置於音符／減時線／低音點／力度／表情之下，依 verse 分行對齊音符）
+        const lyricEvents = slot.partMeasure.voices[0]?.events ?? [];
+        lyricEvents.forEach((ev, evIdx) => {
+          if (ev.lyrics.length === 0) return;
+          const lx = eventCenterXByIdx.get(evIdx);
+          if (lx === undefined) return;
+          for (const ly of ev.lyrics) {
+            const lyY = bottomTextY + (ly.verse - 1) * (lyricSize + 3.5);
+            const displayText = ly.extend
+              ? '_'
+              : ly.syllabic === 'begin' || ly.syllabic === 'middle'
+                ? `${ly.text}-`
+                : ly.text;
+            els.push(
+              `<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="middle" font-family="'Microsoft JhengHei', 'Noto Sans TC', sans-serif" font-size="${lyricSize}" fill="#111">${escapeXml(displayText)}</text>`,
+            );
+          }
+        });
+
+        els.push(renderRightBarline(measureX0 + measureWidth, baselineY - fontSize - 2, baselineY + 8, slot.globalMeasure.barRight));
         cursorX += measureWidth;
       }
 
       lineY += line.lineHeight;
-    }
+    });
 
     els.push(
-      `<text x="${marginLeft}" y="${pageHeight - 24}" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="8" fill="#666">不加點的 1 = ${escapeXml(part.octaveBase)}</text>`,
+      `<text x="${marginLeft}" y="${pageHeight - 24}" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="8" fill="#666">${escapeXml(formatFooterOctaveText(part))}</text>`,
     );
     els.push(
       `<text x="${pageWidth - marginRight}" y="${pageHeight - 24}" text-anchor="end" font-family="Arial, sans-serif" font-size="8" fill="#666">${pageNo} / ${totalPages}</text>`,
     );
-
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${pageWidth} ${pageHeight}" width="${pageWidth}" height="${pageHeight}" style="background:#fff">${els.join('')}</svg>`;
   });
+
+  for (const { start, end } of slurEndpoints.values()) {
+    if (!start && !end) continue;
+    if (start && end && start.pageIdx === end.pageIdx && start.lineIdx === end.lineIdx) {
+      pageElements[start.pageIdx]!.push(renderBezierSlur(start.x, start.y, end.x, end.y));
+      continue;
+    }
+    if (start) {
+      pageElements[start.pageIdx]!.push(renderBezierSlur(start.x, start.y, staffEndX + 2, start.y));
+    }
+    if (end) {
+      pageElements[end.pageIdx]!.push(renderBezierSlur(staffStartX - 4, end.y, end.x, end.y));
+    }
+  }
+
+  return pageElements.map(
+    (els) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${pageWidth} ${pageHeight}" width="${pageWidth}" height="${pageHeight}" style="background:#fff">${els.join('')}</svg>`,
+  );
 }

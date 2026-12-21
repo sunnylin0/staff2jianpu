@@ -221,6 +221,7 @@ def parse(pdf_path):
             copy_voltas(measures, pi, sg)
         assign_tuplets([m for m in measures if m['page'] == pi + 1], [g for g in A if g['c'] == 0xa3])
         attach_texts(p, k, sys_groups, measures, pi, meta)
+        attach_lyrics(T, sys_groups, measures, pi, meta)
     finish_parts(measures)
     meta['instrument'] = roles[0] if len(roles) == 1 else '、'.join(dict.fromkeys(roles))
     return measures, meta
@@ -569,8 +570,10 @@ def assign_tuplets(page_measures, threes):
         if not per_staff:
             continue
         best = min(per_staff, key=lambda c: (c[0], c[1]))[2]
+        tid = f"p{page_measures[0]['page']}t{len([e for m in page_measures for e in m['events'] if e.get('tuplet')]) // 3 + 1}"
         for e in best:
             e['tuplet'] = True
+            e['tuplet_id'] = tid
             e['dur'] = e['dur'] * F(2, 3)
 
 
@@ -585,6 +588,13 @@ def copy_voltas(measures, pi, sg):
                 src = next((t for t in top if abs(t['x0'] - m['x0']) < 2), None)
                 if src is not None and src.get('volta'):
                     m['volta'] = src['volta']
+
+
+def _is_ignored_score_text(txt, meta):
+    """曲名、作曲者、頁首（曲名＋頁碼）與樂器名不屬於樂譜表情／歌詞標記。"""
+    return (txt in (meta['title'], meta['composer'])
+            or (bool(meta['title']) and txt.startswith(meta['title']))
+            or any(txt == n or n.startswith(txt) for n in meta.get('parts', [])))
 
 
 def attach_texts(p, k, sys_groups, measures, pi, meta):
@@ -603,9 +613,7 @@ def attach_texts(p, k, sys_groups, measures, pi, meta):
                 ttxt = '♩' + txt.replace(' ', '').replace('q', '')
             else:
                 ttxt = unicodedata.normalize('NFKC', txt)
-            # 曲名、作曲者、頁首（曲名＋頁碼）、左側樂器名不算樂譜標記
-            if (ttxt in (meta['title'], meta['composer']) or (meta['title'] and ttxt.startswith(meta['title']))
-                    or any(ttxt == n or n.startswith(ttxt) for n in meta.get('parts', []))):
+            if _is_ignored_score_text(ttxt, meta):
                 continue
             tops = [sg for sg in sys_groups if sg[0]['B'] - 60 < bb[3] < sg[0]['B'] - 8]
             if not tops:
@@ -621,6 +629,100 @@ def attach_texts(p, k, sys_groups, measures, pi, meta):
                     tgt = [cands[0]]   # 系統左端（例如「輕快」）：掛到第一個小節
                 if tgt:
                     tgt[0]['marks'].append(('text', cx, ttxt))
+
+
+_NON_LYRIC_WORDS = {
+    'legato', 'rit', 'rit.', 'rall', 'rall.', 'a tempo', 'cresc', 'cresc.', 'dim', 'dim.',
+    'poco', 'molto', 'espressivo', 'cantabile', '漸慢', '漸強', '漸弱',
+}
+
+
+def attach_lyrics(T, sys_groups, measures, pi, meta):
+    """從譜表下方至下一譜表前擷取音符對齊文字作為歌詞，依 y 層級指派 verse 1, 2..."""
+    chars = sorted(
+        (
+            g for g in T
+            if g['size'] <= 11 and g['ch'].strip() and g['c'] < 0xE000
+            and not g['ch'].isdigit() and g['ch'] not in ('=', '.', ':')
+        ),
+        key=lambda g: (round(g['y'], 1), g['x']),
+    )
+    # 先將相鄰（同一行且字間距小於字級 0.45）的字元合併為單一音節／詞條
+    lines_chars: list[list[dict]] = []
+    for g in chars:
+        if lines_chars and abs(lines_chars[-1][0]['y'] - g['y']) < 1.5:
+            lines_chars[-1].append(g)
+        else:
+            lines_chars.append([g])
+
+    syllables: list[dict] = []
+    for row in lines_chars:
+        row.sort(key=lambda g: g['x'])
+        cur: list[dict] = []
+        for g in row:
+            if cur and g['bbox'][0] - cur[-1]['bbox'][2] < max(cur[-1]['size'] * 0.45, 3.5):
+                cur.append(g)
+            else:
+                if cur:
+                    syllables.append(cur)
+                cur = [g]
+        if cur:
+            syllables.append(cur)
+
+    # 將合併後的群組轉成文字並對應至各行譜表音符
+    words = []
+    for grp in syllables:
+        txt = unicodedata.normalize('NFKC', ''.join(g['ch'] for g in grp)).strip()
+        if not txt or _is_ignored_score_text(txt, meta) or txt.lower() in _NON_LYRIC_WORDS or '=' in txt:
+            continue
+        x0 = grp[0]['bbox'][0]
+        x1 = grp[-1]['bbox'][2]
+        words.append(dict(text=txt, cx=(x0 + x1) / 2, y=grp[0]['y'], x0=x0))
+
+    for si, sg in enumerate(sys_groups):
+        for ri, st in enumerate(sg):
+            next_top = (
+                sg[ri + 1]['B'] - 20
+                if ri + 1 < len(sg)
+                else (sys_groups[si + 1][0]['B'] - 25 if si + 1 < len(sys_groups) else st['B'] + 42)
+            )
+            staff_ms = [m for m in measures if m['page'] == pi + 1 and m['sys'] == st['B']]
+            note_cands = [e for m in staff_ms for e in m['events'] if e['kind'] == 'note']
+            if not staff_ms or not note_cands:
+                continue
+            min_x = staff_ms[0]['x0']
+            matched: list[tuple[dict, dict]] = []
+            for w in words:
+                if not (st['B'] + 3 < w['y'] < next_top and w['x0'] > min_x):
+                    continue
+                nearest = min(note_cands, key=lambda e: abs((e['x'] + 3) - w['cx']))
+                if abs((nearest['x'] + 3) - w['cx']) <= 12:
+                    matched.append((w, nearest))
+            if not matched:
+                continue
+
+            # 依 y 座標聚類得出多段歌詞層級（verse 1, 2...）
+            ys = sorted(w['y'] for w, _ in matched)
+            layers: list[float] = []
+            for yv in ys:
+                if not layers or abs(yv - layers[-1]) >= 4.0:
+                    layers.append(yv)
+            prev_syl_by_verse: dict[int, str] = {}
+            for w, ev in sorted(matched, key=lambda pair: (pair[0]['y'], pair[0]['cx'])):
+                verse = min(range(len(layers)), key=lambda i: abs(layers[i] - w['y'])) + 1
+                raw = w['text']
+                if raw == '_':
+                    ev.setdefault('lyrics', []).append({'verse': verse, 'text': '', 'syllabic': 'single', 'extend': True})
+                    continue
+                prev = prev_syl_by_verse.get(verse, 'single')
+                if raw.endswith('-'):
+                    txt = raw[:-1]
+                    syl = 'middle' if prev in ('begin', 'middle') else 'begin'
+                else:
+                    txt = raw
+                    syl = 'end' if prev in ('begin', 'middle') else 'single'
+                prev_syl_by_verse[verse] = syl
+                ev.setdefault('lyrics', []).append({'verse': verse, 'text': txt, 'syllabic': syl})
 
 
 def finish_parts(measures):

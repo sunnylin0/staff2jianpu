@@ -1,12 +1,29 @@
 import './style.css';
-import { renderPartPagesSvg } from './jianpu';
-import type { JianpuProject } from './types';
+import {
+  getSortedJianpuKeySegments,
+  keySignatureLabel,
+  removePartJianpuKeySegment,
+  renderPartPagesSvg,
+  setPartJianpuKeySegment,
+} from './jianpu';
+import { KEY_TONICS } from './theory';
+import type { JianpuKeySegment, JianpuProject, Part } from './types';
 
 interface ProjectListItem {
   name: string;
   path: string;
   title: string;
 }
+
+type KeyModeChoice = { mode: 'follow' } | { mode: 'fixed'; key: number };
+
+const KEY_MODE_CHOICES: Array<{ label: string; choice: KeyModeChoice }> = [
+  { label: '跟隨原譜（首調）', choice: { mode: 'follow' } },
+  ...[0, 1, 2, 3, 4, 5, -1, -2, -3, -4, -5].map((k) => ({
+    label: `固定 1 = ${KEY_TONICS[k]?.label ?? 'C'}`,
+    choice: { mode: 'fixed' as const, key: k },
+  })),
+];
 
 const projectSelect = document.getElementById('project-select') as HTMLSelectElement;
 const pathInput = document.getElementById('path-input') as HTMLInputElement;
@@ -17,8 +34,74 @@ const metaBadge = document.getElementById('meta-badge') as HTMLSpanElement;
 const canvas = document.getElementById('canvas') as HTMLElement;
 const statusBar = document.getElementById('status-bar') as HTMLElement;
 
+const partSettingsEl = document.getElementById('part-settings') as HTMLElement;
+const octaveBaseSelect = document.getElementById('octave-base-select') as HTMLSelectElement;
+const octaveShiftSelect = document.getElementById('octave-shift-select') as HTMLSelectElement;
+const keyFromInput = document.getElementById('key-from-input') as HTMLInputElement;
+const keyModeSelect = document.getElementById('key-mode-select') as HTMLSelectElement;
+const applyKeyBtn = document.getElementById('apply-key-btn') as HTMLButtonElement;
+const keySegmentsEl = document.getElementById('key-segments') as HTMLElement;
+
 let currentProject: JianpuProject | null = null;
 let currentPath = '';
+
+KEY_MODE_CHOICES.forEach((item, idx) => {
+  const opt = document.createElement('option');
+  opt.value = String(idx);
+  opt.textContent = item.label;
+  keyModeSelect.appendChild(opt);
+});
+
+function findChoiceIndex(seg: JianpuKeySegment): number {
+  if (seg.mode === 'follow') return 0;
+  const idx = KEY_MODE_CHOICES.findIndex(
+    (c) => c.choice.mode === 'fixed' && c.choice.key === (seg.key ?? 0),
+  );
+  return idx >= 0 ? idx : 0;
+}
+
+function activePart(): Part | null {
+  if (!currentProject) return null;
+  const idx = Math.max(0, Number(partSelect.value) || 0);
+  return currentProject.parts[idx] ?? null;
+}
+
+function syncPartControls(part: Part | null): void {
+  if (!part) {
+    partSettingsEl.hidden = true;
+    return;
+  }
+  partSettingsEl.hidden = false;
+  octaveBaseSelect.value = part.octaveBase || 'C4';
+  octaveShiftSelect.value = String(part.octaveShift ?? 0);
+
+  keySegmentsEl.replaceChildren();
+  for (const seg of getSortedJianpuKeySegments(part)) {
+    const label =
+      seg.mode === 'follow'
+        ? `m.${seg.from}: 首調`
+        : `m.${seg.from}: 固定 1=${keySignatureLabel(seg.key ?? 0)}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'seg-chip';
+    btn.textContent = seg.from === 1 ? label : `${label} ✕`;
+    if (seg.from > 1) {
+      btn.title = '點擊移除此分段設定';
+      btn.addEventListener('click', () => {
+        removePartJianpuKeySegment(part, seg.from);
+        syncPartControls(part);
+        renderCurrentPart();
+      });
+    } else {
+      btn.title = '點擊填入起始第 1 小節設定';
+      btn.addEventListener('click', () => {
+        keyFromInput.value = '1';
+        keyModeSelect.value = String(findChoiceIndex(seg));
+      });
+    }
+    keySegmentsEl.appendChild(btn);
+  }
+}
 
 function renderCurrentPart(): void {
   if (!currentProject) return;
@@ -60,6 +143,7 @@ async function openProject(path: string): Promise<void> {
   });
   partSelect.disabled = project.parts.length <= 1;
 
+  syncPartControls(activePart());
   renderCurrentPart();
 }
 
@@ -74,6 +158,7 @@ async function refreshProjectList(): Promise<void> {
 
   if (data.projects.length === 0) {
     currentProject = null;
+    syncPartControls(null);
     metaBadge.textContent = '無可用專案檔';
     statusBar.textContent = '未找到 .json 專案檔';
     canvas.innerHTML =
@@ -105,6 +190,38 @@ openPathBtn.addEventListener('click', () => {
 });
 
 partSelect.addEventListener('change', () => {
+  syncPartControls(activePart());
+  renderCurrentPart();
+});
+
+octaveBaseSelect.addEventListener('change', () => {
+  const part = activePart();
+  if (!part) return;
+  part.octaveBase = octaveBaseSelect.value;
+  renderCurrentPart();
+});
+
+octaveShiftSelect.addEventListener('change', () => {
+  const part = activePart();
+  if (!part) return;
+  part.octaveShift = Number(octaveShiftSelect.value) || 0;
+  renderCurrentPart();
+});
+
+applyKeyBtn.addEventListener('click', () => {
+  const part = activePart();
+  if (!part || !currentProject) return;
+  const maxMeasure = Math.max(1, currentProject.global.measures.length);
+  const fromMeasure = Math.min(maxMeasure, Math.max(1, Math.trunc(Number(keyFromInput.value) || 1)));
+  keyFromInput.value = String(fromMeasure);
+
+  const selected = KEY_MODE_CHOICES[Number(keyModeSelect.value) || 0]?.choice;
+  if (selected?.mode === 'fixed') {
+    setPartJianpuKeySegment(part, fromMeasure, 'fixed', selected.key);
+  } else {
+    setPartJianpuKeySegment(part, fromMeasure, 'follow');
+  }
+  syncPartControls(part);
   renderCurrentPart();
 });
 

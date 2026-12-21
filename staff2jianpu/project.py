@@ -37,6 +37,8 @@ _BAR_RIGHT_MAP = {
     'end': 'normal',
 }
 _TEMPO_RE = re.compile(r'♩\s*=\s*(\d+)')
+_SECTION_RE = re.compile(r'^(?:[（(][一二三四五六七八九十百]+[）)]|[一二三四五六七八九十]+[\s　]+)')
+_VOLTA_TXT_RE = re.compile(r'^\d+\.$')
 
 
 def _duration_fields(ev: dict[str, Any]) -> tuple[str, int]:
@@ -60,6 +62,9 @@ def _make_event(
     tuplet: dict[str, Any] | None = None,
     articulations: list[str] | None = None,
     tremolo: int = 0,
+    lyrics: list[dict[str, Any]] | None = None,
+    slur_start: list[str] | None = None,
+    slur_end: list[str] | None = None,
 ) -> dict[str, Any]:
     return {
         'type': ev_type,
@@ -68,12 +73,12 @@ def _make_event(
         'dots': dots,
         'tuplet': tuplet,
         'tieStart': False,
-        'slurStart': [],
-        'slurEnd': [],
+        'slurStart': slur_start or [],
+        'slurEnd': slur_end or [],
         'articulations': articulations or [],
         'tremolo': tremolo,
         'techniques': [],
-        'lyrics': [],
+        'lyrics': lyrics or [],
         'grace': False,
     }
 
@@ -87,13 +92,59 @@ def _parse_tempo(marks: list[tuple[Any, ...]]) -> dict[str, Any] | None:
     return None
 
 
-def _convert_measure_events(m: dict[str, Any]) -> list[dict[str, Any]]:
+def _parse_section(marks: list[tuple[Any, ...]]) -> str | None:
+    for mk in marks:
+        if mk[0] == 'text':
+            txt = str(mk[2]).strip()
+            if _SECTION_RE.match(txt):
+                return txt
+    return None
+
+
+def _nearest_event_index(events: list[dict[str, Any]], x: float) -> int:
+    if not events:
+        return 0
+    return min(range(len(events)), key=lambda i: abs(float(events[i].get('x', 0.0)) - x))
+
+
+def _assign_part_slurs(pm_list: list[dict[str, Any]]) -> tuple[dict[int, list[str]], dict[int, list[str]]]:
+    """將解析結果中的 arcs 與跨行 start_open 轉成成對的 slurStart/slurEnd ID（鍵為事件物件 id()）。"""
+    ordered_notes = [e for m in pm_list for e in m['events'] if e['kind'] == 'note']
+    ev_by_arcid: dict[int, dict[str, Any]] = {
+        e['arcid']: e for e in ordered_notes if 'arcid' in e
+    }
+    starts_by_ev_id: dict[int, list[str]] = {}
+    ends_by_ev_id: dict[int, list[str]] = {}
+    counter = 0
+
+    for idx, ev in enumerate(ordered_notes):
+        for kind, target_arcid in ev.get('arcs', []):
+            target_ev: dict[str, Any] | None = None
+            if kind == 'start' and target_arcid in ev_by_arcid:
+                target_ev = ev_by_arcid[target_arcid]
+            elif kind == 'start_open' and idx + 1 < len(ordered_notes):
+                target_ev = ordered_notes[idx + 1]
+            if target_ev is None:
+                continue
+            counter += 1
+            sid = f's{counter}'
+            starts_by_ev_id.setdefault(id(ev), []).append(sid)
+            ends_by_ev_id.setdefault(id(target_ev), []).append(sid)
+    return starts_by_ev_id, ends_by_ev_id
+
+
+def _convert_measure_events(
+    m: dict[str, Any],
+    slur_starts: dict[int, list[str]],
+    slur_ends: dict[int, list[str]],
+) -> list[dict[str, Any]]:
     kalt = key_alter(m['key'])
     acc_state: dict[int, int] = {}
     out: list[dict[str, Any]] = []
     for e in m['events']:
         dur_str, dots = _duration_fields(e)
-        tuplet = {'actual': 3, 'normal': 2, 'id': ''} if e.get('tuplet') else None
+        tid = str(e.get('tuplet_id') or '')
+        tuplet = {'actual': 3, 'normal': 2, 'id': tid} if e.get('tuplet') else None
         arts = list(e.get('arts', []))
         if e['kind'] == 'rest':
             out.append(_make_event('rest', dur_str, dots=dots, tuplet=tuplet, articulations=arts))
@@ -119,6 +170,9 @@ def _convert_measure_events(m: dict[str, Any]) -> list[dict[str, Any]]:
                 tuplet=tuplet,
                 articulations=arts,
                 tremolo=3 if e.get('trem') else 0,
+                lyrics=[dict(ly) for ly in e.get('lyrics', [])],
+                slur_start=slur_starts.get(id(e), []),
+                slur_end=slur_ends.get(id(e), []),
             )
         )
     return out
@@ -174,10 +228,12 @@ def measures_to_project(
             cur_time = [src['ts'][0], src['ts'][1]]
             cur_key = src['key']
             tempo = _parse_tempo(src['marks'])
+            section = _parse_section(src['marks'])
             bar_left = 'repeatStart' if src.get('left') == 'repeat_start' else 'normal'
             volta = src.get('volta')
         else:
             tempo = None
+            section = None
             bar_left = 'normal'
             volta = None
 
@@ -193,12 +249,13 @@ def measures_to_project(
                 'barLeft': bar_left,
                 'barRight': bar_right,
                 'volta': volta,
-                'section': None,
+                'section': section,
             }
         )
 
     parts_out: list[dict[str, Any]] = []
     for idx, (name, pm) in enumerate(parts_raw):
+        slur_starts, slur_ends = _assign_part_slurs(pm)
         part_measures: list[dict[str, Any]] = []
         prev_sys: tuple[int, float] | None = None
         for m in pm:
@@ -208,13 +265,25 @@ def measures_to_project(
             sys_break = prev_sys is not None and cur_sys != prev_sys
             prev_sys = cur_sys
 
-            dyns = [{'at': 0, 'text': mk[2]} for mk in m['marks'] if mk[0] == 'dyn']
-            texts = [
-                {'at': 0, 'text': mk[2], 'class': 'expression'}
+            dyns = [
+                {'at': _nearest_event_index(m['events'], float(mk[1])), 'text': mk[2]}
                 for mk in m['marks']
-                if mk[0] == 'text' and not _TEMPO_RE.search(str(mk[2]))
+                if mk[0] == 'dyn'
             ]
-            events = _convert_measure_events(m) if m_rest is None else _blank_rest_measure(no, m['ts'])['voices'][0]['events']
+            texts = []
+            for mk in m['marks']:
+                if mk[0] != 'text':
+                    continue
+                txt = str(mk[2]).strip()
+                if not txt or _TEMPO_RE.search(txt) or _SECTION_RE.match(txt) or _VOLTA_TXT_RE.match(txt):
+                    continue
+                texts.append({'at': _nearest_event_index(m['events'], float(mk[1])), 'text': txt, 'class': 'expression'})
+
+            events = (
+                _convert_measure_events(m, slur_starts, slur_ends)
+                if m_rest is None
+                else _blank_rest_measure(no, m['ts'])['voices'][0]['events']
+            )
             part_measures.append(
                 {
                     'no': no,

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { keySignatureLabel, pitchToJianpu, renderPartPagesSvg } from './jianpu';
+import {
+  keySignatureLabel,
+  pitchToJianpu,
+  removePartJianpuKeySegment,
+  renderPartPagesSvg,
+  resolveJianpuKey,
+  setPartJianpuKeySegment,
+} from './jianpu';
 import type { JianpuProject } from './types';
 
 describe('pitchToJianpu', () => {
@@ -440,5 +447,233 @@ describe('renderPartPagesSvg', () => {
     ].filter((m) => m[2] === m[4]);
     // 應有 2 條第 1 層線（分別在 y1 與 y2）＋ 1 條第 2 層線（僅連兩個十六分）＝ 共 3 條
     expect(mixedUnderlines).toHaveLength(3);
+  });
+
+  it('supports fixed jianpuKey segments, octaveShift, full articulations, slurs, tuplets, sections, voltas, and multi-verse lyrics', () => {
+    const note = (
+      step: 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B',
+      octave: number,
+      alter: number,
+      extra: Partial<JianpuProject['parts'][0]['measures'][0]['voices'][0]['events'][0]> = {},
+    ) => ({
+      type: 'note' as const,
+      pitches: [{ step, octave, alter }],
+      duration: '4' as const,
+      dots: 0,
+      tuplet: null,
+      tieStart: false,
+      slurStart: [],
+      slurEnd: [],
+      articulations: [],
+      tremolo: 0,
+      techniques: [],
+      lyrics: [],
+      grace: false,
+      ...extra,
+    });
+
+    const project: JianpuProject = {
+      format: 'jianpu-project',
+      version: 1,
+      meta: { title: '繁花', composer: '盧亮輝', source: '', sourceApp: 'Encore' },
+      global: {
+        measures: [
+          {
+            no: 1,
+            time: [4, 4],
+            key: 2, // 原譜 D 大調
+            tempo: { beat: 'quarter', bpm: 120 },
+            barLeft: 'repeatStart',
+            barRight: 'double',
+            volta: '1',
+            section: '(一) 桃花開',
+          },
+          {
+            no: 2,
+            time: [4, 4],
+            key: 2, // 仍在 D 大調，但第 2 小節設定簡譜固定 1=C
+            tempo: null,
+            barLeft: 'normal',
+            barRight: 'repeatEnd',
+            volta: '2',
+            section: null,
+          },
+        ],
+      },
+      parts: [
+        {
+          id: 'bangdi',
+          name: '梆笛',
+          octaveBase: 'C5',
+          octaveShift: 1,
+          jianpuKey: [
+            { from: 1, mode: 'follow' },
+            { from: 2, mode: 'fixed', key: 0 },
+          ],
+          measures: [
+            {
+              no: 1,
+              multiRest: null,
+              voices: [
+                {
+                  events: [
+                    note('D', 5, 0, {
+                      articulations: ['staccato', 'accent', 'tenuto', 'fermata'],
+                      tremolo: 3,
+                      slurStart: ['s1'],
+                      lyrics: [
+                        { verse: 1, text: '一', syllabic: 'single' },
+                        { verse: 2, text: 'twi', syllabic: 'begin' },
+                      ],
+                    }),
+                    note('F', 5, 1, {
+                      duration: '8',
+                      tuplet: { actual: 3, normal: 2, id: 't1' },
+                      lyrics: [{ verse: 2, text: 'n', syllabic: 'end' }],
+                    }),
+                    note('E', 5, 0, {
+                      duration: '8',
+                      tuplet: { actual: 3, normal: 2, id: 't1' },
+                    }),
+                    note('D', 5, 0, {
+                      duration: '8',
+                      tuplet: { actual: 3, normal: 2, id: 't1' },
+                    }),
+                  ],
+                },
+              ],
+              dynamics: [{ at: 0, text: 'mf' }],
+              texts: [{ at: 0, text: '漸慢', class: 'expression' }],
+              sysBreak: false,
+            },
+            {
+              no: 2,
+              multiRest: null,
+              voices: [
+                {
+                  events: [
+                    note('F', 5, 1, { slurEnd: ['s1'], tieStart: true }), // 固定 1=C 下 F#5 應顯示為 ♯4
+                    note('F', 5, 1), // tieStart 應自動畫弧線連至此音
+                  ],
+                },
+              ],
+              dynamics: [],
+              texts: [],
+              sysBreak: true, // 測試跨行圓滑線
+            },
+          ],
+        },
+      ],
+      texts: [],
+      styles: {},
+      layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+    };
+
+    const part = project.parts[0]!;
+    expect(resolveJianpuKey(part, 1, 2)).toBe(2);
+    expect(resolveJianpuKey(part, 2, 2)).toBe(0);
+
+    const svg = renderPartPagesSvg(project, 0)[0]!;
+    // 段落標題、表情、力度、多段歌詞、跳房、三連音與演奏記號
+    expect(svg).toContain('(一) 桃花開');
+    expect(svg).toContain('漸慢');
+    expect(svg).toContain('>mf<');
+    expect(svg).toContain('>一<');
+    expect(svg).toContain('>twi-<');
+    expect(svg).toContain('>1.<');
+    expect(svg).toContain('>2.<');
+    expect(svg).toContain('>3<'); // 三連音數字
+    expect(svg).toContain('<polygon'); // staccato 倒三角
+    expect(svg).toContain('>&gt;<'); // accent
+    // 第 2 小節切換為固定 1=C，應標示行內 ‖ 1 = C 與臨時升記號 ♯4
+    expect(svg).toContain('‖ 1 = C');
+    expect(svg).toContain('♯');
+    // 跨行圓滑線 (2 段) + tieStart 連結線 (1 段) = 至少 3 條弧線（含 fermata 共 >= 4 個 <path>）
+    expect((svg.match(/<path d="M [^"]+ Q /g) ?? []).length).toBeGreaterThanOrEqual(4);
+    // 確認力度、表情文字與歌詞依序排列且不重疊
+    const mfY = Number(/y="([\d.]+)"[^>]*>mf</.exec(svg)?.[1]);
+    const exprY = Number(/y="([\d.]+)"[^>]*>漸慢</.exec(svg)?.[1]);
+    const lyric1Y = Number(/y="([\d.]+)"[^>]*>一</.exec(svg)?.[1]);
+    const lyric2Y = Number(/y="([\d.]+)"[^>]*>twi-</.exec(svg)?.[1]);
+    expect(exprY - mfY).toBeGreaterThanOrEqual(10);
+    expect(lyric1Y - exprY).toBeGreaterThanOrEqual(10);
+    expect(lyric2Y - lyric1Y).toBeGreaterThanOrEqual(10);
+    // 頁尾應含八度基準與移八度顯示說明，且不改動底層原譜音高
+    expect(svg).toContain('C5');
+    expect(svg).toContain('移八度顯示 +1');
+    expect(part.measures[1]!.voices[0]!.events[0]!.pitches[0]).toEqual({ step: 'F', octave: 5, alter: 1 });
+
+    // 切換調性模式回 follow 與移除分段時應回復原譜 D 大調，底層音高依舊不變
+    removePartJianpuKeySegment(part, 2);
+    expect(resolveJianpuKey(part, 2, 2)).toBe(2);
+    setPartJianpuKeySegment(part, 2, 'follow');
+    expect(resolveJianpuKey(part, 2, 2)).toBe(2);
+    const svgFollow = renderPartPagesSvg(project, 0)[0]!;
+    expect(svgFollow).not.toContain('m.2 起固定');
+    expect(part.measures[1]!.voices[0]!.events[0]!.pitches[0]).toEqual({ step: 'F', octave: 5, alter: 1 });
+  });
+
+  it('renders mid-line repeatStart barlines and multiRest end ticks', () => {
+    const note = (step: 'C' | 'D' | 'E') => ({
+      type: 'note' as const,
+      pitches: [{ step, octave: 4, alter: 0 }],
+      duration: '1' as const,
+      dots: 0,
+      tuplet: null,
+      tieStart: false,
+      slurStart: [],
+      slurEnd: [],
+      articulations: [],
+      tremolo: 0,
+      techniques: [],
+      lyrics: [],
+      grace: false,
+    });
+    const project: JianpuProject = {
+      format: 'jianpu-project',
+      version: 1,
+      meta: { title: '反覆測試', composer: '', source: '', sourceApp: 'Encore' },
+      global: {
+        measures: [
+          { no: 1, time: [4, 4], key: 0, tempo: null, barLeft: 'normal', barRight: 'normal', volta: null, section: null },
+          { no: 2, time: [4, 4], key: 0, tempo: null, barLeft: 'repeatStart', barRight: 'repeatEnd', volta: null, section: null },
+          ...Array.from({ length: 15 }, (_, k) => ({
+            no: 3 + k,
+            time: [4, 4] as [number, number],
+            key: 0,
+            tempo: null,
+            barLeft: 'normal' as const,
+            barRight: (k === 14 ? 'final' : 'normal') as 'final' | 'normal',
+            volta: null,
+            section: null,
+          })),
+        ],
+      },
+      parts: [
+        {
+          id: 'p1',
+          name: '梆笛',
+          octaveBase: 'C4',
+          octaveShift: 0,
+          jianpuKey: [{ from: 1, mode: 'follow' }],
+          measures: [
+            { no: 1, multiRest: null, voices: [{ events: [note('C')] }], dynamics: [], texts: [] },
+            { no: 2, multiRest: null, voices: [{ events: [note('D')] }], dynamics: [], texts: [] },
+            { no: 3, multiRest: 15, voices: [{ events: [] }], dynamics: [], texts: [] },
+          ],
+        },
+      ],
+      texts: [],
+      styles: {},
+      layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+    };
+
+    const svg = renderPartPagesSvg(project, 0)[0]!;
+    // 第 2 小節位於行中且為 repeatStart，加上第 2 小節 repeatEnd，合計應有 4 顆反覆圓點
+    const repeatDots = svg.match(/<circle cx="[\d.]+" cy="[\d.]+" r="1\.1" fill="#111" \/>/g) ?? [];
+    expect(repeatDots).toHaveLength(4);
+    // 15 小節數小節休止應顯示數字 15 且帶橫槓
+    expect(svg).toContain('>15<');
+    expect(svg).toContain('<rect ');
   });
 });

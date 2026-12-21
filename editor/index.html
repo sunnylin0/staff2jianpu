@@ -21,6 +21,33 @@
       </label>
       <span id="meta-badge" class="badge"></span>
     </header>
+    <section id="part-settings" class="subbar" hidden>
+      <label class="control">
+        八度基準：
+        <select id="octave-base-select">
+          <option value="C3">C3</option>
+          <option value="C4" selected>C4（預設）</option>
+          <option value="C5">C5</option>
+        </select>
+      </label>
+      <label class="control">
+        移八度顯示：
+        <select id="octave-shift-select">
+          <option value="-1">-1</option>
+          <option value="0" selected>0（預設）</option>
+          <option value="1">+1</option>
+        </select>
+      </label>
+      <span class="divider"></span>
+      <label class="control">
+        第
+        <input id="key-from-input" class="small-num-input" type="number" min="1" value="1" />
+        小節起：
+        <select id="key-mode-select"></select>
+      </label>
+      <button id="apply-key-btn" type="button">套用調性</button>
+      <div id="key-segments" class="key-segments"></div>
+    </section>
     <main id="canvas" class="canvas"></main>
     <footer id="status-bar" class="status-bar">準備就緒</footer>
     <script type="module" src="/src/main.ts"></script>
