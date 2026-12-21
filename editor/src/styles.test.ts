@@ -99,12 +99,14 @@ function makeSampleProject(measureCount = 16): JianpuProject {
 }
 
 describe('Ticket 03 styles and layout domain', () => {
-  it('supports all 14 element categories with backward-compatible size keys', () => {
+  it('supports all 16 element categories with backward-compatible size keys', () => {
     expect(STYLE_CATEGORIES.map((c) => c.key)).toEqual([
       'note',
+      'accidental',
       'chord',
       'measureNo',
       'title',
+      'subtitle',
       'partName',
       'composer',
       'info',
@@ -126,6 +128,16 @@ describe('Ticket 03 styles and layout domain', () => {
     expect(resolved.note).toMatchObject({ size: 18, color: '#0b3d91', bold: true });
     expect(resolved.chord.size).toBe(14);
     expect(resolved.lyric).toMatchObject({ size: 12, italic: true, font: 'serif' });
+    // Accidental follows note size proportionally until explicitly overridden
+    expect(resolved.accidental.size).toBeCloseTo(15.12, 2);
+    setCategoryStyle(proj, 'accidental', { color: '#aa0000' });
+    expect(resolveStyles(proj.styles).accidental).toMatchObject({ size: 15.12, color: '#aa0000' });
+    setCategoryStyle(proj, 'accidental', { size: 16 });
+    expect(resolveStyles(proj.styles).accidental.size).toBe(16);
+    setCategoryStyle(proj, 'subtitle', { size: 13, italic: true });
+    setCategoryStyle(proj, 'partName', { size: 10, color: '#222222' });
+    expect(resolveStyles(proj.styles).subtitle).toMatchObject({ size: 13, italic: true });
+    expect(resolveStyles(proj.styles).partName).toMatchObject({ size: 10, color: '#222222' });
     // Legacy numeric keys kept in sync for compatibility
     expect(proj.styles.noteSize).toBe(18);
     expect(proj.styles.lyricSize).toBe(12);

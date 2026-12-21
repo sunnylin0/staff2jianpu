@@ -72,9 +72,11 @@ export interface Part {
 
 export type StyleCategoryKey =
   | 'note'
+  | 'accidental'
   | 'chord'
   | 'measureNo'
   | 'title'
+  | 'subtitle'
   | 'partName'
   | 'composer'
   | 'info'
@@ -122,6 +124,7 @@ export interface JianpuProject {
   version: 1;
   meta: {
     title: string;
+    subtitle?: string;
     composer: string;
     source: string;
     sourceApp: string;

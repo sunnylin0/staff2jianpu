@@ -15,6 +15,7 @@ export interface StyleCategoryDef {
 }
 
 export const DEFAULT_NOTE_SIZE = 12.5;
+export const DEFAULT_ACCIDENTAL_SIZE = 10.5;
 
 const DEFAULT_SANS = "'Microsoft JhengHei', 'Noto Sans TC', sans-serif";
 const DEFAULT_KAI = "'DFKai-SB', 'KaiTi', serif";
@@ -43,6 +44,11 @@ export const STYLE_CATEGORIES: ReadonlyArray<StyleCategoryDef> = [
     defaults: { size: 12.5, font: DEFAULT_NUM, color: '#111111', bold: true, italic: false },
   },
   {
+    key: 'accidental',
+    label: '臨時升降／還原記號',
+    defaults: { size: 10.5, font: DEFAULT_NUM, color: '#111111', bold: true, italic: false },
+  },
+  {
     key: 'chord',
     label: '和弦音',
     defaults: { size: 12.5, font: DEFAULT_NUM, color: '#111111', bold: true, italic: false },
@@ -60,8 +66,13 @@ export const STYLE_CATEGORIES: ReadonlyArray<StyleCategoryDef> = [
     defaults: { size: 22.0, font: DEFAULT_KAI, color: '#111111', bold: true, italic: false },
   },
   {
+    key: 'subtitle',
+    label: '副標題',
+    defaults: { size: 11.0, font: DEFAULT_SANS, color: '#111111', bold: true, italic: false },
+  },
+  {
     key: 'partName',
-    label: '副標題／分部名稱',
+    label: '分部名稱',
     legacySizeKey: 'partNameSize',
     defaults: { size: 11.0, font: DEFAULT_SANS, color: '#111111', bold: true, italic: false },
   },
@@ -159,9 +170,13 @@ export function resolveStyles(
         : undefined;
     const obj = isStyleObject(src[cat.key]) ? (src[cat.key] as Partial<ElementStyle>) : undefined;
 
-    // Chord & articulation inherit noteSize when no explicit override was set yet.
+    // Accidental, chord & articulation scale proportionally with noteSize unless explicitly overridden.
     const linkedDefaultSize =
-      cat.key === 'chord' || cat.key === 'articulation' ? noteSize : cat.defaults.size;
+      cat.key === 'accidental'
+        ? Number(((DEFAULT_ACCIDENTAL_SIZE / DEFAULT_NOTE_SIZE) * noteSize).toFixed(2))
+        : cat.key === 'chord' || cat.key === 'articulation'
+          ? noteSize
+          : cat.defaults.size;
     const resolvedFont =
       typeof obj?.font === 'string' && obj.font.trim() ? obj.font.trim() : cat.defaults.font;
 
@@ -186,7 +201,7 @@ export function setCategoryStyle(
     ? (project.styles[key] as Partial<ElementStyle>)
     : undefined;
   const keepLinkedSize =
-    (key === 'chord' || key === 'articulation') &&
+    (key === 'accidental' || key === 'chord' || key === 'articulation') &&
     patch.size === undefined &&
     prevObj?.size === undefined;
 

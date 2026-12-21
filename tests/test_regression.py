@@ -184,3 +184,56 @@ def test_star_print_to_pdf_multistaff_matches_musicxml():
     # 力度要掛在正確的小節（Encore 把力度放在音符左下方、跨在小節線上）
     dyn = [(m['no'], k[2]) for m in parts['人聲'] for k in m['marks'] if k[0] == 'dyn']
     assert dyn[:3] == [(1, 'p'), (2, 'f'), (3, 'p')]
+
+
+def test_render_pdf_accidental_clearance(tmp_path):
+    from fractions import Fraction as F
+
+    import pymupdf
+
+    # 4 小節擠同一行且第 1 音附點八分音符接帶 # 十六分音符時，# 左緣不可疊住前一音符
+    def _mk(step, dur, dotted=False, alter=None):
+        return {
+            'kind': 'note',
+            'steps': [step],
+            'dur': dur,
+            'dotted': dotted,
+            'acc': {step: alter} if alter is not None else {},
+            'arts': [],
+        }
+
+    evs = [
+        _mk(-2, F(3, 4), dotted=True),
+        _mk(1, F(1, 4), alter=1),
+        _mk(2, F(1, 2)),
+        _mk(3, F(1, 2)),
+        _mk(2, F(1, 2)),
+        _mk(1, F(1, 2)),
+        _mk(0, F(1, 2)),
+        _mk(-1, F(1, 2)),
+    ]
+    ms = [
+        {
+            'no': i + 1,
+            'page': 1,
+            'sys': 1,
+            'ts': (4, 4),
+            'key': 0,
+            'events': [dict(e) for e in evs],
+            'marks': [],
+            'left': 'normal',
+            'right': 'final' if i == 3 else 'normal',
+        }
+        for i in range(4)
+    ]
+    out_pdf = tmp_path / 'acc_clearance.pdf'
+    render(ms, {'title': '升降間距', 'instrument': '主奏'}, str(out_pdf))
+    doc = pymupdf.open(str(out_pdf))
+    words = doc[0].get_text('words')
+    # 找出第 1 小節中「1」與緊接的「#」x 邊界
+    ones = [w for w in words if w[4] == '1']
+    sharps = [w for w in words if w[4] == '#']
+    assert ones and sharps
+    prev_one = min(ones, key=lambda w: w[0])
+    first_sharp = min(sharps, key=lambda w: w[0])
+    assert first_sharp[0] - prev_one[2] >= 3.0

@@ -63,21 +63,37 @@ def underline_count(e):
         n += 1
     return n
 
+def _resolve_event_digits(e, key, measure_acc):
+    """回傳事件各音的簡譜數字 tuple 列表 [(deg, oct, acc), ...]。"""
+    if e['kind'] == 'rest':
+        return [('0', 0, '')]
+    digs = []
+    for st in e['steps']:
+        loc = e['acc'].get(st) if e['acc'] else None
+        if loc is None and e['acc']:
+            loc = e['acc'].get(str(st))
+        digs.append(jianpu(st, key, measure_acc, loc))
+    return digs
+
+
 # 計算各小節的權重
 def ev_tokens(m):
     toks = []
     if 'multirest' in m:
         return [('multi', 70.0)]
+    measure_acc = {}
     for e in m['events']:
         if e['kind'] == 'rest' and (e.get('whole') or e['dur'] >= 2):
             nq = int(e['dur'])
             for k in range(nq):
                 toks.append(('rest0', 16.0, e, k))
             continue
+        has_acc = any(acc for _, _, acc in _resolve_event_digits(e, m['key'], measure_acc))
+        acc_pad = 11.5 if has_acc else 0.0
         d = e['dur']
         if d >= 1 and not e.get('tuplet'):
             base_q = d * F(2, 3) if e.get('dotted') else d
-            toks.append(('main', 16.0 if not e.get('dotted') else 20.0, e))
+            toks.append(('main', (16.0 if not e.get('dotted') else 20.0) + acc_pad, e, acc_pad))
             for _k in range(int(base_q) - 1):
                 toks.append(('dash', 15.0, e))
             if e.get('dotted') and base_q >= 2:
@@ -88,7 +104,7 @@ def ev_tokens(m):
             w = {1: 11.5, 2: 9.8, 3: 8.6}.get(nlv, 8.0)
             if e.get('dotted'):
                 w += 4.0
-            toks.append(('main', w, e))
+            toks.append(('main', w + acc_pad, e, acc_pad))
     return toks
 
 
@@ -243,27 +259,50 @@ def render(ms, meta, out_path):
                 page.draw_rect(pymupdf.Rect(x + 4, base - 6, x + w - 4, base - 2), color=None, fill=(0, 0, 0))
                 page.insert_text((x + w / 2 - 3, base - 10), str(m['multirest']), fontsize=10, fontname='hebo')
                 x += w
-            for tok in mtoks[mi]:
+            tok_list = mtoks[mi]
+            acc_offsets = []
+            for ti, tok in enumerate(tok_list):
+                if tok[0] != 'main' or not tok[3]:
+                    acc_offsets.append(0.0)
+                    continue
+                prev_e = tok_list[ti - 1][2] if ti > 0 and len(tok_list[ti - 1]) > 2 else None
+                prev_dotted = bool(prev_e and prev_e.get('dotted') and prev_e['dur'] < 2)
+                acc_offsets.append(13.5 + (2.5 if prev_dotted else 0.0))
+            total_acc_px = sum(acc_offsets)
+            raw_meas_w = (weights[mi] - 8.0) * unit
+            body_w_sum = sum(
+                max(1.0, tok[1] - (tok[3] if tok[0] == 'main' else 0.0))
+                for tok in tok_list
+                if tok[0] != 'multi'
+            )
+            acc_scale_down = (
+                (raw_meas_w * 0.65) / total_acc_px
+                if total_acc_px > raw_meas_w * 0.65 > 0
+                else 1.0
+            )
+            body_unit = (
+                (raw_meas_w - total_acc_px * acc_scale_down) / max(body_w_sum, 1.0)
+                if total_acc_px > 0
+                else unit
+            )
+
+            for ti, tok in enumerate(tok_list):
                 if tok[0] == 'multi':
                     continue
-                kind, w = tok[0], tok[1] * unit
+                kind = tok[0]
+                left_pad = acc_offsets[ti] * acc_scale_down
+                body_wt = tok[1] - (tok[3] if kind == 'main' else 0.0)
+                body_px = body_wt * body_unit if total_acc_px > 0 else tok[1] * unit
+                w = left_pad + body_px
                 e = tok[2]
-                cx = x + w / 2
+                cx = x + left_pad + body_px / 2
                 if kind == 'rest0':
                     page.insert_text((cx - DIG_W / 2, base), '0', fontsize=FS, fontname=FONT)
                 elif kind == 'dash':
                     page.draw_line((cx - 3.5, base - FS * 0.35), (cx + 3.5, base - FS * 0.35), width=1.1)
                 else:
                     nl = underline_count(e)
-                    if e['kind'] == 'rest':
-                        digs = [('0', 0, '')]
-                    else:
-                        digs = []
-                        for st in e['steps']:
-                            loc = e['acc'].get(st) if e['acc'] else None
-                            if loc is None and e['acc']:
-                                loc = e['acc'].get(str(st))
-                            digs.append(jianpu(st, m['key'], measure_acc, loc))
+                    digs = _resolve_event_digits(e, m['key'], measure_acc)
                     # 由下而上疊放
                     ytop = base
                     low_room = 0
@@ -271,7 +310,7 @@ def render(ms, meta, out_path):
                         yy = base - k * FS * 1.05 - (2.6 if (k > 0 and digs[k - 1][1] > 0) else 0) - (2.6 if (k > 0 and o < 0) else 0)
                         page.insert_text((cx - DIG_W / 2, yy), str(d), fontsize=FS, fontname=FONT)
                         if acc:
-                            page.insert_text((cx - DIG_W / 2 - 4.6, yy - FS * 0.45), acc, fontsize=7.5, fontname='tibo' if acc == 'b' else 'hebo')
+                            page.insert_text((cx - DIG_W / 2 - 4.8, yy - FS * 0.42), acc, fontsize=10.0, fontname='tibo' if acc == 'b' else 'hebo')
                         # 高音點
                         for j in range(max(o, 0)):
                             page.draw_circle((cx, yy - FS * 0.82 - 1.2 - j * 2.8), 0.95, color=None, fill=(0, 0, 0))
