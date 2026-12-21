@@ -127,7 +127,7 @@ interface ResolvedPitchDigit {
 
 const NARROW_GLYPHS = new Set("iIl1|!.,;:'`- ");
 const WIDE_GLYPHS = new Set('mwMW@#%&');
-const ACCIDENTAL_WIDTH_RATIO = 0.62;
+const ACCIDENTAL_WIDTH_RATIO = 0.5;
 
 /** 依字型大小確定性估算文字像素寬度（供前置/歌詞剛體排版使用）。 */
 export function estimateTextWidth(text: string, fontSize: number): number {
@@ -151,9 +151,9 @@ function accidentalLeftExtent(kind: Token['kind'], noteSize: number, accSize: nu
 	if (kind === 'grace') {
 		const graceSize = noteSize * 0.68;
 		const graceAccSize = accSize * (8.0 / DEFAULT_ACCIDENTAL_SIZE);
-		return graceSize * 0.44 + graceAccSize * ACCIDENTAL_WIDTH_RATIO;
+		return graceSize * 0.36 + graceAccSize * ACCIDENTAL_WIDTH_RATIO;
 	}
-	return noteSize * 0.46 + accSize * ACCIDENTAL_WIDTH_RATIO;
+	return noteSize * 0.36 + accSize * ACCIDENTAL_WIDTH_RATIO;
 }
 
 function tokenRightExtent(
@@ -235,9 +235,9 @@ function buildTokensForEvents(
 		const prev = tokens[tokens.length - 1];
 		const minDist = prev
 			? tokenRightExtent(Boolean(prev.hasTrailingDot), prev.kind, noteSize, noteSize) +
-				1.8 * noteScale +
+				1.0 * noteScale +
 				leftExt
-			: 1.2 * noteScale + leftExt;
+			: 0.8 * noteScale + leftExt;
 		const naturalDist = (prev ? prev.weight / 2 : 0) + baseW / 2;
 		// 以行寬壓縮比 1.15 換算缺少的像素寬度，寬音符（如二分／全音符）自然足夠則不額外撐寬
 		return Math.max(0, (minDist * 1.15) / noteScale - naturalDist);
@@ -737,7 +737,7 @@ function renderGraceTokenSvg(
 		if (digit.accidental) {
 			const graceAccSize = Number((accStyle.size * (8.0 / DEFAULT_ACCIDENTAL_SIZE)).toFixed(1));
 			parts.push(
-				`<text x="${(centerX - graceSize * 0.44).toFixed(1)}" y="${(graceY - graceSize * 0.38).toFixed(1)}" text-anchor="end" ${styleAttrs(accStyle, graceAccSize)}>${digit.accidental}</text>`,
+				`<text x="${(centerX - graceSize * 0.36).toFixed(1)}" y="${(graceY - graceSize * 0.24).toFixed(1)}" text-anchor="end" ${styleAttrs(accStyle, graceAccSize)}>${digit.accidental}</text>`,
 			);
 		}
 		const highDots = Math.max(0, digit.octave);
@@ -868,8 +868,8 @@ function computeVoiceTokenLayout(
 				const leftExt = accidentalLeftExtent(tk.kind, fontSize, accidentalSize);
 				const minCx: number =
 					prevNoteCx === null
-						? tokenX + 1.2 * noteScale + leftExt
-						: prevNoteCx + prevRightExt + 1.8 * noteScale + leftExt;
+						? tokenX + 0.8 * noteScale + leftExt
+						: prevNoteCx + prevRightExt + 1.0 * noteScale + leftExt;
 				if (cx < minCx) {
 					const delta: number = minCx - cx;
 					opticalPads[i] = (opticalPads[i] ?? 0) + delta;
@@ -1243,7 +1243,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0): strin
 												? st.accidental.size
 												: Number((st.accidental.size * (toneSize / fontSize)).toFixed(1));
 										els.push(
-											`<text x="${(centerX - toneSize * 0.46).toFixed(1)}" y="${(curNoteY - toneSize * 0.42).toFixed(1)}" text-anchor="end" ${styleAttrs(st.accidental, accSize)}>${accidentalText}</text>`,
+											`<text x="${(centerX - toneSize * 0.36).toFixed(1)}" y="${(curNoteY - toneSize * 0.24).toFixed(1)}" text-anchor="end" ${styleAttrs(st.accidental, accSize)}>${accidentalText}</text>`,
 										);
 									}
 									const highDots = Math.max(0, digit.octave);

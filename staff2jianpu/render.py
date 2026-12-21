@@ -32,8 +32,8 @@ ML, MR = 42, 42
 FS = 12.5          # 數字字級
 DIG_W = FS * 0.55
 ACC_FS = 10.0      # 臨時升降記號字級
-ACC_GAP = 4.8      # 升降記號右緣距主音左緣
-ACC_W = ACC_FS * 0.62
+ACC_GAP = 3.8      # 升降記號右緣距主音左緣
+ACC_W = ACC_FS * 0.50
 UL_GAP = 2.6       # 減時線間距
 FONT = 'hebo'
 
@@ -110,7 +110,7 @@ def ev_tokens(m):
             prev_dotted = bool(prev_e and prev_e.get('dotted') and prev_e['dur'] < 2)
             left_ext = DIG_W / 2 + ACC_GAP + ACC_W
             prev_right = (DIG_W / 2 + (3.6 if prev_dotted else 0.0)) if prev_tok else 0.0
-            needed_dist = (prev_right + 1.8 + left_ext) if prev_tok else (1.2 + left_ext)
+            needed_dist = (prev_right + 1.0 + left_ext) if prev_tok else (0.8 + left_ext)
             natural_dist = (prev_tok[1] / 2 if prev_tok else 0.0) + base_w / 2
             acc_pad = max(0.0, needed_dist * 1.15 - natural_dist)
 
@@ -307,7 +307,7 @@ def render(ms, meta, out_path):
                             prev_right = DIG_W / 2 + (3.6 if prev_dotted else 0.0)
                             prev_body_wt = tok_list[ti - 1][1] - (tok_list[ti - 1][3] if tok_list[ti - 1][0] == 'main' else 0.0)
                             prev_cx = cur_x - (prev_body_wt * b_unit) / 2
-                            min_cx = prev_cx + prev_right + 1.8 + left_ext
+                            min_cx = prev_cx + prev_right + 1.0 + left_ext
                         if cx_sim < min_cx:
                             acc_offsets[ti] += min_cx - cx_sim
                             changed = True
@@ -350,7 +350,7 @@ def render(ms, meta, out_path):
                         yy = base - k * FS * 1.05 - (2.6 if (k > 0 and digs[k - 1][1] > 0) else 0) - (2.6 if (k > 0 and o < 0) else 0)
                         page.insert_text((cx - DIG_W / 2, yy), str(d), fontsize=FS, fontname=FONT)
                         if acc:
-                            page.insert_text((cx - DIG_W / 2 - ACC_GAP, yy - FS * 0.42), acc, fontsize=ACC_FS, fontname='tibo' if acc == 'b' else 'hebo')
+                            page.insert_text((cx - DIG_W / 2 - ACC_GAP, yy - FS * 0.24), acc, fontsize=ACC_FS, fontname='tibo' if acc == 'b' else 'hebo')
                         # 高音點
                         for j in range(max(o, 0)):
                             page.draw_circle((cx, yy - FS * 0.82 - 1.2 - j * 2.8), 0.95, color=None, fill=(0, 0, 0))

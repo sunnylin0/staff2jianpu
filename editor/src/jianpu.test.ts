@@ -897,16 +897,23 @@ describe('renderPartPagesSvg', () => {
 			/data-measure-no="1".*?<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>1<\/text>/.exec(svg)![1],
 		);
 		const prevDotX = Number(/<circle cx="([\d.]+)"[^>]*r="1\.1"/.exec(svg)![1]);
-		const accRightX = Number(/<text x="([\d.]+)"[^>]*font-size="10\.5"[^>]*>♯<\/text>/.exec(svg)![1]);
-		const sharpX = Number(/<text x="([\d.]+)"[^>]*font-size="12\.5"[^>]*>4<\/text>/.exec(svg)![1]);
+		const accMatch = /<text x="([\d.]+)" y="([\d.]+)"[^>]*font-size="10\.5"[^>]*>♯<\/text>/.exec(svg)!;
+		const accRightX = Number(accMatch[1]);
+		const accY = Number(accMatch[2]);
+		const sharpMatch = /<text x="([\d.]+)" y="([\d.]+)"[^>]*font-size="12\.5"[^>]*>4<\/text>/.exec(svg)!;
+		const sharpX = Number(sharpMatch[1]);
+		const sharpY = Number(sharpMatch[2]);
 		expect(svg).toContain('font-size="10.5"');
+		// 升降記號 Y 座標降低至約基線上方 3px（-0.24 * toneSize），與音符齊眼不飄高
+		expect(accY).toBeGreaterThanOrEqual(sharpY - 3.5);
 
-		// 10.5pt 粗體 ♯/♭/♮ 寬度約 6.5px；其左緣 (accRightX - 6.5) 必須位於前一音符附點右緣 (prevDotX + 1.1) 與字元右緣之後，且保留至少 1.5px 空隙
+		// 10.5pt 粗體 ♯/♭/♮ 寬度約 5.3px；其左緣 (accRightX - 5.3) 必須位於前一音符附點右緣與字元右緣之後，不重疊且不留過多空白
 		const prevRightEdge = Math.max(prevX + 4.0, prevDotX + 1.1);
-		const accLeftEdge = accRightX - 6.5;
-		expect(accLeftEdge - prevRightEdge).toBeGreaterThanOrEqual(1.5);
+		const accLeftEdge = accRightX - 5.3;
+		expect(accLeftEdge - prevRightEdge).toBeGreaterThanOrEqual(0.8);
+		expect(accLeftEdge - prevRightEdge).toBeLessThan(8.0);
 		// 升記號右緣也不能蓋住目標音符「4」左緣
-		expect(sharpX - 4.0 - accRightX).toBeGreaterThanOrEqual(0.8);
+		expect(sharpX - 3.6 - accRightX).toBeGreaterThanOrEqual(0.8);
 
 		// 透過樣式模組單獨放大臨時升降記號至 16pt 時，字級與前置剛體皆連動更新且不撞前一音符
 		project.styles.accidental = { size: 16, color: '#b00020', bold: true };
@@ -920,8 +927,8 @@ describe('renderPartPagesSvg', () => {
 		const largeAccRightX = Number(
 			/<text x="([\d.]+)"[^>]*font-size="16"[^>]*>♯<\/text>/.exec(largeAccSvg)![1],
 		);
-		expect(largeAccRightX - 10.0 - Math.max(largePrevX + 4.0, largePrevDotX + 1.1)).toBeGreaterThanOrEqual(
-			1.0,
+		expect(largeAccRightX - 8.0 - Math.max(largePrevX + 4.0, largePrevDotX + 1.1)).toBeGreaterThanOrEqual(
+			0.8,
 		);
 		delete project.styles.accidental;
 
@@ -988,7 +995,7 @@ describe('renderPartPagesSvg', () => {
 		);
 		expect(denseSvg).toContain('>♮<');
 		expect(denseSvg).toContain('>♭<');
-		expect(m1FirstSharpRight - 6.5 - (m1First1 + 4.0)).toBeGreaterThanOrEqual(1.0);
+		expect(m1FirstSharpRight - 5.3 - (m1First1 + 4.0)).toBeGreaterThanOrEqual(0.8);
 	});
 
 	it('reserves centered bidirectional width for English lyrics, supports auto wrap, and clears grace accidentals', () => {

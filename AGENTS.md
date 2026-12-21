@@ -6,8 +6,9 @@
 - 本機服務與 `dist/`：`dist/` 不入版控，改動 `editor/` 後須跑 `pnpm build`，[開啟簡譜編輯器.bat](開啟簡譜編輯器.bat)／`server.py` 才會讀取最新版畫面
 - Windows PowerShell 5.1 環境：**沒有 `rg`**（改用 `Select-String`），且不支援 `&&`（改用 `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`）
 
-## 提交規範
+## 提交與註解規範
 - Git commit 訊息（標題與內文說明）一律使用**繁體中文**撰寫。
+- 函式標頭（function docstring／JSDoc 註解）可使用**繁體中文**撰寫，簡潔說明用途與關鍵參數。
 
 ## 檔案與職責
 - `轉簡譜.py`：CLI 入口與批次轉換報告
