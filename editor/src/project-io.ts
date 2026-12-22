@@ -1,6 +1,6 @@
 import type { JianpuProject, ProjectLayout } from './types';
 
-export type ScoreFileKind = 'enc' | 'json';
+export type ScoreFileKind = 'enc' | 'json' | 'pdf';
 
 export interface ProjectListItem {
 	name: string;
@@ -18,10 +18,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** 依副檔名辨識瀏覽器端可開啟的樂譜／專案檔類型（`.enc` 或 `.json`）。 */
+/** 依副檔名辨識瀏覽器端可開啟的樂譜／專案檔類型（`.enc`、`.pdf` 或 `.json`）。 */
 export function detectScoreFileKind(filename: string): ScoreFileKind | null {
 	const lower = filename.trim().toLowerCase();
 	if (lower.endsWith('.enc')) return 'enc';
+	if (lower.endsWith('.pdf')) return 'pdf';
 	if (lower.endsWith('.json')) return 'json';
 	return null;
 }

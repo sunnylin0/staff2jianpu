@@ -1,15 +1,23 @@
 import type { ExportRequestPayload } from './export';
 import type { ExportWorkerRequest, ExportWorkerResponse } from './export-worker';
+import type { JianpuProject } from './types';
 
 export interface BrowserExportResult {
 	blob: Blob;
 	filename: string;
 }
 
-interface PendingJob {
-	resolve: (res: BrowserExportResult) => void;
-	reject: (err: Error) => void;
-}
+type PendingJob =
+	| {
+			kind: 'export';
+			resolve: (res: BrowserExportResult) => void;
+			reject: (err: Error) => void;
+	  }
+	| {
+			kind: 'parsePdf';
+			resolve: (project: JianpuProject) => void;
+			reject: (err: Error) => void;
+	  };
 
 interface WorkerRuntime {
 	worker: Worker;
@@ -27,7 +35,7 @@ function rejectAllPending(reason: string): void {
 	pendingJobs.clear();
 }
 
-function getExportWorkerRuntime(): WorkerRuntime {
+function getMupdfWorkerRuntime(): WorkerRuntime {
 	if (workerRuntime) return workerRuntime;
 	const worker = new Worker(new URL('./export-worker.ts', import.meta.url), { type: 'module' });
 
@@ -47,24 +55,30 @@ function getExportWorkerRuntime(): WorkerRuntime {
 		const job = pendingJobs.get(msg.id);
 		if (!job) return;
 		pendingJobs.delete(msg.id);
-		if (msg.ok) {
+		if (!msg.ok) {
+			job.reject(new Error(msg.error));
+			return;
+		}
+		if (msg.type === 'result' && job.kind === 'export') {
 			job.resolve({
 				blob: new Blob([msg.buffer], { type: msg.mime }),
 				filename: msg.filename,
 			});
+		} else if (msg.type === 'pdfResult' && job.kind === 'parsePdf') {
+			job.resolve(msg.project);
 		} else {
-			job.reject(new Error(msg.error));
+			job.reject(new Error('背景工作回傳類型不相符'));
 		}
 	};
 	worker.onerror = (ev: ErrorEvent) => {
-		const message = ev.message || '瀏覽器輸出背景工作發生錯誤';
+		const message = ev.message || '瀏覽器背景工作發生錯誤';
 		workerRuntime = null;
 		worker.terminate();
 		rejectReady(new Error(message));
 		rejectAllPending(message);
 	};
 	worker.onmessageerror = () => {
-		const message = '輸出背景工作訊息序列化失敗';
+		const message = '背景工作訊息序列化失敗';
 		workerRuntime = null;
 		worker.terminate();
 		rejectReady(new Error(message));
@@ -77,13 +91,32 @@ function getExportWorkerRuntime(): WorkerRuntime {
 
 /** 透過 Web Worker 內的 MuPDF WASM 將簡譜頁面轉為可下載之 PDF／PNG／JPG／SVG 檔案。 */
 export async function runBrowserExport(payload: ExportRequestPayload): Promise<BrowserExportResult> {
-	const runtime = getExportWorkerRuntime();
+	const runtime = getMupdfWorkerRuntime();
 	await runtime.readyPromise;
 	const id = nextJobId++;
 	const fontBaseUrl = new URL('./fonts/', window.location.href).href;
 	return new Promise<BrowserExportResult>((resolve, reject) => {
-		pendingJobs.set(id, { resolve, reject });
-		const req: ExportWorkerRequest = { id, payload, fontBaseUrl };
+		pendingJobs.set(id, { kind: 'export', resolve, reject });
+		const req: ExportWorkerRequest = { kind: 'export', id, payload, fontBaseUrl };
 		runtime.worker.postMessage(req);
+	});
+}
+
+/** 透過共用的 MuPDF WASM Worker 解析本機 Encore PDF 並轉換為 `jianpu-project` v1。 */
+export async function runBrowserPdfImport(pdfBytes: Uint8Array, filename: string): Promise<JianpuProject> {
+	const runtime = getMupdfWorkerRuntime();
+	await runtime.readyPromise;
+	const id = nextJobId++;
+	const copy = new Uint8Array(pdfBytes.byteLength);
+	copy.set(pdfBytes);
+	return new Promise<JianpuProject>((resolve, reject) => {
+		pendingJobs.set(id, { kind: 'parsePdf', resolve, reject });
+		const req: ExportWorkerRequest = {
+			kind: 'parsePdf',
+			id,
+			buffer: copy.buffer,
+			filename,
+		};
+		runtime.worker.postMessage(req, [copy.buffer]);
 	});
 }

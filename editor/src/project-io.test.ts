@@ -47,12 +47,14 @@ function makeMinimalValidProject(): Record<string, unknown> {
 }
 
 describe('detectScoreFileKind', () => {
-	it('recognizes .enc and .json case-insensitively', () => {
+	it('recognizes .enc, .pdf, and .json case-insensitively', () => {
 		expect(detectScoreFileKind('song.enc')).toBe('enc');
 		expect(detectScoreFileKind('SONG.ENC')).toBe('enc');
+		expect(detectScoreFileKind('score.pdf')).toBe('pdf');
+		expect(detectScoreFileKind('SCORE.PDF')).toBe('pdf');
 		expect(detectScoreFileKind('score.jianpu.json')).toBe('json');
 		expect(detectScoreFileKind('score.JSON')).toBe('json');
-		expect(detectScoreFileKind('notes.pdf')).toBeNull();
+		expect(detectScoreFileKind('notes.txt')).toBeNull();
 		expect(detectScoreFileKind('')).toBeNull();
 	});
 });

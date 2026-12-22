@@ -1,11 +1,20 @@
 import type { ExportRequestPayload } from './export';
 import type { FontAssets } from './export-mupdf';
+import type { JianpuProject } from './types';
 
-export interface ExportWorkerRequest {
-	id: number;
-	payload: ExportRequestPayload;
-	fontBaseUrl: string;
-}
+export type ExportWorkerRequest =
+	| {
+			kind?: 'export';
+			id: number;
+			payload: ExportRequestPayload;
+			fontBaseUrl: string;
+	  }
+	| {
+			kind: 'parsePdf';
+			id: number;
+			buffer: ArrayBuffer;
+			filename: string;
+	  };
 
 export type ExportWorkerResponse =
 	| { type: 'ready' }
@@ -18,7 +27,13 @@ export type ExportWorkerResponse =
 			buffer: ArrayBuffer;
 	  }
 	| {
-			type: 'result';
+			type: 'pdfResult';
+			id: number;
+			ok: true;
+			project: JianpuProject;
+	  }
+	| {
+			type: 'result' | 'pdfResult';
 			id: number;
 			ok: false;
 			error: string;
@@ -35,7 +50,12 @@ function importMupdfExporter() {
 	return import('./export-mupdf');
 }
 
+function importEncorePdfParser() {
+	return import('./encore-pdf-mupdf');
+}
+
 let mupdfExportModulePromise: ReturnType<typeof importMupdfExporter> | null = null;
+let pdfParserModulePromise: ReturnType<typeof importEncorePdfParser> | null = null;
 let kaiBytesCache: Uint8Array | null | undefined;
 let kaiFetchPromise: Promise<Uint8Array | undefined> | null = null;
 
@@ -47,6 +67,16 @@ function loadMupdfExporter(): ReturnType<typeof importMupdfExporter> {
 		});
 	}
 	return mupdfExportModulePromise;
+}
+
+function loadPdfParser(): ReturnType<typeof importEncorePdfParser> {
+	if (!pdfParserModulePromise) {
+		pdfParserModulePromise = importEncorePdfParser().catch((err) => {
+			pdfParserModulePromise = null;
+			throw err;
+		});
+	}
+	return pdfParserModulePromise;
 }
 
 async function fetchOptionalKaiFont(fontBaseUrl: string): Promise<Uint8Array | undefined> {
@@ -75,7 +105,22 @@ async function fetchOptionalKaiFont(fontBaseUrl: string): Promise<Uint8Array | u
 
 // 必須於模組頂層同步註冊 onmessage，避免動態載入 WASM 時錯過主執行緒傳入的訊息
 workerScope.onmessage = (ev: MessageEvent<ExportWorkerRequest>) => {
-	const { id, payload, fontBaseUrl } = ev.data;
+	const msg = ev.data;
+	if (msg.kind === 'parsePdf') {
+		void (async () => {
+			try {
+				const parser = await loadPdfParser();
+				const project = parser.parseEncorePdfBytesWithMupdf(new Uint8Array(msg.buffer), msg.filename);
+				workerScope.postMessage({ type: 'pdfResult', id: msg.id, ok: true, project });
+			} catch (err) {
+				const errMsg = err instanceof Error ? err.message : String(err);
+				workerScope.postMessage({ type: 'pdfResult', id: msg.id, ok: false, error: errMsg });
+			}
+		})();
+		return;
+	}
+
+	const { id, payload, fontBaseUrl } = msg;
 	void (async () => {
 		try {
 			const needsFonts = !(payload.format === 'svg' && !payload.svgOutline);
@@ -99,8 +144,8 @@ workerScope.onmessage = (ev: MessageEvent<ExportWorkerRequest>) => {
 				[copy.buffer],
 			);
 		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			workerScope.postMessage({ type: 'result', id, ok: false, error: msg });
+			const errMsg = err instanceof Error ? err.message : String(err);
+			workerScope.postMessage({ type: 'result', id, ok: false, error: errMsg });
 		}
 	})();
 };

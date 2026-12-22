@@ -40,7 +40,7 @@ import {
 } from './editor';
 import { parseEncToProject } from './enc';
 import { buildExportPayload, type ExportDpi, type ExportFormat, type ExportScope } from './export';
-import { runBrowserExport } from './export-client';
+import { runBrowserExport, runBrowserPdfImport } from './export-client';
 import {
 	DEFAULT_PAGE_TEXT_X,
 	DEFAULT_PAGE_TEXT_Y,
@@ -811,18 +811,30 @@ async function openProject(path: string): Promise<void> {
 async function importLocalScoreFile(file: File): Promise<void> {
 	const kind = detectScoreFileKind(file.name);
 	if (!kind) {
-		statusInfo.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc 或 .json 檔案）`;
+		statusInfo.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc、.pdf 或 .json 檔案）`;
 		return;
 	}
 	const token = ++loadSeq;
 	statusInfo.textContent =
-		kind === 'enc' ? `解析 Encore 5 樂譜：${file.name}…` : `讀取簡譜專案檔：${file.name}…`;
+		kind === 'enc'
+			? `解析 Encore 5 樂譜：${file.name}…`
+			: kind === 'pdf'
+				? `解析 Encore PDF 樂譜：${file.name}…`
+				: `讀取簡譜專案檔：${file.name}…`;
 	try {
 		if (kind === 'enc') {
 			const buf = await file.arrayBuffer();
 			if (token !== loadSeq) return;
 			const project = parseEncToProject(buf, file.name);
 			applyLoadedProject(project, `本機 .enc（${file.name}）`, '');
+			return;
+		}
+		if (kind === 'pdf') {
+			const buf = await file.arrayBuffer();
+			if (token !== loadSeq) return;
+			const project = await runBrowserPdfImport(new Uint8Array(buf), file.name);
+			if (token !== loadSeq) return;
+			applyLoadedProject(project, `本機 PDF（${file.name}）`, '');
 			return;
 		}
 		const text = await file.text();
@@ -843,10 +855,10 @@ function applyStaticModeState(): void {
 		syncPartControls(null);
 		void syncStaffView();
 		metaBadge.textContent = '純靜態模式';
-		statusInfo.textContent = '純靜態模式：請開啟或拖放 .enc / .json 檔案';
+		statusInfo.textContent = '純靜態模式：請開啟或拖放 .enc / .pdf / .json 檔案';
 		beatIssuesEl.replaceChildren();
 		canvas.innerHTML =
-			'<div class="empty-hint">目前為純前端靜態模式（無後台伺服器）。<br />請點擊上方「開啟 .enc / .json」或將 <code>.enc</code>／<code>.jianpu.json</code> 檔案拖放至此視窗；編輯後按「儲存專案」可下載 <code>.jianpu.json</code>。</div>';
+			'<div class="empty-hint">目前為純前端靜態模式（無後台伺服器）。<br />請點擊上方「開啟 .enc / .pdf / .json」或將 <code>.enc</code>、<code>.pdf</code>、<code>.jianpu.json</code> 檔案拖放至此視窗；編輯後按「儲存專案」可下載 <code>.jianpu.json</code>。</div>';
 	}
 }
 
@@ -880,7 +892,7 @@ async function refreshProjectList(): Promise<void> {
 		statusInfo.textContent = '未找到 .json 專案檔';
 		beatIssuesEl.replaceChildren();
 		canvas.innerHTML =
-			'<div class="empty-hint">目前目錄下還沒有 <code>.jianpu.json</code> 專案檔。<br />可執行 <code>python 轉簡譜.py 樂譜.pdf --json</code> 產生後按「重新整理」，或直接點擊上方「開啟 .enc / .json」／拖放 <code>.enc</code>、<code>.json</code> 檔案至此視窗。</div>';
+			'<div class="empty-hint">目前目錄下還沒有 <code>.jianpu.json</code> 專案檔。<br />可執行 <code>python 轉簡譜.py 樂譜.pdf --json</code> 產生後按「重新整理」，或直接點擊上方「開啟 .enc / .pdf / .json」／拖放 <code>.enc</code>、<code>.pdf</code>、<code>.json</code> 檔案至此視窗。</div>';
 		return;
 	}
 
