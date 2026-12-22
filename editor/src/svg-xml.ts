@@ -76,6 +76,8 @@ function localTagName(rawTag: string): string {
 /**
  * 解析純 SVG XML 字串為 ElementTree 模型（保留 text / children / tail），
  * 不依賴 DOMParser，可直接在 Web Worker 與 Node Vitest 執行。
+ *
+ * 注意：標籤與屬性名稱皆會透過 `localTagName()` 去除命名空間前綴（例如 `jianpu:project` 轉為 `project`，`xmlns:jianpu` 轉為 `jianpu`）。
  */
 export function parseSvgXml(svgText: string): SvgNode {
 	if (typeof svgText !== 'string' || !svgText.trim()) {

@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+set -eu
+
+STAGED=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$STAGED" ] && exit 0
+
+HAS_TS=$(printf '%s\n' "$STAGED" | grep -E '^editor/(src|scripts)/.*\.ts$' || true)
+if [ -n "$HAS_TS" ]; then
+  pnpm run format:check
+  pnpm run lint
+  pnpm run typecheck
+fi
+
+HAS_PY=$(printf '%s\n' "$STAGED" | grep -E '\.py$' || true)
+if [ -n "$HAS_PY" ]; then
+  ruff check .
+  mypy staff2jianpu server.py
+fi

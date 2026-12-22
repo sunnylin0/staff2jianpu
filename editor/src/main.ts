@@ -1,5 +1,5 @@
 import './style.css';
-import { projectToAbc } from './abc';
+import type { AbcConversionResult } from './abc';
 import {
 	EditorHistory,
 	addChordToneCommand,
@@ -2800,14 +2800,19 @@ async function syncStaffView(): Promise<void> {
 	const part = currentProject.parts[partIdx];
 	if (!part) return;
 
-	const abcRes = projectToAbc(currentProject, partIdx);
 	const initKey = currentProject.global.measures[0]?.key ?? 0;
-	const metaPrefix = `${part.name}｜原譜調號：${keySignatureLabel(initKey)}｜${abcRes.clef === 'bass' ? '低音譜號' : '高音譜號'}`;
-	staffViewMeta.textContent = abcjsPromise ? metaPrefix : `${metaPrefix}（載入五線譜引擎中…）`;
+	staffViewMeta.textContent = abcjsPromise
+		? `${part.name}｜原譜調號：${keySignatureLabel(initKey)}`
+		: `${part.name}｜原譜調號：${keySignatureLabel(initKey)}（載入五線譜引擎中…）`;
 
+	let abcRes: AbcConversionResult;
 	let abcjs: Awaited<ReturnType<typeof importAbcjsModule>>;
 	try {
-		abcjs = await loadAbcjs();
+		const [{ projectToAbc }, loadedAbcjs] = await Promise.all([import('./abc'), loadAbcjs()]);
+		if (token !== staffRenderSeq || !staffVisible || !currentProject) return;
+		if (activePartIndex() !== partIdx) return;
+		abcRes = projectToAbc(currentProject, partIdx);
+		abcjs = loadedAbcjs;
 	} catch (err) {
 		if (token !== staffRenderSeq || !staffVisible) return;
 		const msg = err instanceof Error ? err.message : String(err);
@@ -2815,9 +2820,8 @@ async function syncStaffView(): Promise<void> {
 		staffSvgHost.replaceChildren();
 		return;
 	}
-	if (token !== staffRenderSeq || !staffVisible || !currentProject) return;
-	if (activePartIndex() !== partIdx) return;
 
+	const metaPrefix = `${part.name}｜原譜調號：${keySignatureLabel(initKey)}｜${abcRes.clef === 'bass' ? '低音譜號' : '高音譜號'}`;
 	staffGraceAliases = abcRes.graceAliases;
 	staffViewMeta.textContent = metaPrefix;
 

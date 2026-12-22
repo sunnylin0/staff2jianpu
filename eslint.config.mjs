@@ -21,4 +21,20 @@ export default tseslint.config(
 			],
 		},
 	},
+	{
+		files: ['editor/src/abc.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					paths: [
+						{
+							name: 'abcjs',
+							message: 'abc.ts 禁止靜態匯入 abcjs，請改於 main.ts 或 abc-import.ts 動態載入。',
+						},
+					],
+				},
+			],
+		},
+	},
 );

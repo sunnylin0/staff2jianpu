@@ -1,0 +1,345 @@
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+const ROOT = path.resolve(import.meta.dirname, '..', '..');
+const DIST_DIR = path.join(ROOT, 'dist');
+
+const MIME_MAP = {
+	'.html': 'text/html; charset=utf-8',
+	'.js': 'application/javascript; charset=utf-8',
+	'.css': 'text/css; charset=utf-8',
+	'.wasm': 'application/wasm',
+	'.ttf': 'font/ttf',
+	'.txt': 'text/plain; charset=utf-8',
+	'.svg': 'image/svg+xml',
+	'.json': 'application/json; charset=utf-8',
+};
+
+function findBrowserExecutable() {
+	if (process.env.BROWSER_PATH && existsSync(process.env.BROWSER_PATH)) {
+		return process.env.BROWSER_PATH;
+	}
+	const candidates =
+		process.platform === 'win32'
+			? [
+					'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+					'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+					'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+				]
+			: process.platform === 'darwin'
+				? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+				: ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+	return candidates.find((p) => existsSync(p)) ?? null;
+}
+
+function startStaticServer(distDir) {
+	return new Promise((resolve, reject) => {
+		const srv = http.createServer((req, res) => {
+			const rawPath = (req.url || '/').split('?')[0];
+			const rel = rawPath === '/' ? 'index.html' : decodeURIComponent(rawPath).replace(/^\/+/, '');
+			const full = path.resolve(distDir, rel);
+			if (!full.startsWith(distDir) || !existsSync(full)) {
+				res.writeHead(404);
+				res.end('Not found');
+				return;
+			}
+			const ext = path.extname(full).toLowerCase();
+			res.writeHead(200, { 'Content-Type': MIME_MAP[ext] || 'application/octet-stream' });
+			res.end(readFileSync(full));
+		});
+		srv.on('error', reject);
+		srv.listen(0, '127.0.0.1', () => {
+			const addr = srv.address();
+			resolve({ server: srv, url: `http://127.0.0.1:${addr.port}/` });
+		});
+	});
+}
+
+class CdpClient {
+	constructor(ws) {
+		this.ws = ws;
+		this.nextId = 1;
+		this.pending = new Map();
+		this.events = [];
+		ws.addEventListener('message', (ev) => {
+			const msg = JSON.parse(String(ev.data));
+			if (msg.id) {
+				const slot = this.pending.get(msg.id);
+				if (!slot) return;
+				this.pending.delete(msg.id);
+				if (msg.error) slot.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+				else slot.resolve(msg.result);
+			} else if (msg.method) {
+				this.events.push(msg);
+			}
+		});
+	}
+
+	send(method, params = {}) {
+		const id = this.nextId++;
+		return new Promise((resolve, reject) => {
+			this.pending.set(id, { resolve, reject });
+			this.ws.send(JSON.stringify({ id, method, params }));
+		});
+	}
+
+	async eval(expression) {
+		const res = await this.send('Runtime.evaluate', {
+			expression,
+			awaitPromise: true,
+			returnByValue: true,
+		});
+		if (res.exceptionDetails) {
+			throw new Error(res.exceptionDetails.text || JSON.stringify(res.exceptionDetails));
+		}
+		return res.result?.value;
+	}
+}
+
+async function waitUntil(fn, timeoutMs = 15000, label = 'condition') {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		const val = await fn();
+		if (val) return val;
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	throw new Error(`Timed out waiting for: ${label}`);
+}
+
+async function launchBrowserAndConnect(browserExe, url) {
+	const userDataDir = mkdtempSync(path.join(os.tmpdir(), 'jianpu-cdp-'));
+	const proc = spawn(
+		browserExe,
+		[
+			'--headless=new',
+			'--disable-gpu',
+			'--no-first-run',
+			'--no-default-browser-check',
+			'--remote-debugging-port=0',
+			`--user-data-dir=${userDataDir}`,
+			url,
+		],
+		{ stdio: ['ignore', 'ignore', 'pipe'] },
+	);
+
+	const wsBrowserUrl = await new Promise((resolve, reject) => {
+		let stderr = '';
+		const timer = setTimeout(() => reject(new Error(`瀏覽器啟動逾時：${stderr}`)), 15000);
+		proc.stderr.on('data', (chunk) => {
+			stderr += chunk.toString('utf8');
+			const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderr);
+			if (m) {
+				clearTimeout(timer);
+				resolve(m[1]);
+			}
+		});
+		proc.on('exit', (code) => {
+			clearTimeout(timer);
+			reject(new Error(`瀏覽器提前結束（code ${code}）：${stderr}`));
+		});
+	});
+
+	const portMatch = /:(\d+)\//.exec(wsBrowserUrl);
+	const targetsResp = await fetch(`http://127.0.0.1:${portMatch[1]}/json/list`);
+	const targets = await targetsResp.json();
+	const pageTarget = targets.find((t) => t.type === 'page') ?? targets[0];
+	if (!pageTarget?.webSocketDebuggerUrl) {
+		throw new Error('找不到可用的 CDP Page target');
+	}
+
+	const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+	await new Promise((resolve, reject) => {
+		ws.addEventListener('open', resolve, { once: true });
+		ws.addEventListener('error', reject, { once: true });
+	});
+
+	const cleanup = () => {
+		try {
+			ws.close();
+		} catch {
+			// ignore
+		}
+		try {
+			proc.kill();
+		} catch {
+			// ignore
+		}
+		try {
+			rmSync(userDataDir, { recursive: true, force: true });
+		} catch {
+			// ignore
+		}
+	};
+
+	return { client: new CdpClient(ws), cleanup };
+}
+
+async function main() {
+	if (!existsSync(path.join(DIST_DIR, 'index.html'))) {
+		throw new Error('dist/index.html 不存在，請先執行 pnpm build');
+	}
+	const browserExe = findBrowserExecutable();
+	if (!browserExe) {
+		throw new Error('找不到 Chrome 或 Edge 執行檔（可設定環境變數 BROWSER_PATH）');
+	}
+
+	const { server, url } = await startStaticServer(DIST_DIR);
+	const tempDir = mkdtempSync(path.join(os.tmpdir(), 'jianpu-e2e-'));
+	let cleanupBrowser = () => {};
+
+	try {
+		const { client, cleanup } = await launchBrowserAndConnect(browserExe, url);
+		cleanupBrowser = cleanup;
+
+		await client.send('Runtime.enable');
+		await client.send('DOM.enable');
+		await client.send('Page.enable');
+
+		// 1. 驗證純靜態模式啟動且無 JS 例外
+		const badge = await waitUntil(
+			() => client.eval("document.getElementById('meta-badge')?.textContent?.trim() || ''"),
+			10000,
+			'static mode badge',
+		);
+		if (!badge.includes('純靜態模式')) {
+			throw new Error(`預期純靜態模式徽章，實得：${badge}`);
+		}
+
+		// 2. 準備測試檔（優先使用真實小星星.enc，無檔則建立最小 .jianpu.json）
+		const realEnc = path.join(ROOT, 'musicnote', '小星星', '小星星.enc');
+		let inputFilePath = realEnc;
+		if (!existsSync(realEnc)) {
+			inputFilePath = path.join(tempDir, 'smoke.jianpu.json');
+			writeFileSync(
+				inputFilePath,
+				JSON.stringify({
+					format: 'jianpu-project',
+					version: 1,
+					meta: { title: '煙霧測試', composer: '', source: 'smoke.json', sourceApp: 'Test' },
+					global: {
+						measures: [
+							{
+								no: 1,
+								time: [4, 4],
+								key: 0,
+								tempo: null,
+								barLeft: 'normal',
+								barRight: 'final',
+								volta: null,
+								section: null,
+							},
+						],
+					},
+					parts: [
+						{
+							id: 'p1',
+							name: '主奏',
+							octaveBase: 'C4',
+							octaveShift: 0,
+							jianpuKey: [{ from: 1, mode: 'follow' }],
+							measures: [
+								{
+									no: 1,
+									multiRest: null,
+									voices: [
+										{
+											events: [
+												{
+													type: 'note',
+													pitches: [{ step: 'C', octave: 4, alter: 0 }],
+													duration: '1',
+													dots: 0,
+													tuplet: null,
+													tieStart: false,
+													slurStart: [],
+													slurEnd: [],
+													articulations: [],
+													ornaments: [],
+													tremolo: 0,
+													techniques: [],
+													lyrics: [],
+													grace: false,
+												},
+											],
+										},
+									],
+									dynamics: [],
+									texts: [],
+								},
+							],
+						},
+					],
+				}),
+				'utf8',
+			);
+		}
+
+		const docNode = await client.send('DOM.getDocument', { depth: 1 });
+		const inputNode = await client.send('DOM.querySelector', {
+			nodeId: docNode.root.nodeId,
+			selector: '#enc-file-input',
+		});
+		await client.send('DOM.setFileInputFiles', { nodeId: inputNode.nodeId, files: [inputFilePath] });
+
+		const svgCount = await waitUntil(async () => {
+			const cnt = await client.eval("document.querySelectorAll('#canvas svg').length");
+			return cnt > 0 ? cnt : 0;
+		}, 15000, 'canvas svg render');
+
+		// 3. 驗證總譜切換與動態載入五線譜檢視
+		await client.eval(`(() => {
+			const vm = document.getElementById('view-mode-select');
+			vm.value = 'score';
+			vm.dispatchEvent(new Event('change'));
+		})()`);
+		await waitUntil(() => client.eval("document.querySelectorAll('#canvas svg').length > 0"), 5000, 'score view');
+
+		await client.eval("document.getElementById('toggle-staff-btn').click()");
+		await waitUntil(
+			() => client.eval("document.querySelectorAll('#staff-svg-host svg').length > 0"),
+			15000,
+			'staff view abcjs dynamic render',
+		);
+
+		// 4. 驗證 Worker 輸出 SVG 與 PDF（含 MuPDF WASM 與 Iansui 字型）
+		for (const fmt of ['svg', 'pdf']) {
+			await client.eval(`(() => {
+				const sel = document.getElementById('export-format-select');
+				sel.value = '${fmt}';
+				sel.dispatchEvent(new Event('change'));
+				document.getElementById('export-status').textContent = '';
+				document.getElementById('export-download-btn').click();
+			})()`);
+			const expText = await waitUntil(() => {
+				return client.eval(`(() => {
+					const s = document.getElementById('export-status')?.textContent || '';
+					if (s.startsWith('已下載：') || s.startsWith('輸出失敗：')) return s;
+					return '';
+				})()`);
+			}, 25000, `${fmt} export`);
+			if (!expText.startsWith('已下載：')) {
+				throw new Error(`${fmt.toUpperCase()} 輸出錯誤：${expText}`);
+			}
+		}
+
+		// 5. 檢查執行期未拋出未攔截例外
+		const exceptions = client.events.filter((e) => e.method === 'Runtime.exceptionThrown');
+		if (exceptions.length > 0) {
+			throw new Error(`瀏覽器發生執行期例外：${JSON.stringify(exceptions[0])}`);
+		}
+
+		console.log(`瀏覽器 E2E 煙霧測試通過（SVG 頁數：${svgCount}，五線譜／總譜／SVG & PDF Worker 輸出均正常）`);
+	} finally {
+		cleanupBrowser();
+		server.close();
+		rmSync(tempDir, { recursive: true, force: true });
+	}
+}
+
+main().catch((err) => {
+	console.error(err);
+	process.exit(1);
+});

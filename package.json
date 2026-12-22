@@ -10,8 +10,11 @@
     "lint": "eslint editor/src",
     "format": "prettier --write \"editor/src/**/*.ts\" \"editor/scripts/**/*.ts\"",
     "format:check": "prettier --check \"editor/src/**/*.ts\" \"editor/scripts/**/*.ts\"",
+    "fix": "pnpm run format && eslint --fix editor/src",
+    "prepare": "git config core.hooksPath .githooks || true",
     "inspect:svg": "tsx editor/scripts/inspect-layout.ts",
     "test": "vitest run",
+    "test:e2e": "node editor/scripts/smoke-browser.mjs",
     "check": "tsc --noEmit && pnpm run lint && pnpm run format:check && vitest run && vite build"
   },
   "devDependencies": {
