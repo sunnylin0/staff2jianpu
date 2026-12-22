@@ -145,6 +145,7 @@ const exportSvgOutlineChk = document.getElementById('export-svg-outline-chk') as
 const exportScopeSelect = document.getElementById('export-scope-select') as HTMLSelectElement;
 const exportIncludeStaffChk = document.getElementById('export-include-staff-chk') as HTMLInputElement;
 const exportDownloadBtn = document.getElementById('export-download-btn') as HTMLButtonElement;
+const exportStatusEl = document.getElementById('export-status') as HTMLSpanElement;
 
 const templateNameInput = document.getElementById('template-name-input') as HTMLInputElement;
 const saveTemplateBtn = document.getElementById('save-template-btn') as HTMLButtonElement;
@@ -860,8 +861,11 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
 	const a = document.createElement('a');
 	a.href = url;
 	a.download = filename;
+	a.style.display = 'none';
+	document.body.appendChild(a);
 	a.click();
-	URL.revokeObjectURL(url);
+	a.remove();
+	window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 async function readHttpErrorDetail(resp: Response): Promise<string> {
@@ -935,6 +939,8 @@ async function exportCurrentScore(): Promise<void> {
 	}
 
 	exportDownloadBtn.disabled = true;
+	exportDownloadBtn.textContent = '產出中…';
+	exportStatusEl.textContent = `正在產出 ${fmt.toUpperCase()}…`;
 	statusInfo.textContent = `正在產出 ${fmt.toUpperCase()}…`;
 	try {
 		const resp = await fetch('/api/export', {
@@ -944,7 +950,9 @@ async function exportCurrentScore(): Promise<void> {
 		});
 		if (!resp.ok) {
 			const detail = await readHttpErrorDetail(resp);
-			statusInfo.textContent = `輸出失敗（${detail}，請確認已由 server.py 啟動本機伺服器）`;
+			const errMsg = `輸出失敗（${detail}，請確認已重啟新版 server.py）`;
+			exportStatusEl.textContent = errMsg;
+			statusInfo.textContent = errMsg;
 			return;
 		}
 		const blob = await resp.blob();
@@ -952,12 +960,16 @@ async function exportCurrentScore(): Promise<void> {
 		const fallbackName = `${payload.archiveName}.${isZipResp ? 'zip' : fmt}`;
 		const filename = parseDownloadFilename(resp.headers.get('Content-Disposition'), fallbackName);
 		triggerBlobDownload(blob, filename);
+		exportStatusEl.textContent = `已下載：${filename}`;
 		statusInfo.textContent = `已輸出下載：${filename}`;
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
-		statusInfo.textContent = `輸出失敗：${msg}（請確認已由 server.py 啟動本機伺服器）`;
+		const errMsg = `輸出失敗：${msg}（請確認已由 server.py 啟動本機伺服器）`;
+		exportStatusEl.textContent = errMsg;
+		statusInfo.textContent = errMsg;
 	} finally {
 		exportDownloadBtn.disabled = false;
+		exportDownloadBtn.textContent = '輸出下載';
 	}
 }
 

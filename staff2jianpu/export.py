@@ -92,8 +92,6 @@ class _ColorPaint:
 class _FontSlot:
     key: str
     font: Any
-    fontfile: Path | None = None
-    fontbuffer: bytes | None = None
 
 
 class _FontResolver:
@@ -109,6 +107,9 @@ class _FontResolver:
             fallback_fonts_dir if fallback_fonts_dir is not None else _DEFAULT_FALLBACK_FONTS_DIR
         )
         self._slots: dict[str, _FontSlot] = {}
+        self._chain_cache: dict[tuple[str, bool, bool], list[_FontSlot]] = {}
+        self._glyph_cache: dict[tuple[str, bool, bool, int], _FontSlot | None] = {}
+        self._width_cache: dict[tuple[str, str, float], float] = {}
         self._init_slots()
 
     def _register_file(self, key: str, path: Path) -> bool:
@@ -118,7 +119,7 @@ class _FontResolver:
             font = pymupdf.Font(fontfile=str(path))
         except Exception:
             return False
-        self._slots[key] = _FontSlot(key=key, font=font, fontfile=path)
+        self._slots[key] = _FontSlot(key=key, font=font)
         return True
 
     def _find_bundled_font(self, keywords: tuple[str, ...]) -> Path | None:
@@ -136,12 +137,10 @@ class _FontResolver:
         return files[0] if files else None
 
     def _init_slots(self) -> None:
-        # 1. 內建繁中備用字型（使用 fontbuffer 讓 subset_fonts() 能真正子集化嵌入；key 皆加 exp_ 前綴避免與 PyMuPDF Base-14 名稱衝突）
-        builtin_cjk = pymupdf.Font('china-t')
+        # 1. 內建繁中備用字型（交由 TextWriter + subset_fonts() 真正子集化嵌入）
         self._slots['exp_builtin_cjk'] = _FontSlot(
             key='exp_builtin_cjk',
-            font=builtin_cjk,
-            fontbuffer=bytes(builtin_cjk.buffer),
+            font=pymupdf.Font('china-t'),
         )
 
         # 2. 系統字型：標楷體、微軟正黑體、Arial、Times New Roman、Segoe UI Symbol
@@ -173,6 +172,10 @@ class _FontResolver:
                 self._register_file('exp_bundled_sans', bundled_sans)
 
     def _chain_for(self, font_family: str, bold: bool, italic: bool) -> list[_FontSlot]:
+        cache_key = (font_family, bold, italic)
+        cached = self._chain_cache.get(cache_key)
+        if cached is not None:
+            return cached
         fam = font_family.lower()
         keys: list[str] = []
         if any(k in fam for k in ('dfkai', 'kaiti', '標楷', '楷')):
@@ -204,6 +207,7 @@ class _FontResolver:
             if k in self._slots and k not in seen:
                 seen.add(k)
                 out.append(self._slots[k])
+        self._chain_cache[cache_key] = out
         return out
 
     def split_runs(
@@ -230,15 +234,24 @@ class _FontResolver:
             if cp == 0x3000 or ch.isspace():
                 chosen = cur_slot if cur_slot is not None else chain[0]
             else:
-                for slot in chain:
-                    if slot.font.has_glyph(cp) != 0:
-                        chosen = slot
-                        break
-                if chosen is None:
-                    if cp == 0x266E:
+                g_key = (font_family, bold, italic, cp)
+                if g_key in self._glyph_cache:
+                    cached_slot = self._glyph_cache[g_key]
+                    if cached_slot is None:
                         is_vector = True
                     else:
-                        chosen = fallback_slot
+                        chosen = cached_slot
+                else:
+                    for slot in chain:
+                        if slot.font.has_glyph(cp) != 0:
+                            chosen = slot
+                            break
+                    if chosen is None:
+                        if cp == 0x266E:
+                            is_vector = True
+                        else:
+                            chosen = fallback_slot
+                    self._glyph_cache[g_key] = None if is_vector else chosen
 
             same_bucket = (
                 (is_vector and cur_is_vector)
@@ -261,6 +274,40 @@ class _FontResolver:
         if buf:
             runs.append((''.join(buf), None if cur_is_vector else cur_slot))
         return runs
+
+    def measure_width(self, slot: _FontSlot | None, text: str, fontsize: float) -> float:
+        """測量字型片段寬度並快取常見單字元／字級組合，加速多頁輸出。"""
+        if slot is None:
+            return len(text) * fontsize * 0.44
+        if len(text) <= 8:
+            w_key = (slot.key, text, fontsize)
+            cached = self._width_cache.get(w_key)
+            if cached is not None:
+                return cached
+            w = float(slot.font.text_length(text, fontsize=fontsize))
+            if len(self._width_cache) < 4096:
+                self._width_cache[w_key] = w
+            return w
+        return float(slot.font.text_length(text, fontsize=fontsize))
+
+
+_RESOLVER_CACHE: dict[tuple[Path, Path], _FontResolver] = {}
+
+
+def _get_resolver(
+    system_fonts_dir: Path | None = None,
+    fallback_fonts_dir: Path | None = None,
+) -> _FontResolver:
+    sys_dir = system_fonts_dir if system_fonts_dir is not None else _DEFAULT_SYSTEM_FONTS_DIR
+    fb_dir = fallback_fonts_dir if fallback_fonts_dir is not None else _DEFAULT_FALLBACK_FONTS_DIR
+    cache_key = (sys_dir, fb_dir)
+    resolver = _RESOLVER_CACHE.get(cache_key)
+    if resolver is None:
+        resolver = _FontResolver(system_fonts_dir=sys_dir, fallback_fonts_dir=fb_dir)
+        # 僅快取正常預設系統／備用字型，避免測試的 tmp_path 累積
+        if system_fonts_dir is None and fallback_fonts_dir is None:
+            _RESOLVER_CACHE[cache_key] = resolver
+    return resolver
 
 
 def _local_tag(tag: str) -> str:
@@ -446,11 +493,10 @@ def _finish_shape(
         fill_opacity=fill.alpha if fill else 1.0,
         stroke_opacity=stroke.alpha if stroke else 1.0,
     )
-    shape.commit()
 
 
 def _draw_svg_path(
-    page: pymupdf.Page,
+    shape: Any,
     d_attr: str,
     xf: _Transform2D,
     fill: _ColorPaint | None,
@@ -464,7 +510,6 @@ def _draw_svg_path(
     if not tokens:
         return
 
-    shape = page.new_shape()
     idx = 0
     cmd = ''
     cx = 0.0
@@ -477,10 +522,9 @@ def _draw_svg_path(
     drew_any = False
 
     def flush_subpath(is_closed: bool) -> None:
-        nonlocal shape, drew_any, closed
+        nonlocal drew_any, closed
         if drew_any:
             _finish_shape(shape, fill, stroke, stroke_width, is_closed, even_odd)
-            shape = page.new_shape()
             drew_any = False
         closed = False
 
@@ -609,11 +653,14 @@ def _draw_svg_path(
 
 
 def _inherit_style(elem: ET.Element, parent: dict[str, str]) -> dict[str, str]:
+    attrib = elem.attrib
+    inline_css = attrib.get('style', '')
+    if not inline_css and not any(k in attrib for k in _STYLE_KEYS):
+        return parent
     merged = dict(parent)
     for key in _STYLE_KEYS:
-        if key in elem.attrib:
-            merged[key] = elem.attrib[key]
-    inline_css = elem.attrib.get('style', '')
+        if key in attrib:
+            merged[key] = attrib[key]
     if inline_css:
         for decl in inline_css.split(';'):
             if ':' not in decl:
@@ -625,17 +672,7 @@ def _inherit_style(elem: ET.Element, parent: dict[str, str]) -> dict[str, str]:
     return merged
 
 
-def _ensure_font_inserted(page: pymupdf.Page, inserted_keys: set[str], slot: _FontSlot) -> None:
-    if slot.key in inserted_keys:
-        return
-    if slot.fontfile is not None:
-        page.insert_font(fontname=slot.key, fontfile=str(slot.fontfile))
-    elif slot.fontbuffer is not None:
-        page.insert_font(fontname=slot.key, fontbuffer=slot.fontbuffer)
-    inserted_keys.add(slot.key)
-
-
-def _draw_natural_fallback(page: pymupdf.Page, x: float, y: float, fs: float, paint: _ColorPaint) -> float:
+def _draw_natural_fallback(shape: Any, x: float, y: float, fs: float, paint: _ColorPaint) -> float:
     """當系統與備用字型皆缺 ♮ (U+266E) 時以向量線條補繪還原記號，回傳佔用寬度。"""
     w = fs * 0.44
     h = fs * 0.78
@@ -646,13 +683,11 @@ def _draw_natural_fallback(page: pymupdf.Page, x: float, y: float, fs: float, pa
     mid_bot = y - h * 0.28
     bot = y + h * 0.1
     stroke_w = max(0.45, fs * 0.08)
-    shape = page.new_shape()
     shape.draw_line(pymupdf.Point(lx, top), pymupdf.Point(lx, mid_bot))
     shape.draw_line(pymupdf.Point(rx, mid_top), pymupdf.Point(rx, bot))
     shape.draw_line(pymupdf.Point(lx, mid_top), pymupdf.Point(rx, mid_top - fs * 0.06))
     shape.draw_line(pymupdf.Point(lx, mid_bot + fs * 0.06), pymupdf.Point(rx, mid_bot))
-    shape.finish(color=paint.rgb, width=stroke_w, stroke_opacity=paint.alpha)
-    shape.commit()
+    _finish_shape(shape, None, paint, stroke_w, False, False)
     return w
 
 
@@ -672,12 +707,13 @@ class _TextRun:
 
 
 def _draw_text_element(
-    page: pymupdf.Page,
+    page_rect: pymupdf.Rect,
+    shape: Any,
+    text_writers: dict[tuple[float, float, float], pymupdf.TextWriter],
     elem: ET.Element,
     style: dict[str, str],
     xf: _Transform2D,
     resolver: _FontResolver,
-    inserted_fonts: set[str],
 ) -> None:
     base_x = _parse_number(elem.attrib.get('x'), 0.0)
     base_y = _parse_number(elem.attrib.get('y'), 0.0)
@@ -711,7 +747,7 @@ def _draw_text_element(
         raw_runs = resolver.split_runs(seg.text, seg.style.get('font-family', 'Arial'), is_bold, is_italic)
         run_entries: list[_TextRun] = []
         for run_txt, slot in raw_runs:
-            w = float(slot.font.text_length(run_txt, fontsize=fs)) if slot is not None else len(run_txt) * fs * 0.44
+            w = resolver.measure_width(slot, run_txt, fs)
             run_entries.append(_TextRun(run_txt, slot, w))
             if not has_positioned_tspan:
                 total_w += w
@@ -739,29 +775,27 @@ def _draw_text_element(
             cur_x += sum(r.width for r in run_entries)
             continue
         fs = _parse_number(seg.style.get('font-size'), 12.0) * scale_avg
+        tw = text_writers.get(paint.rgb)
+        if tw is None:
+            tw = pymupdf.TextWriter(page_rect)
+            text_writers[paint.rgb] = tw
         for run in run_entries:
             if run.slot is None:
                 for _ in run.text:
-                    cur_x += _draw_natural_fallback(page, cur_x, cur_y, fs, paint)
+                    cur_x += _draw_natural_fallback(shape, cur_x, cur_y, fs, paint)
             else:
-                _ensure_font_inserted(page, inserted_fonts, run.slot)
-                page.insert_text(
-                    pymupdf.Point(cur_x, cur_y),
-                    run.text,
-                    fontsize=fs,
-                    fontname=run.slot.key,
-                    color=paint.rgb,
-                )
+                tw.append(pymupdf.Point(cur_x, cur_y), run.text, font=run.slot.font, fontsize=fs)
                 cur_x += run.width
 
 
 def _render_svg_node(
-    page: pymupdf.Page,
+    page_rect: pymupdf.Rect,
+    shape: Any,
+    text_writers: dict[tuple[float, float, float], pymupdf.TextWriter],
     elem: ET.Element,
     parent_style: dict[str, str],
     parent_xf: _Transform2D,
     resolver: _FontResolver,
-    inserted_fonts: set[str],
 ) -> None:
     tag = _local_tag(elem.tag)
     style = _inherit_style(elem, parent_style)
@@ -769,7 +803,7 @@ def _render_svg_node(
 
     if tag in ('svg', 'g'):
         for child in elem:
-            _render_svg_node(page, child, style, xf, resolver, inserted_fonts)
+            _render_svg_node(page_rect, shape, text_writers, child, style, xf, resolver)
         return
 
     fill = _parse_color(style.get('fill'))
@@ -782,7 +816,6 @@ def _render_svg_node(
             return
         p1 = xf.apply(_parse_number(elem.attrib.get('x1')), _parse_number(elem.attrib.get('y1')))
         p2 = xf.apply(_parse_number(elem.attrib.get('x2')), _parse_number(elem.attrib.get('y2')))
-        shape = page.new_shape()
         shape.draw_line(p1, p2)
         _finish_shape(shape, None, stroke, stroke_w, False, False)
     elif tag == 'rect':
@@ -794,7 +827,6 @@ def _render_svg_node(
         h = _parse_number(elem.attrib.get('height'))
         if w <= 0 or h <= 0:
             return
-        shape = page.new_shape()
         shape.draw_rect(pymupdf.Rect(xf.apply(x, y), xf.apply(x + w, y + h)))
         _finish_shape(shape, fill, stroke, stroke_w, True, False)
     elif tag == 'circle':
@@ -803,7 +835,6 @@ def _render_svg_node(
         r = _parse_number(elem.attrib.get('r')) * scale_avg
         if r <= 0:
             return
-        shape = page.new_shape()
         shape.draw_circle(xf.apply(_parse_number(elem.attrib.get('cx')), _parse_number(elem.attrib.get('cy'))), r)
         _finish_shape(shape, fill, stroke, stroke_w, True, False)
     elif tag == 'ellipse':
@@ -813,7 +844,6 @@ def _render_svg_node(
         rx, ry = _parse_number(elem.attrib.get('rx')), _parse_number(elem.attrib.get('ry'))
         if rx <= 0 or ry <= 0:
             return
-        shape = page.new_shape()
         shape.draw_oval(pymupdf.Rect(xf.apply(cx - rx, cy - ry), xf.apply(cx + rx, cy + ry)))
         _finish_shape(shape, fill, stroke, stroke_w, True, False)
     elif tag in ('polyline', 'polygon'):
@@ -823,14 +853,13 @@ def _render_svg_node(
         pts = [xf.apply(raw_pts[i], raw_pts[i + 1]) for i in range(0, len(raw_pts) - 1, 2)]
         if len(pts) < 2:
             return
-        shape = page.new_shape()
         shape.draw_polyline(pts)
         _finish_shape(shape, fill if tag == 'polygon' else None, stroke, stroke_w, tag == 'polygon', False)
     elif tag == 'path':
         even_odd = style.get('fill-rule', '').strip().lower() == 'evenodd'
-        _draw_svg_path(page, elem.attrib.get('d', ''), xf, fill, stroke, stroke_w, even_odd)
+        _draw_svg_path(shape, elem.attrib.get('d', ''), xf, fill, stroke, stroke_w, even_odd)
     elif tag == 'text':
-        _draw_text_element(page, elem, style, xf, resolver, inserted_fonts)
+        _draw_text_element(page_rect, shape, text_writers, elem, style, xf, resolver)
 
 
 def _render_svgs_to_doc(svgs: list[str], resolver: _FontResolver) -> pymupdf.Document:
@@ -842,14 +871,18 @@ def _render_svgs_to_doc(svgs: list[str], resolver: _FontResolver) -> pymupdf.Doc
             root = _parse_svg_root(svg_text)
             width, height = _svg_dimensions(root)
             page = doc.new_page(width=width, height=height)
-            inserted_fonts: set[str] = set()
+            shape = page.new_shape()
+            text_writers: dict[tuple[float, float, float], pymupdf.TextWriter] = {}
             base_style: dict[str, str] = {
                 'fill': '#111111',
                 'stroke': 'none',
                 'font-family': 'Arial, sans-serif',
                 'font-size': '12',
             }
-            _render_svg_node(page, root, base_style, _Transform2D(), resolver, inserted_fonts)
+            _render_svg_node(page.rect, shape, text_writers, root, base_style, _Transform2D(), resolver)
+            shape.commit()
+            for rgb, tw in text_writers.items():
+                tw.write_text(page, color=rgb)
         doc.subset_fonts()
     except Exception:
         doc.close()
@@ -872,7 +905,7 @@ def export_svgs_to_pdf(
     fallback_fonts_dir: Path | None = None,
 ) -> bytes:
     """將一或多頁 SVG 轉為嵌入子集化字型的單一 PDF 位元組。"""
-    resolver = _FontResolver(system_fonts_dir=system_fonts_dir, fallback_fonts_dir=fallback_fonts_dir)
+    resolver = _get_resolver(system_fonts_dir=system_fonts_dir, fallback_fonts_dir=fallback_fonts_dir)
     return _render_pdf_bytes(svgs, resolver)
 
 
@@ -951,7 +984,7 @@ def export_bundle(
     if dpi not in (150, 300, 600):
         raise ExportValidationError('點陣圖解析度僅支援 150、300 或 600 dpi')
 
-    resolver = _FontResolver(system_fonts_dir=system_fonts_dir, fallback_fonts_dir=fallback_fonts_dir)
+    resolver = _get_resolver(system_fonts_dir=system_fonts_dir, fallback_fonts_dir=fallback_fonts_dir)
     all_files: list[tuple[str, bytes]] = []
     used_names: set[str] = set()
     for item in items:
