@@ -39,13 +39,8 @@ import {
 	type EditorSelection,
 } from './editor';
 import { parseEncToProject } from './enc';
-import {
-	buildExportPayload,
-	parseDownloadFilename,
-	type ExportDpi,
-	type ExportFormat,
-	type ExportScope,
-} from './export';
+import { buildExportPayload, type ExportDpi, type ExportFormat, type ExportScope } from './export';
+import { runBrowserExport } from './export-client';
 import {
 	DEFAULT_PAGE_TEXT_X,
 	DEFAULT_PAGE_TEXT_Y,
@@ -193,7 +188,6 @@ const keySegmentsEl = document.getElementById('key-segments') as HTMLElement;
 let currentProject: JianpuProject | null = null;
 let currentPath = '';
 let currentDiskPath = '';
-let hasBackendServer = true;
 let loadSeq = 0;
 let staffRenderSeq = 0;
 let contextMeasureNo: number | null = null;
@@ -843,7 +837,6 @@ async function importLocalScoreFile(file: File): Promise<void> {
 }
 
 function applyStaticModeState(): void {
-	hasBackendServer = false;
 	backendProjectControls.hidden = true;
 	if (!currentProject) {
 		stopPlayback();
@@ -875,7 +868,6 @@ async function refreshProjectList(): Promise<void> {
 		return;
 	}
 
-	hasBackendServer = true;
 	backendProjectControls.hidden = false;
 	projectSelect.replaceChildren();
 
@@ -951,7 +943,7 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
 	document.body.appendChild(a);
 	a.click();
 	a.remove();
-	window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+	window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 async function readHttpErrorDetail(resp: Response): Promise<string> {
@@ -1007,12 +999,6 @@ async function exportCurrentScore(): Promise<void> {
 		statusInfo.textContent = '目前沒有可輸出的樂譜專案';
 		return;
 	}
-	if (!hasBackendServer) {
-		const msg = '純靜態模式暫不支援圖檔輸出（請由 server.py 啟動本機伺服器，或待瀏覽器端輸出功能上線）';
-		exportStatusEl.textContent = msg;
-		statusInfo.textContent = msg;
-		return;
-	}
 	const fmt = exportFormatSelect.value as ExportFormat;
 	const rawDpi = Number(exportDpiSelect.value);
 	const dpi: ExportDpi = rawDpi === 150 || rawDpi === 600 ? rawDpi : 300;
@@ -1035,28 +1021,13 @@ async function exportCurrentScore(): Promise<void> {
 	exportStatusEl.textContent = `正在產出 ${fmt.toUpperCase()}…`;
 	statusInfo.textContent = `正在產出 ${fmt.toUpperCase()}…`;
 	try {
-		const resp = await fetch('/api/export', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(payload),
-		});
-		if (!resp.ok) {
-			const detail = await readHttpErrorDetail(resp);
-			const errMsg = `輸出失敗（${detail}，請確認已重啟新版 server.py）`;
-			exportStatusEl.textContent = errMsg;
-			statusInfo.textContent = errMsg;
-			return;
-		}
-		const blob = await resp.blob();
-		const isZipResp = (resp.headers.get('Content-Type') ?? '').includes('zip');
-		const fallbackName = `${payload.archiveName}.${isZipResp ? 'zip' : fmt}`;
-		const filename = parseDownloadFilename(resp.headers.get('Content-Disposition'), fallbackName);
+		const { blob, filename } = await runBrowserExport(payload);
 		triggerBlobDownload(blob, filename);
 		exportStatusEl.textContent = `已下載：${filename}`;
 		statusInfo.textContent = `已輸出下載：${filename}`;
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
-		const errMsg = `輸出失敗：${msg}（請確認已由 server.py 啟動本機伺服器）`;
+		const errMsg = `輸出失敗：${msg}`;
 		exportStatusEl.textContent = errMsg;
 		statusInfo.textContent = errMsg;
 	} finally {
