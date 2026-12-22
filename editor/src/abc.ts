@@ -1,5 +1,5 @@
 import { resolveLayout } from './styles';
-import { keyAlter } from './theory';
+import { STEPS, STEP_SEMITONES, keyAlter } from './theory';
 import type {
 	CanonicalPitch,
 	DurationValue,
@@ -9,6 +9,11 @@ import type {
 	Part,
 	PartMeasure,
 } from './types';
+
+export interface AbcExportOptions {
+	/** 是否於 ABC 檔頭加入 `%%jianpu 1` 簡譜相容提示指令 */
+	jianpuDirective?: boolean;
+}
 
 export interface AbcEventMapping {
 	measureNo: number;
@@ -27,17 +32,6 @@ export interface AbcConversionResult {
 	/** 倚音事件（"m:v:e"）對應至緊隨其後的本音事件鍵值，供五線譜同步高亮使用 */
 	graceAliases: Record<string, string>;
 }
-
-const LETTERS: ReadonlyArray<CanonicalPitch['step']> = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
-const STEP_SEMITONES: Record<CanonicalPitch['step'], number> = {
-	C: 0,
-	D: 2,
-	E: 4,
-	F: 5,
-	G: 7,
-	A: 9,
-	B: 11,
-};
 
 const ABC_KEYS: Record<number, string> = {
 	[-7]: 'Cb',
@@ -138,7 +132,7 @@ function formatAbcPitch(
 	measureAlters: Map<string, number>,
 	keyAlters: number[],
 ): string {
-	const letterIdx = LETTERS.indexOf(pitch.step);
+	const letterIdx = STEPS.indexOf(pitch.step);
 	const alterKey = `${pitch.step}${pitch.octave}`;
 	const currentAlter = measureAlters.get(alterKey) ?? keyAlters[letterIdx] ?? 0;
 	let acc = '';
@@ -258,6 +252,24 @@ function buildMeasureSlots(globalMeasures: GlobalMeasure[], part: Part): Measure
 	return slots;
 }
 
+function buildBaseHeaderLines(
+	title: string,
+	composer: string,
+	initTime: [number, number],
+	initTempoStr: string,
+	jianpuDirective = false,
+): string[] {
+	const lines = ['X:1', `T:${sanitizeAbcHeaderText(title) || 'Untitled'}`];
+	if (composer) {
+		lines.push(`C:${sanitizeAbcHeaderText(composer)}`);
+	}
+	if (jianpuDirective) {
+		lines.push('%%jianpu 1');
+	}
+	lines.push(`M:${initTime[0]}/${initTime[1]}`, 'L:1/8', `Q:${initTempoStr}`);
+	return lines;
+}
+
 function buildAbcHeader(
 	project: JianpuProject,
 	part: Part,
@@ -267,16 +279,8 @@ function buildAbcHeader(
 	clef: 'treble' | 'bass',
 	maxVoices: number,
 ): string {
-	const titleText = sanitizeAbcHeaderText(
-		part.name ? `${project.meta.title} - ${part.name}` : project.meta.title,
-	);
-	const lines = [
-		'X:1',
-		`T:${titleText || 'Untitled'}`,
-		`M:${initTime[0]}/${initTime[1]}`,
-		'L:1/8',
-		`Q:${initTempoStr}`,
-	];
+	const titleText = part.name ? `${project.meta.title} - ${part.name}` : project.meta.title;
+	const lines = buildBaseHeaderLines(titleText, '', initTime, initTempoStr, false);
 	if (maxVoices > 1) {
 		const voiceNums = Array.from({ length: maxVoices }, (_, idx) => String(idx + 1)).join(' ');
 		lines.push(`%%score (${voiceNums})`);
@@ -415,7 +419,8 @@ function renderVoiceChunk(
 	chunkStart: number,
 	allSlots: MeasureSlot[],
 	voiceIdx: number,
-	maxVoices: number,
+	voicePrefix: string,
+	emitTempo: boolean,
 	vState: VoiceRenderState,
 	cursorStart: number,
 ): {
@@ -424,7 +429,6 @@ function renderVoiceChunk(
 	mappings: AbcEventMapping[];
 	graceAliases: Record<string, string>;
 } {
-	const voicePrefix = maxVoices > 1 ? `[V:${voiceIdx + 1}] ` : '';
 	let lineStr = voicePrefix;
 	const lyricColumns: Array<Map<number, string>> = [];
 	const versesInChunk = new Set<number>();
@@ -452,7 +456,7 @@ function renderVoiceChunk(
 			lineStr += `[K:${abcKeyName(gm.key)}]`;
 			vState.activeKey = gm.key;
 		}
-		if (gm.tempo && voiceIdx === 0) {
+		if (gm.tempo && emitTempo) {
 			const tStr = formatAbcTempo(gm.tempo);
 			if (tStr !== vState.activeTempoStr) {
 				lineStr += `[Q:${tStr}]`;
@@ -546,12 +550,14 @@ export function projectToAbc(project: JianpuProject, partIdx: number): AbcConver
 	for (let chunkStart = 0; chunkStart < slots.length; chunkStart += barsPerLine) {
 		const chunk = slots.slice(chunkStart, chunkStart + barsPerLine);
 		for (let voiceIdx = 0; voiceIdx < maxVoices; voiceIdx++) {
+			const voicePrefix = maxVoices > 1 ? `[V:${voiceIdx + 1}] ` : '';
 			const res = renderVoiceChunk(
 				chunk,
 				chunkStart,
 				slots,
 				voiceIdx,
-				maxVoices,
+				voicePrefix,
+				voiceIdx === 0,
 				voiceStates[voiceIdx]!,
 				cursor,
 			);
@@ -570,4 +576,94 @@ export function projectToAbc(project: JianpuProject, partIdx: number): AbcConver
 		mappings,
 		graceAliases,
 	};
+}
+
+/**
+ * 將整個多部專案檔匯出為標準 ABC 記譜文字（使用 `V:` 區分分部與聲部，並以原譜音高輸出）。
+ * 若 `options.jianpuDirective` 為真，將於檔頭加入 `%%jianpu 1` 指令以相容外掛檢視器。
+ */
+export function projectToFullAbc(project: JianpuProject, options?: AbcExportOptions): string {
+	if (project.parts.length === 0) {
+		const header = ['X:1', `T:${sanitizeAbcHeaderText(project.meta.title) || 'Untitled'}`];
+		if (options?.jianpuDirective) header.push('%%jianpu 1');
+		header.push('M:4/4', 'L:1/8', 'K:C', 'z8 |]');
+		return header.join('\n');
+	}
+
+	const firstGm = project.global.measures[0];
+	const initKey = firstGm?.key ?? 0;
+	const initTime: [number, number] = firstGm?.time ?? [4, 4];
+	const initTempoStr = formatAbcTempo(firstGm?.tempo ?? { beat: '4', bpm: 100 });
+	const barsPerLine = resolveLayout(project.layout).barsPerLine;
+
+	const partPlans = project.parts.map((part, pIdx) => {
+		const clef = inferClef(part);
+		const slots = buildMeasureSlots(project.global.measures, part);
+		let maxVoices = 1;
+		for (const s of slots) {
+			if (s.pm.voices.length > maxVoices) maxVoices = s.pm.voices.length;
+		}
+		const voiceIds = Array.from({ length: maxVoices }, (_, vIdx) =>
+			maxVoices === 1 ? `P${pIdx + 1}` : `P${pIdx + 1}v${vIdx + 1}`,
+		);
+		const voiceStates: VoiceRenderState[] = Array.from({ length: maxVoices }, () => ({
+			activeKey: initKey,
+			activeTime: [initTime[0], initTime[1]],
+			activeTempoStr: initTempoStr,
+		}));
+		return { part, clef, slots, maxVoices, voiceIds, voiceStates };
+	});
+
+	const headerLines = buildBaseHeaderLines(
+		project.meta.title,
+		project.meta.composer,
+		initTime,
+		initTempoStr,
+		options?.jianpuDirective ?? false,
+	);
+
+	const scoreGroups = partPlans.map((plan) =>
+		plan.voiceIds.length === 1 ? plan.voiceIds[0]! : `(${plan.voiceIds.join(' ')})`,
+	);
+	headerLines.push(`%%score ${scoreGroups.join(' ')}`);
+	headerLines.push(`K:${abcKeyName(initKey)}`);
+	for (const plan of partPlans) {
+		const partTitle = sanitizeAbcQuoteText(plan.part.name);
+		for (let vIdx = 0; vIdx < plan.voiceIds.length; vIdx++) {
+			const nameAttr = vIdx === 0 && partTitle ? ` name="${partTitle}"` : '';
+			headerLines.push(`V:${plan.voiceIds[vIdx]!} clef=${plan.clef}${nameAttr}`);
+		}
+	}
+
+	const gms = project.global.measures;
+	const outLines = [...headerLines];
+	let cursor = headerLines.join('\n').length + 1;
+
+	for (let gmIdx = 0; gmIdx < gms.length; gmIdx += barsPerLine) {
+		const startNo = gms[gmIdx]!.no;
+		const endNo = gms[Math.min(gms.length - 1, gmIdx + barsPerLine - 1)]!.no;
+		for (let pIdx = 0; pIdx < partPlans.length; pIdx++) {
+			const plan = partPlans[pIdx]!;
+			const firstIdx = plan.slots.findIndex((s) => s.gm.no >= startNo && s.gm.no <= endNo);
+			if (firstIdx < 0) continue;
+			const chunk = plan.slots.filter((s) => s.gm.no >= startNo && s.gm.no <= endNo);
+			for (let vIdx = 0; vIdx < plan.maxVoices; vIdx++) {
+				const voicePrefix = `[V:${plan.voiceIds[vIdx]!}] `;
+				const res = renderVoiceChunk(
+					chunk,
+					firstIdx,
+					plan.slots,
+					vIdx,
+					voicePrefix,
+					pIdx === 0 && vIdx === 0,
+					plan.voiceStates[vIdx]!,
+					cursor,
+				);
+				outLines.push(...res.lines);
+				cursor = res.nextCursor;
+			}
+		}
+	}
+
+	return outLines.join('\n');
 }

@@ -47,13 +47,20 @@ function makeMinimalValidProject(): Record<string, unknown> {
 }
 
 describe('detectScoreFileKind', () => {
-	it('recognizes .enc, .pdf, and .json case-insensitively', () => {
+	it('recognizes .enc, .pdf, .json, .abc, .musicxml/.xml/.mxl, and .mid/.midi case-insensitively', () => {
 		expect(detectScoreFileKind('song.enc')).toBe('enc');
 		expect(detectScoreFileKind('SONG.ENC')).toBe('enc');
 		expect(detectScoreFileKind('score.pdf')).toBe('pdf');
 		expect(detectScoreFileKind('SCORE.PDF')).toBe('pdf');
 		expect(detectScoreFileKind('score.jianpu.json')).toBe('json');
 		expect(detectScoreFileKind('score.JSON')).toBe('json');
+		expect(detectScoreFileKind('tune.abc')).toBe('abc');
+		expect(detectScoreFileKind('TUNE.ABC')).toBe('abc');
+		expect(detectScoreFileKind('star.musicxml')).toBe('musicxml');
+		expect(detectScoreFileKind('star.XML')).toBe('musicxml');
+		expect(detectScoreFileKind('star.MXL')).toBe('musicxml');
+		expect(detectScoreFileKind('star.mid')).toBe('midi');
+		expect(detectScoreFileKind('STAR.MIDI')).toBe('midi');
 		expect(detectScoreFileKind('notes.txt')).toBeNull();
 		expect(detectScoreFileKind('')).toBeNull();
 	});

@@ -1,6 +1,6 @@
 import type { JianpuProject, ProjectLayout } from './types';
 
-export type ScoreFileKind = 'enc' | 'json' | 'pdf';
+export type ScoreFileKind = 'enc' | 'pdf' | 'json' | 'abc' | 'musicxml' | 'midi';
 
 export interface ProjectListItem {
 	name: string;
@@ -18,12 +18,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** 依副檔名辨識瀏覽器端可開啟的樂譜／專案檔類型（`.enc`、`.pdf` 或 `.json`）。 */
+/** 依副檔名辨識瀏覽器端可開啟的樂譜／專案檔類型（`.enc`、`.pdf`、`.json`、`.abc`、`.musicxml`/`.xml`/`.mxl`、`.mid`/`.midi`）。 */
 export function detectScoreFileKind(filename: string): ScoreFileKind | null {
 	const lower = filename.trim().toLowerCase();
 	if (lower.endsWith('.enc')) return 'enc';
 	if (lower.endsWith('.pdf')) return 'pdf';
 	if (lower.endsWith('.json')) return 'json';
+	if (lower.endsWith('.abc')) return 'abc';
+	if (lower.endsWith('.musicxml') || lower.endsWith('.xml') || lower.endsWith('.mxl')) return 'musicxml';
+	if (lower.endsWith('.mid') || lower.endsWith('.midi')) return 'midi';
 	return null;
 }
 

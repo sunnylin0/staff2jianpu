@@ -51,6 +51,7 @@ import {
 	renderPartPagesSvg,
 	setPartJianpuKeySegment,
 } from './jianpu';
+import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import { buildPlaybackTimeline, ScorePlayer, type PlaybackCursorSlice, type PlayerState } from './playback';
 import { detectScoreFileKind, isBackendProjectsPayload, parseJianpuProjectJson } from './project-io';
 import {
@@ -154,6 +155,17 @@ const exportScopeSelect = document.getElementById('export-scope-select') as HTML
 const exportIncludeStaffChk = document.getElementById('export-include-staff-chk') as HTMLInputElement;
 const exportDownloadBtn = document.getElementById('export-download-btn') as HTMLButtonElement;
 const exportStatusEl = document.getElementById('export-status') as HTMLSpanElement;
+const exportAbcJianpuChk = document.getElementById('export-abc-jianpu-chk') as HTMLInputElement;
+const exportMusicXmlBtn = document.getElementById('export-musicxml-btn') as HTMLButtonElement;
+const exportAbcBtn = document.getElementById('export-abc-btn') as HTMLButtonElement;
+const exportMidiBtn = document.getElementById('export-midi-btn') as HTMLButtonElement;
+const midiImportDialog = document.getElementById('midi-import-dialog') as HTMLDialogElement;
+const midiImportForm = document.getElementById('midi-import-form') as HTMLFormElement;
+const midiImportTitle = document.getElementById('midi-import-title') as HTMLElement;
+const midiKeyHint = document.getElementById('midi-key-hint') as HTMLElement;
+const midiQuantizeSelect = document.getElementById('midi-quantize-select') as HTMLSelectElement;
+const midiKeySelect = document.getElementById('midi-key-select') as HTMLSelectElement;
+const midiCancelBtn = document.getElementById('midi-cancel-btn') as HTMLButtonElement;
 
 const templateNameInput = document.getElementById('template-name-input') as HTMLInputElement;
 const saveTemplateBtn = document.getElementById('save-template-btn') as HTMLButtonElement;
@@ -808,19 +820,77 @@ async function openProject(path: string): Promise<void> {
 	}
 }
 
+function promptMidiImportDialog(
+	filename: string,
+	preview: MidiImportResult,
+): Promise<{ quantize: MidiQuantizeUnit; keyOverride: number } | null> {
+	midiImportTitle.textContent = `匯入 MIDI：${filename}`;
+	const keyLabel = keySignatureLabel(preview.inferredKey);
+	midiKeyHint.textContent = preview.hasExplicitKey
+		? `偵測到內嵌調號「${keyLabel}」，可調整量化單位與調號：`
+		: `此 MIDI 檔缺少調號事件（Key Signature），系統依音高分布推測為「${keyLabel}」，請確認或調整後套用：`;
+
+	midiKeySelect.replaceChildren();
+	for (let k = -7; k <= 7; k++) {
+		const opt = document.createElement('option');
+		opt.value = String(k);
+		opt.textContent = keySignatureLabel(k);
+		midiKeySelect.appendChild(opt);
+	}
+	midiKeySelect.value = String(preview.inferredKey);
+	midiQuantizeSelect.value = '16';
+
+	return new Promise((resolve) => {
+		let settled = false;
+		const cleanup = (): void => {
+			midiImportForm.removeEventListener('submit', onSubmit);
+			midiCancelBtn.removeEventListener('click', onCancel);
+			midiImportDialog.removeEventListener('cancel', onCancel);
+		};
+		const onSubmit = (e: SubmitEvent): void => {
+			e.preventDefault();
+			if (settled) return;
+			settled = true;
+			cleanup();
+			midiImportDialog.close();
+			const q = midiQuantizeSelect.value;
+			const quantize: MidiQuantizeUnit = q === '8' || q === '8t' ? q : '16';
+			const keyOverride = Number.parseInt(midiKeySelect.value, 10);
+			resolve({
+				quantize,
+				keyOverride: Number.isFinite(keyOverride) ? keyOverride : preview.inferredKey,
+			});
+		};
+		const onCancel = (): void => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			if (midiImportDialog.open) midiImportDialog.close();
+			resolve(null);
+		};
+		midiImportForm.addEventListener('submit', onSubmit);
+		midiCancelBtn.addEventListener('click', onCancel);
+		midiImportDialog.addEventListener('cancel', onCancel);
+		midiImportDialog.showModal();
+	});
+}
+
 async function importLocalScoreFile(file: File): Promise<void> {
 	const kind = detectScoreFileKind(file.name);
 	if (!kind) {
-		statusInfo.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc、.pdf 或 .json 檔案）`;
+		statusInfo.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc、.pdf、.json、.musicxml、.mxl、.abc 或 .mid 檔案）`;
 		return;
 	}
 	const token = ++loadSeq;
-	statusInfo.textContent =
-		kind === 'enc'
-			? `解析 Encore 5 樂譜：${file.name}…`
-			: kind === 'pdf'
-				? `解析 Encore PDF 樂譜：${file.name}…`
-				: `讀取簡譜專案檔：${file.name}…`;
+	const statusMessages: Record<typeof kind, string> = {
+		enc: `解析 Encore 5 樂譜：${file.name}…`,
+		pdf: `解析 Encore PDF 樂譜：${file.name}…`,
+		json: `讀取簡譜專案檔：${file.name}…`,
+		abc: `解析 ABC 樂譜：${file.name}…`,
+		musicxml: `解析 MusicXML 樂譜：${file.name}…`,
+		midi: `解析 MIDI 樂譜：${file.name}…`,
+	};
+	statusInfo.textContent = statusMessages[kind];
 	try {
 		if (kind === 'enc') {
 			const buf = await file.arrayBuffer();
@@ -835,6 +905,45 @@ async function importLocalScoreFile(file: File): Promise<void> {
 			const project = await runBrowserPdfImport(new Uint8Array(buf), file.name);
 			if (token !== loadSeq) return;
 			applyLoadedProject(project, `本機 PDF（${file.name}）`, '');
+			return;
+		}
+		if (kind === 'abc') {
+			const text = await file.text();
+			if (token !== loadSeq) return;
+			const { abcToProject } = await import('./abc-import');
+			const project = await abcToProject(text, file.name);
+			if (token !== loadSeq) return;
+			applyLoadedProject(project, `本機 ABC（${file.name}）`, '');
+			return;
+		}
+		if (kind === 'musicxml') {
+			const buf = await file.arrayBuffer();
+			if (token !== loadSeq) return;
+			const { musicXmlBytesToProject } = await import('./musicxml');
+			const project = musicXmlBytesToProject(new Uint8Array(buf), file.name);
+			applyLoadedProject(project, `本機 MusicXML（${file.name}）`, '');
+			return;
+		}
+		if (kind === 'midi') {
+			const buf = await file.arrayBuffer();
+			if (token !== loadSeq) return;
+			const bytes = new Uint8Array(buf);
+			const { midiBytesToProject } = await import('./midi');
+			const preview = midiBytesToProject(bytes, { quantize: '16' }, file.name);
+			const choice = await promptMidiImportDialog(file.name, preview);
+			if (!choice || token !== loadSeq) {
+				statusInfo.textContent = `已取消匯入 ${file.name}`;
+				return;
+			}
+			const finalRes =
+				choice.quantize === '16' && choice.keyOverride === preview.inferredKey
+					? preview
+					: midiBytesToProject(
+							bytes,
+							{ quantize: choice.quantize, keyOverride: choice.keyOverride },
+							file.name,
+						);
+			applyLoadedProject(finalRes.project, `本機 MIDI（${file.name}）`, '');
 			return;
 		}
 		const text = await file.text();
@@ -855,10 +964,10 @@ function applyStaticModeState(): void {
 		syncPartControls(null);
 		void syncStaffView();
 		metaBadge.textContent = '純靜態模式';
-		statusInfo.textContent = '純靜態模式：請開啟或拖放 .enc / .pdf / .json 檔案';
+		statusInfo.textContent = '純靜態模式：請開啟或拖放 .enc / .pdf / .musicxml / .abc / .mid / .json 檔案';
 		beatIssuesEl.replaceChildren();
 		canvas.innerHTML =
-			'<div class="empty-hint">目前為純前端靜態模式（無後台伺服器）。<br />請點擊上方「開啟 .enc / .pdf / .json」或將 <code>.enc</code>、<code>.pdf</code>、<code>.jianpu.json</code> 檔案拖放至此視窗；編輯後按「儲存專案」可下載 <code>.jianpu.json</code>。</div>';
+			'<div class="empty-hint">目前為純前端靜態模式（無後台伺服器）。<br />請點擊上方「開啟樂譜／專案」或將 <code>.enc</code>、<code>.pdf</code>、<code>.musicxml</code>、<code>.mxl</code>、<code>.abc</code>、<code>.mid</code>、<code>.jianpu.json</code> 檔案拖放至此視窗；編輯後按「儲存專案」可下載 <code>.jianpu.json</code>。</div>';
 	}
 }
 
@@ -1208,6 +1317,53 @@ exportDownloadBtn.addEventListener('click', () => {
 	void exportCurrentScore();
 });
 syncExportOptionVisibility();
+
+async function exportExchangeFormat(fmt: 'musicxml' | 'abc' | 'mid'): Promise<void> {
+	if (!currentProject) {
+		statusInfo.textContent = '目前沒有可匯出的樂譜專案';
+		return;
+	}
+	const baseName = currentProject.meta.title?.trim() || 'score';
+	try {
+		if (fmt === 'musicxml') {
+			const { projectToMusicXml } = await import('./musicxml');
+			const xml = projectToMusicXml(currentProject);
+			const fname = `${baseName}.musicxml`;
+			triggerBlobDownload(
+				new Blob([xml], { type: 'application/vnd.recordare.musicxml+xml;charset=utf-8' }),
+				fname,
+			);
+			statusInfo.textContent = `已匯出 MusicXML：${fname}`;
+			return;
+		}
+		if (fmt === 'abc') {
+			const { projectToFullAbc } = await import('./abc');
+			const abcText = projectToFullAbc(currentProject, { jianpuDirective: exportAbcJianpuChk.checked });
+			const fname = `${baseName}.abc`;
+			triggerBlobDownload(new Blob([abcText], { type: 'text/plain;charset=utf-8' }), fname);
+			statusInfo.textContent = `已匯出 ABC：${fname}`;
+			return;
+		}
+		const { projectToMidiBytes } = await import('./midi');
+		const bytes = projectToMidiBytes(currentProject);
+		const fname = `${baseName}.mid`;
+		triggerBlobDownload(new Blob([new Uint8Array(bytes)], { type: 'audio/midi' }), fname);
+		statusInfo.textContent = `已匯出 MIDI：${fname}`;
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		statusInfo.textContent = `匯出失敗：${msg}`;
+	}
+}
+
+exportMusicXmlBtn.addEventListener('click', () => {
+	void exportExchangeFormat('musicxml');
+});
+exportAbcBtn.addEventListener('click', () => {
+	void exportExchangeFormat('abc');
+});
+exportMidiBtn.addEventListener('click', () => {
+	void exportExchangeFormat('mid');
+});
 
 saveTemplateBtn.addEventListener('click', () => {
 	if (!currentProject) return;

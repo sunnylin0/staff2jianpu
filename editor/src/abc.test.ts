@@ -1,6 +1,7 @@
 import abcjs from 'abcjs';
 import { describe, expect, it } from 'vitest';
-import { projectToAbc } from './abc';
+import { projectToAbc, projectToFullAbc } from './abc';
+import { abcToProject } from './abc-import';
 import type { GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 
 function evNote(
@@ -433,5 +434,147 @@ describe('Ticket 06 — abcjs 離線相容性驗證 (Seam 2)', () => {
 			});
 		// 即使含圓滑線 (C1/2、倚音+休止歌詞 {D} "_吸"z/2)，區間重疊仍精準對應 0, 2, 3
 		expect(matched).toEqual([0, 2, 3]);
+	});
+});
+
+describe('Ticket 08 — ABC 雙向匯出與匯入 (Seam 1)', () => {
+	it('支援 %%jianpu 1 指令與多分部 V: 匯出，且 abcToProject 匯入時正確略過 %%jianpu 並還原原譜音高與歌詞', async () => {
+		const gms: GlobalMeasure[] = [
+			{
+				no: 1,
+				time: [4, 4],
+				key: 0,
+				tempo: { beat: '4', bpm: 92 },
+				barLeft: 'normal',
+				barRight: 'normal',
+				volta: null,
+				section: null,
+			},
+			{
+				no: 2,
+				time: [3, 4],
+				key: 2, // 轉 D 大調
+				tempo: null,
+				barLeft: 'normal',
+				barRight: 'final',
+				volta: null,
+				section: null,
+			},
+		];
+		const proj: JianpuProject = {
+			format: 'jianpu-project',
+			version: 1,
+			meta: { title: 'ABC雙向測試', composer: '測試者', source: 'abc.test', sourceApp: 'test' },
+			global: { measures: gms },
+			parts: [
+				{
+					id: 'vocal',
+					name: '人聲',
+					octaveBase: 'C4',
+					octaveShift: 0,
+					jianpuKey: [{ from: 1, mode: 'fixed', key: 0 }],
+					measures: [
+						{
+							no: 1,
+							multiRest: null,
+							voices: [
+								{
+									events: [
+										evNote('C', 4, 0, '4', {
+											lyrics: [
+												{ verse: 1, text: '春', syllabic: 'single' },
+												{ verse: 2, text: 'hap', syllabic: 'begin' },
+											],
+										}),
+										evNote('D', 4, 0, '4', {
+											lyrics: [
+												{ verse: 1, text: '風', syllabic: 'single' },
+												{ verse: 2, text: 'py', syllabic: 'end' },
+											],
+										}),
+										evNote('E', 4, 0, '2', {
+											slurStart: ['s1'],
+											lyrics: [{ verse: 1, text: '吹', syllabic: 'single' }],
+										}),
+									],
+								},
+							],
+							dynamics: [],
+							texts: [],
+						},
+						{
+							no: 2,
+							multiRest: null,
+							voices: [
+								{
+									events: [
+										evNote('F', 4, 1, '4', { slurEnd: ['s1'] }),
+										evNote('F', 4, 0, '4'), // 臨時還原 F4
+										evRest('4'),
+									],
+								},
+							],
+							dynamics: [],
+							texts: [],
+						},
+					],
+				},
+				{
+					id: 'piano',
+					name: '鋼琴',
+					octaveBase: 'C4',
+					octaveShift: 0,
+					jianpuKey: [{ from: 1, mode: 'follow' }],
+					measures: [
+						{
+							no: 1,
+							multiRest: null,
+							voices: [{ events: [evNote('C', 3, 0, '2'), evNote('G', 3, 0, '2')] }],
+							dynamics: [],
+							texts: [],
+						},
+						{
+							no: 2,
+							multiRest: null,
+							voices: [{ events: [evNote('D', 3, 0, '2', { dots: 1 })] }],
+							dynamics: [],
+							texts: [],
+						},
+					],
+				},
+			],
+			texts: [],
+			styles: {},
+			layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+		};
+
+		const abcText = projectToFullAbc(proj, { jianpuDirective: true });
+		expect(abcText).toContain('%%jianpu 1');
+		expect(abcText).toContain('V:');
+
+		const roundTripped = await abcToProject(abcText, 'roundtrip.abc');
+		expect(roundTripped.meta.title).toContain('ABC雙向測試');
+		expect(roundTripped.global.measures).toHaveLength(2);
+		expect(roundTripped.global.measures[0]!.key).toBe(0);
+		expect(roundTripped.global.measures[0]!.time).toEqual([4, 4]);
+		expect(roundTripped.global.measures[1]!.key).toBe(2);
+		expect(roundTripped.global.measures[1]!.time).toEqual([3, 4]);
+		expect(roundTripped.parts).toHaveLength(2);
+		expect(roundTripped.parts[0]!.name).toBe('人聲');
+		expect(roundTripped.parts[1]!.name).toBe('鋼琴');
+		expect(roundTripped.parts[0]!.measures[0]!.voices[0]!.events.map((e) => e.pitches[0])).toEqual([
+			{ step: 'C', octave: 4, alter: 0 },
+			{ step: 'D', octave: 4, alter: 0 },
+			{ step: 'E', octave: 4, alter: 0 },
+		]);
+		expect(roundTripped.parts[0]!.measures[1]!.voices[0]!.events.map((e) => e.pitches[0])).toEqual([
+			{ step: 'F', octave: 4, alter: 1 },
+			{ step: 'F', octave: 4, alter: 0 },
+			undefined,
+		]);
+		expect(roundTripped.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics).toEqual([
+			{ verse: 1, text: '春', syllabic: 'single' },
+			{ verse: 2, text: 'hap', syllabic: 'begin' },
+		]);
 	});
 });

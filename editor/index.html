@@ -17,8 +17,8 @@
         <button id="open-path-btn" type="button">開啟</button>
         <button id="reload-btn" type="button">重新整理</button>
       </span>
-      <button id="import-enc-btn" type="button">開啟 .enc / .pdf / .json</button>
-      <input id="enc-file-input" type="file" accept=".enc,.pdf,.json" hidden />
+      <button id="import-enc-btn" type="button" title="支援 .enc / .pdf / .json / .musicxml / .mxl / .abc / .mid">開啟樂譜／專案</button>
+      <input id="enc-file-input" type="file" accept=".enc,.pdf,.json,.abc,.musicxml,.xml,.mxl,.mid,.midi" hidden />
       <button id="save-project-btn" type="button">儲存專案</button>
       <button id="undo-btn" type="button" disabled title="復原 (Ctrl+Z)">復原</button>
       <button id="redo-btn" type="button" disabled title="重做 (Ctrl+Y)">重做</button>
@@ -213,6 +213,18 @@
         </section>
 
         <section class="panel-section">
+          <h3>匯出交換格式</h3>
+          <div class="panel-row inline-checks">
+            <label><input id="export-abc-jianpu-chk" type="checkbox" /> ABC 加入 %%jianpu 1 指令</label>
+          </div>
+          <div class="inline-pair">
+            <button id="export-musicxml-btn" type="button">匯出 .musicxml</button>
+            <button id="export-abc-btn" type="button">匯出 .abc</button>
+            <button id="export-midi-btn" type="button">匯出 .mid</button>
+          </div>
+        </section>
+
+        <section class="panel-section">
           <h3>樣式範本</h3>
           <div class="inline-pair">
             <input id="template-name-input" type="text" placeholder="範本名稱（如 大字版）" />
@@ -316,6 +328,28 @@
       <span id="inline-edit-label" class="inline-edit-label">第 1 段歌詞</span>
       <input id="inline-edit-input" type="text" autocomplete="off" />
     </div>
+    <dialog id="midi-import-dialog" class="midi-dialog">
+      <form id="midi-import-form" method="dialog">
+        <h3 id="midi-import-title">匯入 MIDI 設定</h3>
+        <p id="midi-key-hint" class="midi-hint"></p>
+        <label class="panel-row">
+          <span>最小量化單位</span>
+          <select id="midi-quantize-select">
+            <option value="16" selected>十六分音符（預設）</option>
+            <option value="8">八分音符</option>
+            <option value="8t">三連音（含八分）</option>
+          </select>
+        </label>
+        <label class="panel-row">
+          <span>原譜調號</span>
+          <select id="midi-key-select"></select>
+        </label>
+        <div class="midi-dialog-actions">
+          <button id="midi-cancel-btn" type="button">取消</button>
+          <button id="midi-confirm-btn" type="submit">確認匯入</button>
+        </div>
+      </form>
+    </dialog>
     <footer id="status-bar" class="status-bar">
       <span id="status-info">準備就緒</span>
       <div id="beat-issues" class="beat-issues"></div>

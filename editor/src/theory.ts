@@ -1,8 +1,57 @@
-import type { CanonicalPitch, JianpuKeySegment, Part } from './types';
+import type { CanonicalPitch, DurationValue, JianpuKeySegment, Part } from './types';
 
-const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const;
+export const STEPS: ReadonlyArray<CanonicalPitch['step']> = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+export const STEP_SEMITONES: Record<CanonicalPitch['step'], number> = {
+	C: 0,
+	D: 2,
+	E: 4,
+	F: 5,
+	G: 7,
+	A: 9,
+	B: 11,
+};
+
+const LETTERS = STEPS;
 const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]; // F C G D A E B
 const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]; // B E A D G C F
+
+const WHOLE_DURATION_TABLE: ReadonlyArray<{ frac: number; duration: DurationValue; dots: 0 | 1 | 2 }> = [
+	{ frac: 1.75, duration: '1', dots: 2 },
+	{ frac: 1.5, duration: '1', dots: 1 },
+	{ frac: 1, duration: '1', dots: 0 },
+	{ frac: 0.875, duration: '2', dots: 2 },
+	{ frac: 0.75, duration: '2', dots: 1 },
+	{ frac: 0.5, duration: '2', dots: 0 },
+	{ frac: 0.4375, duration: '4', dots: 2 },
+	{ frac: 0.375, duration: '4', dots: 1 },
+	{ frac: 0.25, duration: '4', dots: 0 },
+	{ frac: 0.21875, duration: '8', dots: 2 },
+	{ frac: 0.1875, duration: '8', dots: 1 },
+	{ frac: 0.125, duration: '8', dots: 0 },
+	{ frac: 0.109375, duration: '16', dots: 2 },
+	{ frac: 0.09375, duration: '16', dots: 1 },
+	{ frac: 0.0625, duration: '16', dots: 0 },
+	{ frac: 0.046875, duration: '32', dots: 1 },
+	{ frac: 0.03125, duration: '32', dots: 0 },
+	{ frac: 0.015625, duration: '64', dots: 0 },
+];
+
+/** 將相對於全音符的時值比例（如 `0.25` = 四分音符）對應至最接近的 `DurationValue` 與附點數。 */
+export function wholeFractionToDuration(frac: number): { duration: DurationValue; dots: 0 | 1 | 2 } {
+	if (!Number.isFinite(frac) || frac <= 0) {
+		return { duration: '8', dots: 0 };
+	}
+	let best = WHOLE_DURATION_TABLE[0]!;
+	let bestDiff = Infinity;
+	for (const item of WHOLE_DURATION_TABLE) {
+		const diff = Math.abs(item.frac - frac);
+		if (diff < bestDiff) {
+			bestDiff = diff;
+			best = item;
+		}
+	}
+	return { duration: best.duration, dots: best.dots };
+}
 
 export const KEY_TONICS: Record<number, { letter: number; label: string }> = {
 	0: { letter: 0, label: 'C' },
