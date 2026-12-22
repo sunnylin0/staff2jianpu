@@ -34,6 +34,13 @@ import {
 } from './editor';
 import { parseEncToProject } from './enc';
 import {
+	buildExportPayload,
+	parseDownloadFilename,
+	type ExportDpi,
+	type ExportFormat,
+	type ExportScope,
+} from './export';
+import {
 	DEFAULT_PAGE_TEXT_X,
 	DEFAULT_PAGE_TEXT_Y,
 	formatLyricDisplayText,
@@ -129,6 +136,15 @@ const lineGapNum = document.getElementById('line-gap-num') as HTMLInputElement;
 const lyricSpacingNum = document.getElementById('lyric-spacing-num') as HTMLInputElement;
 const measureNoPositionSelect = document.getElementById('measure-no-position-select') as HTMLSelectElement;
 const measureNoEnclosureSelect = document.getElementById('measure-no-enclosure-select') as HTMLSelectElement;
+
+const exportFormatSelect = document.getElementById('export-format-select') as HTMLSelectElement;
+const exportDpiRow = document.getElementById('export-dpi-row') as HTMLElement;
+const exportDpiSelect = document.getElementById('export-dpi-select') as HTMLSelectElement;
+const exportSvgOutlineRow = document.getElementById('export-svg-outline-row') as HTMLElement;
+const exportSvgOutlineChk = document.getElementById('export-svg-outline-chk') as HTMLInputElement;
+const exportScopeSelect = document.getElementById('export-scope-select') as HTMLSelectElement;
+const exportIncludeStaffChk = document.getElementById('export-include-staff-chk') as HTMLInputElement;
+const exportDownloadBtn = document.getElementById('export-download-btn') as HTMLButtonElement;
 
 const templateNameInput = document.getElementById('template-name-input') as HTMLInputElement;
 const saveTemplateBtn = document.getElementById('save-template-btn') as HTMLButtonElement;
@@ -839,6 +855,26 @@ function commitLayoutChange(): void {
 	renderCurrentPart();
 }
 
+function triggerBlobDownload(blob: Blob, filename: string): void {
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = filename;
+	a.click();
+	URL.revokeObjectURL(url);
+}
+
+async function readHttpErrorDetail(resp: Response): Promise<string> {
+	let detail = `HTTP ${resp.status}`;
+	try {
+		const errJson = (await resp.json()) as { error?: string };
+		if (errJson.error) detail = `${detail} - ${errJson.error}`;
+	} catch {
+		// 忽略非 JSON 錯誤回應
+	}
+	return detail;
+}
+
 async function saveCurrentProject(): Promise<void> {
 	if (!currentProject) {
 		statusInfo.textContent = '目前沒有可儲存的專案檔';
@@ -853,13 +889,7 @@ async function saveCurrentProject(): Promise<void> {
 				body: payload,
 			});
 			if (!resp.ok) {
-				let detail = `HTTP ${resp.status}`;
-				try {
-					const errJson = (await resp.json()) as { error?: string };
-					if (errJson.error) detail = `${detail} - ${errJson.error}`;
-				} catch {
-					// 忽略非 JSON 錯誤回應
-				}
+				const detail = await readHttpErrorDetail(resp);
 				statusInfo.textContent = `儲存失敗（${detail}）：${currentDiskPath}`;
 				return;
 			}
@@ -871,14 +901,64 @@ async function saveCurrentProject(): Promise<void> {
 		return;
 	}
 
-	const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
-	const url = URL.createObjectURL(blob);
-	const a = document.createElement('a');
-	a.href = url;
-	a.download = `${currentProject.meta.title || 'score'}.jianpu.json`;
-	a.click();
-	URL.revokeObjectURL(url);
-	statusInfo.textContent = `已下載專案檔：${a.download}`;
+	const fname = `${currentProject.meta.title || 'score'}.jianpu.json`;
+	triggerBlobDownload(new Blob([payload], { type: 'application/json;charset=utf-8' }), fname);
+	statusInfo.textContent = `已下載專案檔：${fname}`;
+}
+
+function syncExportOptionVisibility(): void {
+	const fmt = exportFormatSelect.value as ExportFormat;
+	exportDpiRow.hidden = fmt !== 'png' && fmt !== 'jpg';
+	exportSvgOutlineRow.hidden = fmt !== 'svg';
+}
+
+async function exportCurrentScore(): Promise<void> {
+	if (!currentProject) {
+		statusInfo.textContent = '目前沒有可輸出的樂譜專案';
+		return;
+	}
+	const fmt = exportFormatSelect.value as ExportFormat;
+	const rawDpi = Number(exportDpiSelect.value);
+	const dpi: ExportDpi = rawDpi === 150 || rawDpi === 600 ? rawDpi : 300;
+	const svgOutline = exportSvgOutlineChk.checked;
+	const scope = (exportScopeSelect.value === 'all' ? 'all' : 'current') as ExportScope;
+	const payload = buildExportPayload(currentProject, activePartIndex(), {
+		format: fmt,
+		dpi,
+		svgOutline,
+		scope,
+		includeStaff: exportIncludeStaffChk.checked && !exportIncludeStaffChk.disabled,
+	});
+	if (payload.items.length === 0) {
+		statusInfo.textContent = '目前沒有可輸出的分部頁面';
+		return;
+	}
+
+	exportDownloadBtn.disabled = true;
+	statusInfo.textContent = `正在產出 ${fmt.toUpperCase()}…`;
+	try {
+		const resp = await fetch('/api/export', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(payload),
+		});
+		if (!resp.ok) {
+			const detail = await readHttpErrorDetail(resp);
+			statusInfo.textContent = `輸出失敗（${detail}，請確認已由 server.py 啟動本機伺服器）`;
+			return;
+		}
+		const blob = await resp.blob();
+		const isZipResp = (resp.headers.get('Content-Type') ?? '').includes('zip');
+		const fallbackName = `${payload.archiveName}.${isZipResp ? 'zip' : fmt}`;
+		const filename = parseDownloadFilename(resp.headers.get('Content-Disposition'), fallbackName);
+		triggerBlobDownload(blob, filename);
+		statusInfo.textContent = `已輸出下載：${filename}`;
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		statusInfo.textContent = `輸出失敗：${msg}（請確認已由 server.py 啟動本機伺服器）`;
+	} finally {
+		exportDownloadBtn.disabled = false;
+	}
 }
 
 projectSelect.addEventListener('change', () => {
@@ -1034,6 +1114,12 @@ clearSingleSizeBtn.addEventListener('click', () => {
 ].forEach((el) => {
 	el.addEventListener('change', commitLayoutChange);
 });
+
+exportFormatSelect.addEventListener('change', syncExportOptionVisibility);
+exportDownloadBtn.addEventListener('click', () => {
+	void exportCurrentScore();
+});
+syncExportOptionVisibility();
 
 saveTemplateBtn.addEventListener('click', () => {
 	if (!currentProject) return;

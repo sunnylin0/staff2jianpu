@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from staff2jianpu.export import ExportItem, ExportValidationError, export_bundle
+
 _SKIP_DIRS = {'.git', '.mypy_cache', '.pytest_cache', '.ruff_cache', '.scratch', '.venv', 'dist', 'node_modules'}
 
 
@@ -68,6 +70,85 @@ class JianpuHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_binary(self, status: HTTPStatus, mime: str, data: bytes, filename: str) -> None:
+        ascii_name = ''.join(ch if 32 <= ord(ch) < 127 and ch not in '"\\' else '_' for ch in filename) or 'export'
+        encoded_name = urllib.parse.quote(filename, safe='')
+        self.send_response(status)
+        self.send_header('Content-Type', mime)
+        self.send_header('Content-Disposition', f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded_name}")
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read_json_body(self, max_bytes: int) -> dict[str, Any] | None:
+        try:
+            length = int(self.headers.get('Content-Length') or '0')
+        except ValueError:
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': 'Content-Length 格式錯誤'})
+            return None
+        if length <= 0 or length > max_bytes:
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': '請求內容大小超出限制'})
+            return None
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode('utf-8'))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': 'JSON 格式無效'})
+            return None
+        if not isinstance(data, dict):
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': '請求主體必須為 JSON 物件'})
+            return None
+        return data
+
+    def _handle_export(self) -> None:
+        """處理 POST /api/export：驗證 SVG 與格式參數後呼叫 PyMuPDF 管線回傳圖檔或壓縮包。"""
+        data = self._read_json_body(50 * 1024 * 1024)
+        if data is None:
+            return
+        fmt = data.get('format')
+        dpi = data.get('dpi', 300)
+        svg_outline = bool(data.get('svgOutline', False))
+        archive_name = str(data.get('archiveName') or 'jianpu_export')
+        raw_items = data.get('items')
+        if not isinstance(raw_items, list) or not raw_items:
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': '缺少有效的輸出分部項目'})
+            return
+
+        items: list[ExportItem] = []
+        for entry in raw_items:
+            if not isinstance(entry, dict):
+                self._send_json(HTTPStatus.BAD_REQUEST, {'error': '輸出分部項目格式無效'})
+                return
+            name = str(entry.get('name') or 'part')
+            svgs = entry.get('svgs')
+            staff_svgs = entry.get('staffSvgs')
+            if not isinstance(svgs, list) or not all(isinstance(s, str) for s in svgs):
+                self._send_json(HTTPStatus.BAD_REQUEST, {'error': '輸出頁面須為 SVG 字串陣列'})
+                return
+            if staff_svgs is not None and (
+                not isinstance(staff_svgs, list) or not all(isinstance(s, str) for s in staff_svgs)
+            ):
+                self._send_json(HTTPStatus.BAD_REQUEST, {'error': '五線譜頁面須為 SVG 字串陣列'})
+                return
+            items.append(ExportItem(name=name, svgs=svgs, staff_svgs=staff_svgs))
+
+        if not isinstance(dpi, int) or isinstance(dpi, bool):
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': 'dpi 必須為整數（150、300 或 600）'})
+            return
+        try:
+            res = export_bundle(
+                items,
+                fmt=fmt,  # type: ignore[arg-type]
+                dpi=dpi,
+                svg_outline=svg_outline,
+                archive_name=archive_name,
+            )
+        except ExportValidationError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {'error': str(exc)})
+            return
+        self._send_binary(HTTPStatus.OK, res.mime, res.data, res.filename)
+
     def _send_file(self, path: Path) -> None:
         if not path.is_file():
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -111,8 +192,11 @@ class JianpuHandler(BaseHTTPRequestHandler):
         self._send_file(static_target)
 
     def do_POST(self) -> None:
-        """處理 POST /api/project，驗證路徑與格式後將更新後的專案檔寫回磁碟。"""
+        """處理 POST /api/export 與 POST /api/project。"""
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == '/api/export':
+            self._handle_export()
+            return
         if parsed.path != '/api/project':
             self._send_json(HTTPStatus.NOT_FOUND, {'error': '不支援的 API 路徑'})
             return
@@ -134,21 +218,10 @@ class JianpuHandler(BaseHTTPRequestHandler):
             if not isinstance(existing, dict) or existing.get('format') != 'jianpu-project':
                 self._send_json(HTTPStatus.FORBIDDEN, {'error': '禁止覆寫非 jianpu-project 檔案'})
                 return
-        try:
-            length = int(self.headers.get('Content-Length') or '0')
-        except ValueError:
-            self._send_json(HTTPStatus.BAD_REQUEST, {'error': 'Content-Length 格式錯誤'})
+        data = self._read_json_body(20 * 1024 * 1024)
+        if data is None:
             return
-        if length <= 0 or length > 20 * 1024 * 1024:
-            self._send_json(HTTPStatus.BAD_REQUEST, {'error': '請求內容大小超出限制'})
-            return
-        raw = self.rfile.read(length)
-        try:
-            data = json.loads(raw.decode('utf-8'))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self._send_json(HTTPStatus.BAD_REQUEST, {'error': 'JSON 格式無效'})
-            return
-        if not isinstance(data, dict) or data.get('format') != 'jianpu-project':
+        if data.get('format') != 'jianpu-project':
             self._send_json(HTTPStatus.BAD_REQUEST, {'error': '不是有效的 jianpu-project 專案檔'})
             return
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -146,6 +146,45 @@
         </section>
 
         <section class="panel-section">
+          <h3>輸出圖檔</h3>
+          <label class="panel-row">
+            <span>格式</span>
+            <select id="export-format-select">
+              <option value="pdf">PDF（子集字型）</option>
+              <option value="png">PNG（點陣圖）</option>
+              <option value="jpg">JPG（白底點陣圖）</option>
+              <option value="svg">SVG（向量圖）</option>
+            </select>
+          </label>
+          <label id="export-dpi-row" class="panel-row" hidden>
+            <span>解析度</span>
+            <select id="export-dpi-select">
+              <option value="150">150 dpi</option>
+              <option value="300" selected>300 dpi（印刷）</option>
+              <option value="600">600 dpi（高精）</option>
+            </select>
+          </label>
+          <div id="export-svg-outline-row" class="panel-row inline-checks" hidden>
+            <label><input id="export-svg-outline-chk" type="checkbox" /> 文字轉為路徑外框</label>
+          </div>
+          <label class="panel-row">
+            <span>範圍</span>
+            <select id="export-scope-select">
+              <option value="current">目前分部</option>
+              <option value="all">所有分部各自一份（.zip）</option>
+            </select>
+          </label>
+          <div class="panel-row inline-checks">
+            <label title="需先實作唯讀五線譜同步檢視（Ticket 06）後啟用">
+              <input id="export-include-staff-chk" type="checkbox" disabled /> 包含五線譜檢視
+            </label>
+          </div>
+          <div class="inline-pair">
+            <button id="export-download-btn" type="button">輸出下載</button>
+          </div>
+        </section>
+
+        <section class="panel-section">
           <h3>樣式範本</h3>
           <div class="inline-pair">
             <input id="template-name-input" type="text" placeholder="範本名稱（如 大字版）" />
