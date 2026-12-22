@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import math
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -16,6 +18,12 @@ import pymupdf
 ExportFormat = Literal['pdf', 'png', 'jpg', 'svg']
 
 _MAX_SVG_BYTES = 20 * 1024 * 1024
+_EMBEDDED_PDF_FILENAME = 'project.jianpu.json'
+_JIANPU_XML_NS = 'https://staff2jianpu.local/ns'
+_EXISTING_METADATA_RE = re.compile(
+    r'<metadata>\s*<jianpu:project\b[^>]*>[\s\S]*?</jianpu:project>\s*</metadata>',
+)
+_EXISTING_PROJECT_TAG_RE = re.compile(r'<jianpu:project\b[^>]*>[\s\S]*?</jianpu:project>')
 _DEFAULT_SYSTEM_FONTS_DIR = Path(r'C:\Windows\Fonts')
 _DEFAULT_FALLBACK_FONTS_DIR = Path(__file__).resolve().parent.parent / 'fonts'
 
@@ -56,6 +64,7 @@ class ExportItem:
     name: str
     svgs: list[str]
     staff_svgs: list[str] | None = None
+    project_json: str | None = None
 
 
 @dataclass(frozen=True)
@@ -890,9 +899,36 @@ def _render_svgs_to_doc(svgs: list[str], resolver: _FontResolver) -> pymupdf.Doc
     return doc
 
 
-def _render_pdf_bytes(svgs: list[str], resolver: _FontResolver) -> bytes:
+def _inject_svg_metadata(svg_text: str, project_json: str) -> str:
+    """將壓縮並 Base64 編碼之專案 JSON 寫入 SVG `<metadata>` 節點。"""
+    close_idx = svg_text.rfind('</svg>')
+    if close_idx < 0:
+        raise ExportValidationError('SVG 缺少 </svg> 結尾標籤，無法寫入內嵌專案資料')
+    compressed = zlib.compress(project_json.encode('utf-8'))
+    b64 = base64.b64encode(compressed).decode('ascii')
+    metadata_xml = (
+        f'<metadata><jianpu:project xmlns:jianpu="{_JIANPU_XML_NS}" '
+        f'format="jianpu-project" encoding="deflate+base64" version="1">{b64}</jianpu:project></metadata>'
+    )
+    cleaned_before = _EXISTING_METADATA_RE.sub('', svg_text[:close_idx])
+    cleaned_before = _EXISTING_PROJECT_TAG_RE.sub('', cleaned_before)
+    return f'{cleaned_before}{metadata_xml}{svg_text[close_idx:]}'
+
+
+def _render_pdf_bytes(
+    svgs: list[str],
+    resolver: _FontResolver,
+    project_json: str | None = None,
+) -> bytes:
     doc = _render_svgs_to_doc(svgs, resolver)
     try:
+        if project_json:
+            doc.embfile_add(
+                _EMBEDDED_PDF_FILENAME,
+                project_json.encode('utf-8'),
+                filename=_EMBEDDED_PDF_FILENAME,
+                desc='Jianpu Project',
+            )
         return bytes(doc.tobytes(deflate=True, garbage=4))
     finally:
         doc.close()
@@ -903,10 +939,11 @@ def export_svgs_to_pdf(
     *,
     system_fonts_dir: Path | None = None,
     fallback_fonts_dir: Path | None = None,
+    project_json: str | None = None,
 ) -> bytes:
     """將一或多頁 SVG 轉為嵌入子集化字型的單一 PDF 位元組。"""
     resolver = _get_resolver(system_fonts_dir=system_fonts_dir, fallback_fonts_dir=fallback_fonts_dir)
-    return _render_pdf_bytes(svgs, resolver)
+    return _render_pdf_bytes(svgs, resolver, project_json=project_json)
 
 
 def _safe_filename(name: str, fallback: str = 'score') -> str:
@@ -939,14 +976,18 @@ def _render_single_item_files(
     base = _safe_filename(item.name)
 
     if fmt == 'pdf':
-        return [(f'{base}.pdf', _render_pdf_bytes(svgs, resolver))]
+        return [(f'{base}.pdf', _render_pdf_bytes(svgs, resolver, project_json=item.project_json))]
 
     if fmt == 'svg' and not svg_outline:
         for s in svgs:
             _parse_svg_root(s)
-        if len(svgs) == 1:
-            return [(f'{base}.svg', svgs[0].encode('utf-8'))]
-        return [(f'{base}_p{i + 1:02d}.svg', s.encode('utf-8')) for i, s in enumerate(svgs)]
+        rendered = [
+            _inject_svg_metadata(s, item.project_json) if item.project_json else s
+            for s in svgs
+        ]
+        if len(rendered) == 1:
+            return [(f'{base}.svg', rendered[0].encode('utf-8'))]
+        return [(f'{base}_p{i + 1:02d}.svg', s.encode('utf-8')) for i, s in enumerate(rendered)]
 
     doc = _render_svgs_to_doc(svgs, resolver)
     try:
@@ -957,7 +998,9 @@ def _render_single_item_files(
             page = doc[idx]
             suffix = '' if total == 1 else f'_p{idx + 1:02d}'
             if fmt == 'svg':
-                out.append((f'{base}{suffix}.svg', page.get_svg_image(text_as_path=True).encode('utf-8')))
+                raw_svg = page.get_svg_image(text_as_path=True)
+                final_svg = _inject_svg_metadata(raw_svg, item.project_json) if item.project_json else raw_svg
+                out.append((f'{base}{suffix}.svg', final_svg.encode('utf-8')))
             else:
                 pix = page.get_pixmap(dpi=dpi, alpha=False)
                 out.append((f'{base}{suffix}.{fmt}', bytes(pix.tobytes(pix_fmt))))

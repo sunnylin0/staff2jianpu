@@ -236,3 +236,40 @@ def test_real_scores_fanhua_and_twinkle_export_all_formats(tmp_path: Path):
             assert len(zf.namelist()) == len(t_svgs)
             assert all('<text' not in zf.read(n).decode('utf-8') for n in zf.namelist())
 
+
+def test_export_embeds_project_json_in_pdf_and_svgs():
+    import base64
+    import json
+    import xml.etree.ElementTree as ET
+    import zlib
+
+    sample_project = json.dumps(
+        {
+            'format': 'jianpu-project',
+            'version': 1,
+            'meta': {'title': '內嵌測試', 'composer': '測試', 'source': 't.enc', 'sourceApp': 'Encore'},
+            'global': {'measures': [{'no': 1, 'time': [4, 4], 'key': 0, 'tempo': None, 'barLeft': 'normal', 'barRight': 'final', 'volta': None, 'section': None}]},
+            'parts': [{'id': 'p1', 'name': '主奏', 'octaveBase': 'C4', 'octaveShift': 0, 'jianpuKey': [{'from': 1, 'mode': 'follow'}], 'measures': [{'no': 1, 'multiRest': None, 'voices': [{'events': []}], 'dynamics': [], 'texts': []}]}],
+        },
+        ensure_ascii=False,
+    )
+
+    pdf_res = export_bundle([ExportItem(name='內嵌測試', svgs=[SAMPLE_SVG_P1], project_json=sample_project)], fmt='pdf')
+    doc = pymupdf.open('pdf', pdf_res.data)
+    assert 'project.jianpu.json' in doc.embfile_names()
+    assert doc.embfile_get('project.jianpu.json').decode('utf-8') == sample_project
+    doc.close()
+
+    for outline in (False, True):
+        svg_res = export_bundle(
+            [ExportItem(name='內嵌測試', svgs=[SAMPLE_SVG_P1], project_json=sample_project)],
+            fmt='svg',
+            svg_outline=outline,
+        )
+        root = ET.fromstring(svg_res.data.decode('utf-8'))
+        nodes = [el for el in root.iter() if el.tag.endswith('}project') or el.tag == 'project']
+        assert len(nodes) == 1
+        assert nodes[0].attrib.get('encoding') == 'deflate+base64'
+        decoded = zlib.decompress(base64.b64decode(nodes[0].text or '')).decode('utf-8')
+        assert decoded == sample_project
+

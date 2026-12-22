@@ -123,6 +123,7 @@ class JianpuHandler(BaseHTTPRequestHandler):
             name = str(entry.get('name') or 'part')
             svgs = entry.get('svgs')
             staff_svgs = entry.get('staffSvgs')
+            project_json = entry.get('projectJson')
             if not isinstance(svgs, list) or not all(isinstance(s, str) for s in svgs):
                 self._send_json(HTTPStatus.BAD_REQUEST, {'error': '輸出頁面須為 SVG 字串陣列'})
                 return
@@ -131,7 +132,12 @@ class JianpuHandler(BaseHTTPRequestHandler):
             ):
                 self._send_json(HTTPStatus.BAD_REQUEST, {'error': '五線譜頁面須為 SVG 字串陣列'})
                 return
-            items.append(ExportItem(name=name, svgs=svgs, staff_svgs=staff_svgs))
+            if project_json is not None and (
+                not isinstance(project_json, str) or len(project_json.encode('utf-8')) > 20 * 1024 * 1024
+            ):
+                self._send_json(HTTPStatus.BAD_REQUEST, {'error': '內嵌專案資料格式或大小無效'})
+                return
+            items.append(ExportItem(name=name, svgs=svgs, staff_svgs=staff_svgs, project_json=project_json))
 
         if not isinstance(dpi, int) or isinstance(dpi, bool):
             self._send_json(HTTPStatus.BAD_REQUEST, {'error': 'dpi 必須為整數（150、300 或 600）'})

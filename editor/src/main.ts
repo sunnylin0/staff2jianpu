@@ -38,9 +38,10 @@ import {
 	validatePartBeats,
 	type EditorSelection,
 } from './editor';
+import { extractProjectsFromZipBytes, parseEmbeddedProjectFromSvg } from './embedded-project';
 import { parseEncToProject } from './enc';
 import { buildExportPayload, type ExportDpi, type ExportFormat, type ExportScope } from './export';
-import { runBrowserExport, runBrowserPdfImport } from './export-client';
+import { runBrowserEmbeddedPdfImport, runBrowserExport, runBrowserPdfImport } from './export-client';
 import {
 	DEFAULT_PAGE_TEXT_X,
 	DEFAULT_PAGE_TEXT_Y,
@@ -164,6 +165,8 @@ const exportDpiRow = document.getElementById('export-dpi-row') as HTMLElement;
 const exportDpiSelect = document.getElementById('export-dpi-select') as HTMLSelectElement;
 const exportSvgOutlineRow = document.getElementById('export-svg-outline-row') as HTMLElement;
 const exportSvgOutlineChk = document.getElementById('export-svg-outline-chk') as HTMLInputElement;
+const exportEmbedProjectRow = document.getElementById('export-embed-project-row') as HTMLElement;
+const exportEmbedProjectChk = document.getElementById('export-embed-project-chk') as HTMLInputElement;
 const exportScopeSelect = document.getElementById('export-scope-select') as HTMLSelectElement;
 const exportIncludeStaffChk = document.getElementById('export-include-staff-chk') as HTMLInputElement;
 const exportDownloadBtn = document.getElementById('export-download-btn') as HTMLButtonElement;
@@ -1092,15 +1095,22 @@ function promptMidiImportDialog(
 	});
 }
 
-async function parseScoreFileToProject(file: File): Promise<JianpuProject | null> {
+interface ParsedScoreFileResult {
+	project: JianpuProject;
+	warning?: string;
+}
+
+async function parseScoreFileToProject(file: File): Promise<ParsedScoreFileResult | null> {
 	const kind = detectScoreFileKind(file.name);
 	if (!kind) {
-		statusInfo.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc、.pdf、.json、.musicxml、.mxl、.abc 或 .mid 檔案）`;
+		statusInfo.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc、.pdf、.svg、.zip、.json、.musicxml、.mxl、.abc 或 .mid 檔案）`;
 		return null;
 	}
 	const statusMessages: Record<typeof kind, string> = {
 		enc: `解析 Encore 5 樂譜：${file.name}…`,
-		pdf: `解析 Encore PDF 樂譜：${file.name}…`,
+		pdf: `解析 PDF 樂譜：${file.name}…`,
+		svg: `讀取簡譜 SVG 專案資料：${file.name}…`,
+		zip: `解壓並還原簡譜 ZIP 匯出包：${file.name}…`,
 		json: `讀取簡譜專案檔：${file.name}…`,
 		abc: `解析 ABC 樂譜：${file.name}…`,
 		musicxml: `解析 MusicXML 樂譜：${file.name}…`,
@@ -1109,18 +1119,33 @@ async function parseScoreFileToProject(file: File): Promise<JianpuProject | null
 	statusInfo.textContent = statusMessages[kind];
 
 	if (kind === 'enc') {
-		return parseEncToProject(await file.arrayBuffer(), file.name);
+		return { project: parseEncToProject(await file.arrayBuffer(), file.name) };
 	}
 	if (kind === 'pdf') {
-		return runBrowserPdfImport(new Uint8Array(await file.arrayBuffer()), file.name);
+		return { project: await runBrowserPdfImport(new Uint8Array(await file.arrayBuffer()), file.name) };
+	}
+	if (kind === 'svg') {
+		return { project: parseEmbeddedProjectFromSvg(await file.text(), file.name) };
+	}
+	if (kind === 'zip') {
+		const merged = await extractProjectsFromZipBytes(
+			new Uint8Array(await file.arrayBuffer()),
+			runBrowserEmbeddedPdfImport,
+			file.name,
+		);
+		const warning =
+			merged.skipped.length > 0
+				? `已略過 ${merged.skipped.length} 個不相容項目（${merged.skipped[0]!.filename}：${merged.skipped[0]!.reason}）`
+				: undefined;
+		return warning ? { project: merged.project, warning } : { project: merged.project };
 	}
 	if (kind === 'abc') {
 		const { abcToProject } = await import('./abc-import');
-		return abcToProject(await file.text(), file.name);
+		return { project: await abcToProject(await file.text(), file.name) };
 	}
 	if (kind === 'musicxml') {
 		const { musicXmlBytesToProject } = await import('./musicxml');
-		return musicXmlBytesToProject(new Uint8Array(await file.arrayBuffer()), file.name);
+		return { project: await musicXmlBytesToProject(new Uint8Array(await file.arrayBuffer()), file.name) };
 	}
 	if (kind === 'midi') {
 		const bytes = new Uint8Array(await file.arrayBuffer());
@@ -1139,9 +1164,9 @@ async function parseScoreFileToProject(file: File): Promise<JianpuProject | null
 						{ quantize: choice.quantize, keyOverride: choice.keyOverride },
 						file.name,
 					);
-		return finalRes.project;
+		return { project: finalRes.project };
 	}
-	return parseJianpuProjectJson(await file.text());
+	return { project: parseJianpuProjectJson(await file.text()) };
 }
 
 function promptSkeletonDiffDialog(filename: string, report: SkeletonDiffReport): Promise<boolean> {
@@ -1190,9 +1215,12 @@ function promptSkeletonDiffDialog(filename: string, report: SkeletonDiffReport):
 async function importLocalScoreFile(file: File): Promise<void> {
 	const token = ++loadSeq;
 	try {
-		const project = await parseScoreFileToProject(file);
-		if (!project || token !== loadSeq) return;
-		applyLoadedProject(project, `本機匯入（${file.name}）`, '');
+		const parsed = await parseScoreFileToProject(file);
+		if (!parsed || token !== loadSeq) return;
+		applyLoadedProject(parsed.project, `本機匯入（${file.name}）`, '');
+		if (parsed.warning) {
+			statusInfo.textContent = `${statusInfo.textContent}（${parsed.warning}）`;
+		}
 	} catch (err) {
 		if (token !== loadSeq) return;
 		const msg = err instanceof Error ? err.message : String(err);
@@ -1207,8 +1235,9 @@ async function importFileAsNewPart(file: File): Promise<void> {
 	}
 	const targetProj = currentProject;
 	try {
-		const incoming = await parseScoreFileToProject(file);
-		if (!incoming || currentProject !== targetProj) return;
+		const parsed = await parseScoreFileToProject(file);
+		if (!parsed || currentProject !== targetProj) return;
+		const incoming = parsed.project;
 		const report = compareProjectSkeletons(currentProject, incoming);
 		if (!report.matches) {
 			const confirmed = await promptSkeletonDiffDialog(file.name, report);
@@ -1224,9 +1253,10 @@ async function importFileAsNewPart(file: File): Promise<void> {
 		});
 		if (ok && added.length > 0) {
 			selectActivePartAndRefresh(added[0]!);
-			statusInfo.textContent = report.matches
+			const baseStatus = report.matches
 				? `已合併 ${added.length} 個對齊分部：${file.name}`
 				: `已帶警示合併 ${added.length} 個分部（${file.name}），可使用右鍵「插入小節／刪除此小節」手動對齊`;
+			statusInfo.textContent = parsed.warning ? `${baseStatus}（${parsed.warning}）` : baseStatus;
 		}
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
@@ -1241,10 +1271,11 @@ function applyStaticModeState(): void {
 		syncPartControls(null);
 		void syncStaffView();
 		metaBadge.textContent = '純靜態模式';
-		statusInfo.textContent = '純靜態模式：請開啟或拖放 .enc / .pdf / .musicxml / .abc / .mid / .json 檔案';
+		statusInfo.textContent =
+			'純靜態模式：請開啟或拖放 .enc / .pdf / .svg / .zip / .musicxml / .abc / .mid / .json 檔案';
 		beatIssuesEl.replaceChildren();
 		canvas.innerHTML =
-			'<div class="empty-hint">目前為純前端靜態模式（無後台伺服器）。<br />請點擊上方「開啟樂譜／專案」或將 <code>.enc</code>、<code>.pdf</code>、<code>.musicxml</code>、<code>.mxl</code>、<code>.abc</code>、<code>.mid</code>、<code>.jianpu.json</code> 檔案拖放至此視窗；編輯後按「儲存專案」可下載 <code>.jianpu.json</code>。</div>';
+			'<div class="empty-hint">目前為純前端靜態模式（無後台伺服器）。<br />請點擊上方「開啟樂譜／專案」或將 <code>.enc</code>、<code>.pdf</code>、<code>.svg</code>、<code>.zip</code>、<code>.musicxml</code>、<code>.mxl</code>、<code>.abc</code>、<code>.mid</code>、<code>.jianpu.json</code> 檔案拖放至此視窗；編輯後按「儲存專案」可下載 <code>.jianpu.json</code>。</div>';
 	}
 }
 
@@ -1392,6 +1423,7 @@ function syncExportOptionVisibility(): void {
 	const fmt = exportFormatSelect.value as ExportFormat;
 	exportDpiRow.hidden = fmt !== 'png' && fmt !== 'jpg';
 	exportSvgOutlineRow.hidden = fmt !== 'svg';
+	exportEmbedProjectRow.hidden = fmt !== 'pdf' && fmt !== 'svg';
 }
 
 async function exportCurrentScore(): Promise<void> {
@@ -1403,6 +1435,7 @@ async function exportCurrentScore(): Promise<void> {
 	const rawDpi = Number(exportDpiSelect.value);
 	const dpi: ExportDpi = rawDpi === 150 || rawDpi === 600 ? rawDpi : 300;
 	const svgOutline = exportSvgOutlineChk.checked;
+	const embedProject = exportEmbedProjectChk.checked;
 	const rawScope = exportScopeSelect.value;
 	const scope: ExportScope = rawScope === 'all' || rawScope === 'score' ? rawScope : 'current';
 	const payload = buildExportPayload(currentProject, activePartIndex(), {
@@ -1411,6 +1444,7 @@ async function exportCurrentScore(): Promise<void> {
 		svgOutline,
 		scope,
 		includeStaff: exportIncludeStaffChk.checked && !exportIncludeStaffChk.disabled,
+		embedProject,
 	});
 	if (payload.items.length === 0) {
 		statusInfo.textContent = '目前沒有可輸出的分部頁面';

@@ -1,67 +1,59 @@
-# Handoff：前端純靜態化（`npx serve dist/` / GitHub Pages）與 WASM 遷移規劃
+# Handoff：前端純靜態化、雙向格式交換與多分部總譜編輯（現況接續）
 
-- **日期**：2026-12-22
-- **Repo 狀態**：`HEAD` 為 `d564fb3`（Ticket 06 已合併），工作目錄乾淨。
-- **目標**：移除執行期對 Python 後台（`server.py`）的依賴，讓 `pnpm build` 產出的 `dist/` 可直接透過 `npx serve dist/` 本機啟動並部署至 GitHub Pages。`轉簡譜.py` CLI 仍保留給本機批次轉檔使用。
-
----
-
-## 1. 本次對話確認的需求與決策
-
-1. **零後台運行**：不要 `server.py` 常駐後端，所有編輯、開檔、存檔與輸出都在瀏覽器完成（可搭配靜態檔伺服器 `npx serve dist/` 與 GitHub Pages，不要求支援 `file://` 直接雙擊）。
-2. **`.json` 專案檔僅需「讀取＋下載」**：
-   - 不需寫回本機磁碟，存檔一律走瀏覽器下載（`editor/src/main.ts` 的 `saveCurrentProject()` 在 `currentDiskPath === ''` 時已實作 `triggerBlobDownload()`）。
-   - 讀取改由選檔／拖放匯入本機 `.json`（與既有的 `.enc` 併存）。
-3. **WASM 與字型子集化方向**：
-   - `staff2jianpu/` 唯一原生依賴是 `pyproject.toml` 中的 `pymupdf>=1.24`；其餘前端（`editor/src/enc.ts`、`jianpu.ts`、`editor.ts`、`abc.ts`、`playback.ts`）已全為純 TypeScript。
-   - **可做子集化的 WASM 選項**：
-     - **`mupdf`（Artifex 官方 npm WASM）**：內建 `PDFDocument.subsetFonts()`，同時可涵蓋 SVG→PDF/PNG/JPG/外框 SVG（取代 `staff2jianpu/export.py`）與 Encore PDF 解析（取代 `staff2jianpu/parse.py`）。
-     - **輕量專用組合**：`hb-subset-wasm`（純 ESM、無 Node 依賴）或 `subset-font` 負責子集化 `.ttf`/`.otf`，搭配 `pdf-lib` + `@pdf-lib/fontkit` 出 PDF、`opentype.js` 轉外框 SVG、`<canvas>` 轉 PNG/JPG、`pdf.js` 解析 PDF。
-   - **字型限制**：瀏覽器無法讀取 `C:\Windows\Fonts\kaiu.ttf` / `msjh.ttc`，且子集化工具對單檔 `.ttf`/`.otf` 最穩定（應避免 `.ttc`）。目前專案尚無 `fonts/` 或 `lib/fonts/`，需建立 `editor/public/fonts/` 存放可散布開源單檔字型，並在輸出時才 Lazy Fetch。
+- **日期**：2026-12-23
+- **Repo 狀態**：`HEAD` 為 `9e2cb04`（工作目錄乾淨）；Phase 1（01–14）與 Phase 2（01–04）共 18 張 tickets 已全數 `done`。
+- **最新驗證**：`pnpm run check`（`tsc --noEmit`、`eslint`、`prettier --check`、`vitest run` 16 檔共 84 項測試、`vite build`）於最後編輯後通過，最新版靜態輸出已建置於 `dist/`（不入版控）。
+  - *補充範圍說明*：Chrome／Edge 無頭離線 CDP 端到端測試於 Ticket 09 的 Code Review 修補前跑過當時 `dist/`（主控台 0 錯誤）；最後一輪修補 `main.ts`／`jianpu.ts`／`styles.ts`／`multipart.ts` 後僅跑過完整 `pnpm run check`（包含 Vitest + MuPDF 347 小節合併 PDF 整合測試與 `vite build`），Python 側（`ruff`/`mypy`/`pytest`）本輪未變動 `.py` 故未執行。
 
 ---
 
-## 2. 本次盤點發現的現況與待修問題
+## 1. 本輪已完成演進（`d564fb3` → `9e2cb04`）
 
-1. **GitHub Pages 子路徑相容性**：
-   - `vite.config.ts` 目前未設 `base`（預設 `'/'`），導致目前產出的 `dist/index.html` 引用絕對路徑 `/assets/...`。部署至 GitHub Pages 子路徑（`/<repo>/`）會 404，須改設 `base: './'`。
-2. **主程式 Chunk 過大（Vite 500 kB 警告）**：
-   - 本機執行 `pnpm build` 產出 `dist/assets/index-LLGHVepH.js` 為 `658.86 kB`（gzip `199.50 kB`）。
-   - 主因為 `editor/src/main.ts` 第 2 行靜態 `import abcjs from 'abcjs'`（`package.json` 依賴 `abcjs: ^6.7.3`）。建議改為 `await import('abcjs')` 動態載入或以 `manualChunks` 拆出，未來的 `mupdf` WASM 亦應採動態載入／Web Worker。
-3. **檔案開啟入口與無後台啟動行為**：
-   - `editor/index.html` 的 `#enc-file-input` 僅設 `accept=".enc"`；`editor/src/main.ts` 的 `importEncFile()` 與 `drop` 事件亦只接受 `.enc`。
-   - `editor/src/main.ts` 啟動時會直接呼叫 `refreshProjectList()`（`fetch('/api/projects')`），在純靜態伺服器上會回 404 並顯示錯誤；需改為無後台靜默降級模式（或讀取可選的靜態範例目錄），並讓按鈕／拖放同時支援 `.enc` 與 `.json`。
-
----
-
-## 3. 建議接續實作步驟（尚未修改任何程式碼）
-
-- **階段 1（優先落地，無 WASM 依賴）**：
-  1. 修改 `vite.config.ts`：加入 `base: './'`，並拆分 `abcjs`（或於 `editor/src/main.ts` 改為動態 `import('abcjs')`）消除 500 kB 警告。
-  2. 修改 `editor/index.html` 與 `editor/src/main.ts`：支援匯入／拖放 `.json`（驗證 `format === 'jianpu-project'` 後呼叫 `applyLoadedProject(project, file.name, '')`）、無後台時自動切換靜態 UI 提示與下載存檔。
-  3. 驗證 `pnpm run check` 並以 `npx serve dist/` 實測。
-- **階段 0/2（`mupdf` WASM 匯出 POC 與遷移）**：
-  1. 實測 `pnpm add mupdf fflate` 在 Vite + Web Worker 的打包與 `PDFDocument.subsetFonts()`、`toPixmap()`、SVG `text_as_path` 能力（若 `mupdf` SVG 轉外框受限，評估搭配 `opentype.js` 或改走 `hb-subset-wasm` + `pdf-lib`）。
-  2. 在 `editor/public/fonts/` 放入開源中文字型，將 `staff2jianpu/export.py` 管線搬進 Worker 並移除 `/api/export` 依賴。
-- **階段 3（Encore PDF 前端解析）**：
-  - 依 `設計規格.md` 第 4.2 節將 `staff2jianpu/parse.py` 與 `staff2jianpu/project.py` 移植為 TypeScript（復用 `mupdf` WASM 或 `pdf.js`），並以 `musicnote/` 內測試譜驗證與 Python 版輸出一對一相符。
-- **階段 4（GitHub Pages 部署）**：
-  - 新增 `.github/workflows/deploy.yml`，執行 `pnpm run check` 後透過 GitHub Pages Actions 發布 `dist/`。
+1. **階段 1 — 純靜態化與懶載入（`7d53d86`）**：
+   - `vite.config.ts` 設定 `base: './'`、動態載入 `abcjs`（拆出 ~519 kB chunk）。
+   - `editor/src/project-io.ts` 支援本機 `.jianpu.json` 驗證匯入與瀏覽器下載存檔，無 `/api/projects` 後台時自動進入純靜態模式。
+2. **階段 2 — MuPDF WASM 瀏覽器端圖檔輸出（`639b1ba`、`e0880df`）**：
+   - 移除對 `/api/export` 的執行期依賴，透過 Web Worker（`export-worker.ts`、`export-mupdf.ts`）與 `editor/public/fonts/Iansui-Regular.ttf` 子集化字型產出 PDF／PNG／JPG／SVG（含 `.zip`）。
+3. **階段 3 — 瀏覽器端 Encore PDF 解析（`13a468c`，Phase 2 Ticket 03–04）**：
+   - 移植 Encore Distiller 與「列印成 PDF」字型編碼解析至 `encore-pdf.ts`／`encore-pdf-mupdf.ts`，透過共用 MuPDF Worker 直接開啟 `.pdf`（支援單／多分部、多行譜表與雙語歌詞對齊）。
+4. **Bug 修復（`289fe06`）**：
+   - 修正 `小星星.enc` 匯入時含歌詞小節音符間距過寬，以及空小節佔位 `0` 無法增減時值／附點／插入音符問題。
+5. **Ticket 08 — MusicXML／ABC／MIDI 雙向匯入與匯出（`a57b7ef`）**：
+   - [abc-import.ts](file:///c:/github/staff/staff2jianpu/editor/src/abc-import.ts) + [abc.ts](file:///c:/github/staff/staff2jianpu/editor/src/abc.ts)：`projectToFullAbc`（`V:` 多分部、`w:` 多段歌詞、可選 `%%jianpu 1`）與 `abcToProject`（動態 `abcjs.parseOnly`，自動移除 `%%jianpu` 避免空行斷曲）。
+   - [musicxml.ts](file:///c:/github/staff/staff2jianpu/editor/src/musicxml.ts)：支援 `.mxl` ZIP 解壓與 UTF-8 / UTF-16LE/BE（含無 BOM UTF-16LE）、遍歷同小節所有 `<attributes>`（如《小星星》第 15 小節轉調）、拆 `<backup>`/`<forward>`/`<staff>`、容錯亂碼字型屬性與三斜線 `<tremolo>`。
+   - [midi.ts](file:///c:/github/staff/staff2jianpu/editor/src/midi.ts)：SMF 雙向讀寫、`'8'`/`'16'`/`'8t'` 量化、無 `0xFF 0x59` 調號時以 Krumhansl-Schmuckler 分布推測並於 UI 對話框確認套用、空軌道名補齊 `Part N`。
+6. **Ticket 09 — 多分部合併對齊、總譜檢視與多紙張輸出（`9e2cb04`）**：
+   - [multipart.ts](file:///c:/github/staff/staff2jianpu/editor/src/multipart.ts)：新增空白分部、調整順序、刪除保護、全曲骨架差異比對（小節數／拍號／調號／反覆跳房）與合併。
+   - [styles.ts](file:///c:/github/staff/staff2jianpu/editor/src/styles.ts) + [jianpu.ts](file:///c:/github/staff/staff2jianpu/editor/src/jianpu.ts) + [export.ts](file:///c:/github/staff/staff2jianpu/editor/src/export.ts)：支援 `A4`/`A3` × 直／橫式紙張；新增 `renderScorePagesSvg` 縱向對齊各分部並自動展開 `multiRest` 為逐小節休止、獨立開關總譜與歌詞顯示，支援總譜畫面直接點選／拖曳／右鍵編輯與合併總譜匯出。
 
 ---
 
-## 4. 重要參考檔案
+## 2. 待接續項目與提醒
 
-- 專案規範與檢查指令：`AGENTS.md`、`CODING_STANDARDS.md`、`GLOSSARY.md`
-- 既有架構與設計決策：`設計規格.md`（第 4.1／4.2 節、第 11 節）、`docs/adr/0001-local-server-and-pymupdf-pdf.md`、`docs/adr/0003-browser-enc-import-and-dual-encore-track.md`
-- 後端介面與現有匯出／解析實作：`server.py`、`staff2jianpu/parse.py`、`staff2jianpu/project.py`、`staff2jianpu/export.py`
-- 前端入口與建置設定：`package.json`、`vite.config.ts`、`editor/index.html`、`editor/src/main.ts`、`editor/src/export.ts`、`editor/src/enc.ts`
+- **階段 4（GitHub Pages 部署，尚未實作）**：
+  - 尚無 `.github/workflows/deploy.yml`：可新增 GitHub Actions 工作流程，執行 `pnpm install --frozen-lockfile` → `pnpm run check` 後透過 `actions/upload-pages-artifact` + `actions/deploy-pages` 發布 `dist/`（確保 `editor/public/fonts/Iansui-Regular.ttf` 一併正確部署與快取）。
+- **修補後瀏覽器回歸抽測**：
+  - 可針對 `9e2cb04` 產出的最新版 `dist/` 以 Chrome／Edge 重跑一次總譜檢視互動抽測（特別是總譜模式下跨分部拖曳小節號／歌詞與插入小節錨定文字）。
+- **技術細節與環境邊界**：
+  - Windows PowerShell 5.1 環境：**無 `rg`**（用 `Select-String`）、**不支援 `&&`**（用 `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`），`pnpm` 指令須於 repo 根目錄執行。
+  - **禁止於 `editor/src/abc.ts` 靜態 `import abcjs`**：須維持僅於 `main.ts` 與 `abc-import.ts` 動態 `import('abcjs')`，以保留主程式精簡 chunk。
+  - **`jianpu.test.ts` DOM/Regex 邊界**：單分部渲染的 `<g class="measure-group" data-measure-no="..."><rect ...>` 屬性順序受現有測試正則匹配，總譜模式透過外層 `<g class="score-part-row" data-part-idx="...">` 傳遞分部索引。
 
 ---
 
-## 5. Suggested Skills（建議下個工作階段載入的技能）
+## 3. 重要參考檔案
 
-- `codebase-design`：規劃 `editor/src/` 與 Web Worker／WASM 模組邊界（如 `pdf-export`、`pdf-import` 抽象層與降級介面）。
-- `tdd`：階段 1 靜態模式處理、`.json` 驗證與階段 2/3 解析／匯出邏輯補齊 Vitest 測試時使用。
-- `diagnosing-bugs`：若整合 `mupdf` WASM / Vite Worker bundling 或字型子集化遇到編譯或執行期問題時使用。
-- `code-review`：完成各階段實作後對照 `CODING_STANDARDS.md` 與需求進行審查。
+- 規範與詞彙：`AGENTS.md`、`CODING_STANDARDS.md`、`GLOSSARY.md`
+- 規格與決策：`設計規格.md`、`docs/adr/`（`0001`–`0003`）、`.scratch/jianpu-editor-phase1/issues/`、`.scratch/jianpu-editor-phase2/issues/`
+- 測試譜資源：`musicnote/小星星/`（`.enc` / `.pdf` / `.musicxml` / `.mid`）、`musicnote/12.繁花琵琶.jianpu.json`、`musicnote/01.繁花梆笛.pdf`、`02.繁花曲笛.pdf`、`03.繁花新笛.pdf`、`17.繁花二胡.pdf`
+- 前端核心模組：`editor/src/main.ts`、`editor/src/jianpu.ts`、`editor/src/multipart.ts`、`editor/src/styles.ts`、`editor/src/export.ts`、`editor/src/export-mupdf.ts`、`editor/src/musicxml.ts`、`editor/src/midi.ts`、`editor/src/abc-import.ts`、`editor/src/encore-pdf.ts`
+
+---
+
+## 4. Suggested Skills（建議下個工作階段載入的技能）
+
+- `implement`：實作 GitHub Pages 部署 workflow（階段 4）或後續新開 tickets。
+- `diagnosing-bugs`：遇到總譜排版偏移、格式匯入錯音或瀏覽器 WASM/字型載入異常時定位根因。
+- `tdd`：新增解析、轉換或編輯指令時依 Seam 跑紅綠燈測試。
+- `code-review`：重大改動完成後平行進行 Standards 與 Spec 雙軸審查。
+- `browser`（subagent）：驗證線上或本機靜態伺服器實機互動與排版呈現（若 `chrome_devtools` MCP 未連接除錯埠，可改由本機 Chrome/Edge headless CDP 驗證）。

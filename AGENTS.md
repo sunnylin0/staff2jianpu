@@ -14,10 +14,10 @@
 - `轉簡譜.py`：CLI 入口與批次轉換報告
 - `staff2jianpu/parse.py`：Encore PDF 解析（Distiller 與「列印成 PDF」兩種編碼、譜表大小換算、多行譜表系統、低／中音譜號）、`split_parts()` 拆分部、`check()` 拍長驗證、`UnsupportedScore`
 - `staff2jianpu/project.py`、`staff2jianpu/theory.py`：Encore 解析結果轉換為 `jianpu-project` `.json` 專案檔與共用調性計算
-- `server.py`、`開啟簡譜編輯器.bat`：本機 HTTP 伺服器，提供 `dist/` 靜態網頁與磁碟 `.json` 專案檔讀寫 API（`GET`/`POST /api/project`）
-- `editor/`：前端 TypeScript / Vite 簡譜編輯器（`editor/scripts/inspect-layout.ts` 可跑 `pnpm run inspect:svg` 快速檢視 SVG 排版座標）
-- `staff2jianpu/render.py`：首調換算（`jianpu()`）與 PyMuPDF 簡譜 PDF 排版（僅供舊版 CLI，新功能以 `editor/` 為主，見 ADR-0001）
-- `設計規格.md`：新版 HTML/JS 簡譜編輯器規格（1a 與 Ticket 01–03、10–11 已實作，後續期程見 `.scratch/jianpu-editor-phase1/issues/`）
+- `server.py`、`開啟簡譜編輯器.bat`：本機 HTTP 伺服器，提供 `dist/` 靜態網頁、磁碟 `.json` 專案檔讀寫 API（`GET /api/projects`、`GET`/`POST /api/project`）與舊版 Python 輸出 API（`POST /api/export`）；前端無後台時會自動切入純靜態模式（靠瀏覽器端 `.jianpu.json` 讀寫與 MuPDF WASM）
+- `editor/`：前端 TypeScript / Vite 簡譜編輯器（`editor/scripts/inspect-layout.ts` 可跑 `pnpm run inspect:svg` 快速檢視 SVG 排版座標）；內含 MuPDF WASM 圖檔輸出與 Encore PDF 解析、`.enc`/MusicXML/ABC/MIDI 雙向轉換及總譜檢視。**禁止於 `editor/src/abc.ts` 靜態 `import abcjs`**（僅於 `main.ts` 與 `abc-import.ts` 動態載入，以維持主 bundle 精簡）
+- `staff2jianpu/export.py`、`staff2jianpu/render.py`：`export.py` 提供 Python 側 SVG → PDF/PNG/JPG/外框 SVG 轉換（供 `server.py` `/api/export` 使用）；`render.py` 為首調換算（`jianpu()`）與 PyMuPDF 簡譜 PDF 排版（僅供舊版 CLI，新功能以 `editor/` 為主，見 ADR-0001）
+- `設計規格.md`：新版 HTML/TS 簡譜編輯器規格（Phase 1 Ticket 01–14 與 Phase 2 Ticket 01–04 已全數實作，詳見 `.scratch/jianpu-editor-phase1/issues/` 與 `.scratch/jianpu-editor-phase2/issues/`；接續與待辦見 `.handoff/handoff.md`）
 - `CODING_STANDARDS.md`：程式碼品質與領域排版不變量（執行 `/code-review` 時讀取）
 - `GLOSSARY.md`：領域詞彙（專案檔、分部、聲部、八度基準、簡譜調性模式……），命名與文件用詞以此為準
 - `docs/adr/`：架構決策紀錄（0001 本機伺服器與 PyMuPDF 輸出、0002 專案檔存原譜音高、0003 瀏覽器端 `.enc` 解析與 PDF 雙軌共存）

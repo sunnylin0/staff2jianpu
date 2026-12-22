@@ -416,3 +416,51 @@ def test_server_export_api_end_to_end_real_fanhua_and_twinkle(running_server, tm
                 assert all('<text' not in zf.read(n).decode('utf-8') for n in zf.namelist())
         else:
             assert '<path' in svg_bytes.decode('utf-8') and '<text' not in svg_bytes.decode('utf-8')
+
+
+def test_server_export_accepts_and_validates_project_json(running_server):
+    import json as _json
+    import urllib.error
+    import urllib.request
+
+    import pymupdf
+
+    base_url, _ = running_server
+    sample_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><text x="10" y="20">1</text></svg>'
+    proj_str = _json.dumps({'format': 'jianpu-project', 'version': 1, 'meta': {'title': '測試'}, 'global': {'measures': []}, 'parts': []}, ensure_ascii=False)
+
+    req = urllib.request.Request(
+        f'{base_url}/api/export',
+        data=_json.dumps(
+            {
+                'format': 'pdf',
+                'archiveName': 'test_embed',
+                'items': [{'name': 'test_embed', 'svgs': [sample_svg], 'projectJson': proj_str}],
+            },
+            ensure_ascii=False,
+        ).encode('utf-8'),
+        headers={'Content-Type': 'application/json'},
+        method='POST',
+    )
+    with urllib.request.urlopen(req) as resp:
+        assert resp.status == 200
+        pdf_bytes = resp.read()
+    doc = pymupdf.open('pdf', pdf_bytes)
+    assert 'project.jianpu.json' in doc.embfile_names()
+    assert doc.embfile_get('project.jianpu.json').decode('utf-8') == proj_str
+    doc.close()
+
+    bad_req = urllib.request.Request(
+        f'{base_url}/api/export',
+        data=_json.dumps(
+            {
+                'format': 'pdf',
+                'items': [{'name': 'bad', 'svgs': [sample_svg], 'projectJson': 123}],
+            },
+        ).encode('utf-8'),
+        headers={'Content-Type': 'application/json'},
+        method='POST',
+    )
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(bad_req)
+    assert exc.value.code == 400

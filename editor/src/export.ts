@@ -1,3 +1,4 @@
+import { sliceProjectForParts } from './embedded-project';
 import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import type { JianpuProject } from './types';
 
@@ -11,12 +12,14 @@ export interface ExportOptions {
 	svgOutline: boolean;
 	scope: ExportScope;
 	includeStaff: boolean;
+	embedProject?: boolean;
 }
 
 export interface ExportRequestItem {
 	name: string;
 	svgs: string[];
 	staffSvgs?: string[];
+	projectJson?: string;
 }
 
 export interface ExportRequestPayload {
@@ -35,8 +38,17 @@ export function buildExportPayload(
 	staffSvgsProvider?: (partIdx: number) => string[],
 ): ExportRequestPayload {
 	const archiveName = project.meta.title?.trim() || 'jianpu_export';
+	const shouldEmbed =
+		options.embedProject !== false && (options.format === 'pdf' || options.format === 'svg');
 	if (options.scope === 'score') {
 		const svgs = renderScorePagesSvg(project);
+		const scorePartIndices = project.parts
+			.map((part, idx) => (part.showInScore !== false ? idx : -1))
+			.filter((idx) => idx >= 0);
+		const projectJson =
+			shouldEmbed && svgs.length > 0
+				? JSON.stringify(sliceProjectForParts(project, scorePartIndices))
+				: undefined;
 		const items: ExportRequestItem[] =
 			svgs.length > 0
 				? [
@@ -46,6 +58,7 @@ export function buildExportPayload(
 							...(options.includeStaff && staffSvgsProvider
 								? { staffSvgs: staffSvgsProvider(currentPartIdx) }
 								: {}),
+							...(projectJson ? { projectJson } : {}),
 						},
 					]
 				: [];
@@ -69,9 +82,13 @@ export function buildExportPayload(
 		const part = project.parts[idx]!;
 		const svgs = renderPartPagesSvg(project, idx);
 		const staffSvgs = options.includeStaff && staffSvgsProvider ? staffSvgsProvider(idx) : undefined;
-		return staffSvgs && staffSvgs.length > 0
-			? { name: part.name || `part_${idx + 1}`, svgs, staffSvgs }
-			: { name: part.name || `part_${idx + 1}`, svgs };
+		const projectJson = shouldEmbed ? JSON.stringify(sliceProjectForParts(project, [idx])) : undefined;
+		return {
+			name: part.name || `part_${idx + 1}`,
+			svgs,
+			...(staffSvgs && staffSvgs.length > 0 ? { staffSvgs } : {}),
+			...(projectJson ? { projectJson } : {}),
+		};
 	});
 
 	return {

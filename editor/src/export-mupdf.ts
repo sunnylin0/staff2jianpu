@@ -6,6 +6,7 @@ import mupdf, {
 	type Path as MupdfPath,
 	type StrokeState,
 } from 'mupdf';
+import { EMBEDDED_PDF_FILENAME, injectProjectMetadataIntoSvg } from './embedded-project';
 import type { ExportFormat, ExportRequestItem, ExportRequestPayload } from './export';
 import {
 	IDENTITY_AFFINE,
@@ -873,18 +874,32 @@ function renderItemFiles(
 
 	if (fmt === 'svg' && !svgOutline) {
 		for (const svgText of svgs) parseSvgXml(svgText);
+		const maybeAttach = (svgText: string): string =>
+			item.projectJson ? injectProjectMetadataIntoSvg(svgText, item.projectJson) : svgText;
 		if (svgs.length === 1) {
-			return [{ filename: `${base}.svg`, data: textEncoder.encode(svgs[0]!) }];
+			return [{ filename: `${base}.svg`, data: textEncoder.encode(maybeAttach(svgs[0]!)) }];
 		}
 		return svgs.map((svgText, idx) => ({
 			filename: `${base}_p${String(idx + 1).padStart(2, '0')}.svg`,
-			data: textEncoder.encode(svgText),
+			data: textEncoder.encode(maybeAttach(svgText)),
 		}));
 	}
 
 	const doc = buildSubsetPdfDocument(svgs, resolver);
 	try {
 		if (fmt === 'pdf') {
+			if (item.projectJson) {
+				const now = new Date();
+				const fs = doc.addEmbeddedFile(
+					EMBEDDED_PDF_FILENAME,
+					'application/json',
+					textEncoder.encode(item.projectJson),
+					now,
+					now,
+					false,
+				);
+				doc.insertEmbeddedFile(EMBEDDED_PDF_FILENAME, fs);
+			}
 			const outBuf = doc.saveToBuffer('compress,garbage=4');
 			try {
 				return [{ filename: `${base}.pdf`, data: new Uint8Array(outBuf.asUint8Array()) }];
@@ -908,9 +923,13 @@ function renderItemFiles(
 						page.run(sDev, mupdf.Matrix.identity);
 						svgDw.endPage();
 						svgDw.close();
+						const rawSvg = svgBuf.asString();
+						const finalSvg = item.projectJson
+							? injectProjectMetadataIntoSvg(rawSvg, item.projectJson)
+							: rawSvg;
 						out.push({
 							filename: `${base}${suffix}.svg`,
-							data: textEncoder.encode(svgBuf.asString()),
+							data: textEncoder.encode(finalSvg),
 						});
 					} finally {
 						svgDw.destroy();

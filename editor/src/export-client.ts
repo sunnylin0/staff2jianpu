@@ -15,7 +15,7 @@ type PendingJob =
 	  }
 	| {
 			kind: 'parsePdf';
-			resolve: (project: JianpuProject) => void;
+			resolve: (project: JianpuProject | null) => void;
 			reject: (err: Error) => void;
 	  };
 
@@ -102,21 +102,42 @@ export async function runBrowserExport(payload: ExportRequestPayload): Promise<B
 	});
 }
 
-/** 透過共用的 MuPDF WASM Worker 解析本機 Encore PDF 並轉換為 `jianpu-project` v1。 */
-export async function runBrowserPdfImport(pdfBytes: Uint8Array, filename: string): Promise<JianpuProject> {
+async function runPdfWorkerParse(
+	pdfBytes: Uint8Array,
+	filename: string,
+	embeddedOnly: boolean,
+): Promise<JianpuProject | null> {
 	const runtime = getMupdfWorkerRuntime();
 	await runtime.readyPromise;
 	const id = nextJobId++;
 	const copy = new Uint8Array(pdfBytes.byteLength);
 	copy.set(pdfBytes);
-	return new Promise<JianpuProject>((resolve, reject) => {
+	return new Promise<JianpuProject | null>((resolve, reject) => {
 		pendingJobs.set(id, { kind: 'parsePdf', resolve, reject });
 		const req: ExportWorkerRequest = {
 			kind: 'parsePdf',
 			id,
 			buffer: copy.buffer,
 			filename,
+			embeddedOnly,
 		};
 		runtime.worker.postMessage(req, [copy.buffer]);
 	});
+}
+
+/** 透過共用的 MuPDF WASM Worker 解析 PDF（優先讀取內嵌專案資料，否則回退 Encore PDF 解析）。 */
+export async function runBrowserPdfImport(pdfBytes: Uint8Array, filename: string): Promise<JianpuProject> {
+	const project = await runPdfWorkerParse(pdfBytes, filename, false);
+	if (!project) {
+		throw new Error(`無法從 PDF 解析專案資料（${filename}）`);
+	}
+	return project;
+}
+
+/** 僅讀取 PDF 內的本專案內嵌附件（供 `.zip` 還原管線使用，未含附件時回傳 `null`）。 */
+export function runBrowserEmbeddedPdfImport(
+	pdfBytes: Uint8Array,
+	filename: string,
+): Promise<JianpuProject | null> {
+	return runPdfWorkerParse(pdfBytes, filename, true);
 }

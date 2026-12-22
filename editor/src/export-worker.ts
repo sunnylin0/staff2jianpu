@@ -14,6 +14,7 @@ export type ExportWorkerRequest =
 			id: number;
 			buffer: ArrayBuffer;
 			filename: string;
+			embeddedOnly?: boolean;
 	  };
 
 export type ExportWorkerResponse =
@@ -30,7 +31,7 @@ export type ExportWorkerResponse =
 			type: 'pdfResult';
 			id: number;
 			ok: true;
-			project: JianpuProject;
+			project: JianpuProject | null;
 	  }
 	| {
 			type: 'result' | 'pdfResult';
@@ -110,7 +111,10 @@ workerScope.onmessage = (ev: MessageEvent<ExportWorkerRequest>) => {
 		void (async () => {
 			try {
 				const parser = await loadPdfParser();
-				const project = parser.parseEncorePdfBytesWithMupdf(new Uint8Array(msg.buffer), msg.filename);
+				const bytes = new Uint8Array(msg.buffer);
+				const project = msg.embeddedOnly
+					? parser.extractEmbeddedProjectFromPdfBytesWithMupdf(bytes)
+					: parser.parseEncorePdfBytesWithMupdf(bytes, msg.filename);
 				workerScope.postMessage({ type: 'pdfResult', id: msg.id, ok: true, project });
 			} catch (err) {
 				const errMsg = err instanceof Error ? err.message : String(err);

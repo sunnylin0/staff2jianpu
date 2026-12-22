@@ -17,8 +17,8 @@
         <button id="open-path-btn" type="button">開啟</button>
         <button id="reload-btn" type="button">重新整理</button>
       </span>
-      <button id="import-enc-btn" type="button" title="支援 .enc / .pdf / .json / .musicxml / .mxl / .abc / .mid">開啟樂譜／專案</button>
-      <input id="enc-file-input" type="file" accept=".enc,.pdf,.json,.abc,.musicxml,.xml,.mxl,.mid,.midi" hidden />
+      <button id="import-enc-btn" type="button" title="支援 .enc / .pdf / .svg / .zip / .json / .musicxml / .mxl / .abc / .mid">開啟樂譜／專案</button>
+      <input id="enc-file-input" type="file" accept=".enc,.pdf,.svg,.zip,.json,.abc,.musicxml,.xml,.mxl,.mid,.midi" hidden />
       <button id="save-project-btn" type="button">儲存專案</button>
       <button id="undo-btn" type="button" disabled title="復原 (Ctrl+Z)">復原</button>
       <button id="redo-btn" type="button" disabled title="重做 (Ctrl+Y)">重做</button>
@@ -216,6 +216,9 @@
           <div id="export-svg-outline-row" class="panel-row inline-checks" hidden>
             <label><input id="export-svg-outline-chk" type="checkbox" /> 文字轉為路徑外框</label>
           </div>
+          <div id="export-embed-project-row" class="panel-row inline-checks">
+            <label title="在輸出的 PDF / SVG 夾帶無損專案資料，之後可重新拖回編輯器編輯"><input id="export-embed-project-chk" type="checkbox" checked /> 內嵌可還原曲譜資料</label>
+          </div>
           <label class="panel-row">
             <span>範圍</span>
             <select id="export-scope-select">
@@ -251,8 +254,8 @@
           <h3>分部管理</h3>
           <div class="inline-pair">
             <button id="add-blank-part-btn" type="button">＋空白分部</button>
-            <button id="import-part-btn" type="button" title="從 .enc / .pdf / .musicxml / .abc / .mid 匯入並合併為新分部">＋從檔案匯入分部</button>
-            <input id="import-part-file-input" type="file" accept=".enc,.pdf,.abc,.musicxml,.xml,.mxl,.mid,.midi" hidden />
+            <button id="import-part-btn" type="button" title="從 .enc / .pdf / .svg / .zip / .musicxml / .abc / .mid 匯入並合併為新分部">＋從檔案匯入分部</button>
+            <input id="import-part-file-input" type="file" accept=".enc,.pdf,.svg,.zip,.abc,.musicxml,.xml,.mxl,.mid,.midi" hidden />
           </div>
           <div id="part-manager-list" class="part-manager-list"></div>
           <p class="panel-tip">提示：可拖曳排序（或使用 ▲▼ 按鈕）、改名及設定總譜顯示／歌詞開關。</p>

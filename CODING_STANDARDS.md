@@ -10,10 +10,10 @@
 ## 2. 簡譜排版（彈簧與剛體模型）
 - **實算字寬與短缺差額**：前置（臨時升降／還原記號、倚音）、後置（附點）與置中（歌詞）的水平剛體保留寬度須由字型大小與字元比例實算（如 `ACCIDENTAL_WIDTH_RATIO`、`estimateTextWidth`），僅在實際可能重疊時補齊短缺差額，避免寬鬆小節出現多餘留白。
 - **跨聲部／多頁協調**：計算 `auto` 換行寬度時須將前置與歌詞剛體納入小節權重；手動換行／換頁與右鍵選單邏輯必須與目前 `lineBreakMode` 一致。
-- **控制函式規模**：新增繪圖邏輯時拆為職責單一的小型輔助函式，避免把渲染細項繼續堆入 `renderPartPagesSvg()` 主迴圈。
+- **控制函式規模**：新增繪圖邏輯時拆為職責單一的小型輔助函式，避免把渲染細項繼續堆入 `renderPartPagesSvg()` 或 `renderScorePagesSvg()` 主迴圈。
 - **繁體中文函式標頭**：新增或重點函式的標頭註解（docstring／JSDoc）可使用繁體中文簡潔說明職責與不變量。
 
 ## 3. 安全性與 DOM／HTTP 邊界
 - **SVG 字串淨化**：所有外部或使用者樣式欄位插入 SVG 屬性前須通過 `escapeXml()` 與 `sanitizeColor()`，不得未跳脫直接內插顏色或字型。
-- **互動命中區**：可右鍵或點選的 SVG 群組（如 `<g class="measure-group">`）須內含透明 `<rect>`，避免滑鼠點在小節空白處無法觸發事件。
+- **互動命中區與 DOM 屬性不變量**：可右鍵或點選的 SVG 群組（如 `<g class="measure-group">`）須內含透明 `<rect>`，避免滑鼠點在小節空白處無法觸發事件；單分部渲染的 `<g class="measure-group" data-measure-no="..."><rect ...>` 屬性順序受 `jianpu.test.ts` 正則匹配約束，總譜模式則透過外層 `<g class="score-part-row" data-part-idx="...">` 傳遞分部索引。
 - **磁碟寫入保護**：`server.py` 寫入 API 須通過 `_safe_under()`、拒絕 `_SKIP_DIRS`、驗證 `format == 'jianpu-project'`，並在 JSON 回應附帶 `Cache-Control: no-store`。

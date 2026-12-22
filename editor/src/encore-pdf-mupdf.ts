@@ -1,4 +1,5 @@
 import mupdf, { type Document as MupdfDocument, type Matrix, type Path as MupdfPath, type Quad } from 'mupdf';
+import { EMBEDDED_PDF_FILENAME } from './embedded-project';
 import {
 	UnsupportedScoreError,
 	parseEncorePdfExtractToProject,
@@ -7,7 +8,10 @@ import {
 	type PdfDrawingExtract,
 	type PdfPageExtract,
 } from './encore-pdf';
+import { parseJianpuProjectJson } from './project-io';
 import type { JianpuProject } from './types';
+
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 
 function applyCtm(ctm: Matrix, x: number, y: number): [number, number] {
 	return [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]];
@@ -167,8 +171,55 @@ export function extractPdfDocumentWithMupdf(pdfBytes: Uint8Array): PdfDocumentEx
 	}
 }
 
-/** 透過 MuPDF WASM 在瀏覽器／Worker 直接將 Encore PDF 轉為 `jianpu-project` v1 專案檔。 */
+function extractEmbeddedProjectFromPdfDoc(doc: MupdfDocument): JianpuProject | null {
+	const pdfDoc = doc.asPDF();
+	if (!pdfDoc) return null;
+	const embeddedFiles = pdfDoc.getEmbeddedFiles();
+	const targetKey = Object.keys(embeddedFiles).find((key) => {
+		const normalized = key.trim().toLowerCase();
+		return normalized === EMBEDDED_PDF_FILENAME || normalized.endsWith(`/${EMBEDDED_PDF_FILENAME}`);
+	});
+	if (!targetKey) return null;
+
+	const filespec = embeddedFiles[targetKey];
+	if (!filespec) return null;
+	const buf = pdfDoc.getEmbeddedFileContents(filespec);
+	if (!buf) {
+		throw new UnsupportedScoreError('PDF 內嵌專案附件無法讀取');
+	}
+	try {
+		const jsonText = utf8Decoder.decode(buf.asUint8Array());
+		return parseJianpuProjectJson(jsonText);
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		throw new UnsupportedScoreError(`PDF 內嵌專案資料損毀或無效：${msg}`);
+	} finally {
+		buf.destroy();
+	}
+}
+
+/** 檢查並讀取本專案自產 PDF 內的 `project.jianpu.json` 附件；若未包含則回傳 `null`。 */
+export function extractEmbeddedProjectFromPdfBytesWithMupdf(pdfBytes: Uint8Array): JianpuProject | null {
+	let doc: MupdfDocument;
+	try {
+		doc = mupdf.Document.openDocument(pdfBytes, 'application/pdf');
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		throw new UnsupportedScoreError(`無法開啟 PDF 檔案：${msg}`);
+	}
+	try {
+		return extractEmbeddedProjectFromPdfDoc(doc);
+	} finally {
+		doc.destroy();
+	}
+}
+
+/** 透過 MuPDF WASM 在瀏覽器／Worker 解析 PDF：優先讀取本專案內嵌資料，否則回退 Encore PDF 解析。 */
 export function parseEncorePdfBytesWithMupdf(pdfBytes: Uint8Array, sourceName = 'score.pdf'): JianpuProject {
+	const embedded = extractEmbeddedProjectFromPdfBytesWithMupdf(pdfBytes);
+	if (embedded) {
+		return embedded;
+	}
 	const extract = extractPdfDocumentWithMupdf(pdfBytes);
 	return parseEncorePdfExtractToProject(extract, sourceName);
 }
