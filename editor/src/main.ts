@@ -1,4 +1,6 @@
 import './style.css';
+import abcjs from 'abcjs';
+import { projectToAbc } from './abc';
 import {
 	EditorHistory,
 	addChordToneCommand,
@@ -8,12 +10,17 @@ import {
 	insertMeasureCommand,
 	insertNoteAfterCommand,
 	moveAnchoredTextCommand,
+	moveLyricAnchorCommand,
+	moveLyricVerseOffsetCommand,
 	moveMeasureNumberAnchorCommand,
 	moveMeasureNumberBaseOffsetCommand,
 	moveNoteSelection,
 	nextLyricNoteCursor,
+	nudgeLyricCommand,
 	nudgeMeasureNumberCommand,
+	resetAllLyricOffsetsCommand,
 	resetAllMeasureNumberOffsetsCommand,
+	resetLyricOffsetCommand,
 	resetMeasureNumberOffsetCommand,
 	setAccidentalCommand,
 	setAnchoredTextSizeCommand,
@@ -50,6 +57,7 @@ import {
 	renderPartPagesSvg,
 	setPartJianpuKeySegment,
 } from './jianpu';
+import { buildPlaybackTimeline, ScorePlayer, type PlaybackCursorSlice, type PlayerState } from './playback';
 import {
 	STYLE_CATEGORIES,
 	applyStyleTemplate,
@@ -104,9 +112,19 @@ const saveProjectBtn = document.getElementById('save-project-btn') as HTMLButton
 const undoBtn = document.getElementById('undo-btn') as HTMLButtonElement;
 const redoBtn = document.getElementById('redo-btn') as HTMLButtonElement;
 const insertTextBtn = document.getElementById('insert-text-btn') as HTMLButtonElement;
+const toggleStaffBtn = document.getElementById('toggle-staff-btn') as HTMLButtonElement;
+const staffLayoutSelect = document.getElementById('staff-layout-select') as HTMLSelectElement;
+const playPauseBtn = document.getElementById('play-pause-btn') as HTMLButtonElement;
+const stopPlayBtn = document.getElementById('stop-play-btn') as HTMLButtonElement;
+const playScopeSelect = document.getElementById('play-scope-select') as HTMLSelectElement;
+const playStartMeasureInput = document.getElementById('play-start-measure') as HTMLInputElement;
 const togglePanelBtn = document.getElementById('toggle-panel-btn') as HTMLButtonElement;
 const metaBadge = document.getElementById('meta-badge') as HTMLSpanElement;
+const editorMain = document.getElementById('editor-main') as HTMLElement;
 const canvas = document.getElementById('canvas') as HTMLElement;
+const staffViewEl = document.getElementById('staff-view') as HTMLElement;
+const staffViewMeta = document.getElementById('staff-view-meta') as HTMLElement;
+const staffSvgHost = document.getElementById('staff-svg-host') as HTMLElement;
 const stylePanel = document.getElementById('style-panel') as HTMLElement;
 const statusInfo = document.getElementById('status-info') as HTMLElement;
 const beatIssuesEl = document.getElementById('beat-issues') as HTMLElement;
@@ -163,6 +181,8 @@ const ctxTextSizeBtn = document.getElementById('ctx-textsize-btn') as HTMLButton
 const ctxDeleteBtn = document.getElementById('ctx-delete-btn') as HTMLButtonElement;
 const ctxResetMeasureNoBtn = document.getElementById('ctx-reset-measure-no-btn') as HTMLButtonElement;
 const ctxResetAllMeasureNoBtn = document.getElementById('ctx-reset-all-measure-no-btn') as HTMLButtonElement;
+const ctxResetLyricBtn = document.getElementById('ctx-reset-lyric-btn') as HTMLButtonElement;
+const ctxResetAllLyricBtn = document.getElementById('ctx-reset-all-lyric-btn') as HTMLButtonElement;
 const inlineEditBox = document.getElementById('inline-edit-box') as HTMLElement;
 const inlineEditLabel = document.getElementById('inline-edit-label') as HTMLElement;
 const inlineEditInput = document.getElementById('inline-edit-input') as HTMLInputElement;
@@ -183,6 +203,13 @@ let contextMeasureNo: number | null = null;
 let currentSelection: EditorSelection | null = null;
 let insertTextMode = false;
 let suppressNextCanvasClick = false;
+let staffVisible = false;
+let staffElemsByKey = new Map<string, SVGElement[]>();
+let staffGraceAliases: Record<string, string> = {};
+const scorePlayer = new ScorePlayer();
+let activePlayingJianpuEls: Element[] = [];
+let activePlayingStaffEls: SVGElement[] = [];
+let lastAutoScrollKey = '';
 const history = new EditorHistory();
 
 interface LyricInlineState {
@@ -224,6 +251,15 @@ type DragState =
 			mode: 'anchor' | 'base';
 			partIdx: number;
 			measureNo: number;
+	  })
+	| (DragBase & {
+			kind: 'lyric';
+			mode: 'anchor' | 'verse';
+			partIdx: number;
+			measureNo: number;
+			voiceIdx: number;
+			eventIdx: number;
+			verse: number;
 	  });
 
 let dragState: DragState | null = null;
@@ -299,7 +335,7 @@ function isSingableLyricSelection(
 	if (!proj || !sel || (sel.kind !== 'pitch' && sel.kind !== 'lyric') || sel.voiceIdx !== 0) return false;
 	const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
 	const ev = pm?.voices[0]?.events[sel.eventIdx];
-	return Boolean(ev && ev.type !== 'rest' && !ev.grace && ev.pitches.length > 0);
+	return Boolean(ev && !ev.grace);
 }
 
 function activePart(): Part | null {
@@ -509,6 +545,14 @@ function updateSelectionHighlightOnly(): void {
 		if (selector) {
 			canvas.querySelectorAll(selector).forEach((el) => el.classList.add('is-selected'));
 		}
+		if (
+			scorePlayer.getState() === 'stopped' &&
+			'measureNo' in sel &&
+			typeof sel.measureNo === 'number' &&
+			sel.measureNo > 0
+		) {
+			playStartMeasureInput.value = String(sel.measureNo);
+		}
 	}
 	updateStatusBarSummary();
 }
@@ -557,6 +601,7 @@ function renderCurrentPart(): void {
 
 	syncUndoRedoButtons();
 	updateStatusBarSummary(pages.length);
+	syncStaffView();
 }
 
 function refreshAllControls(): void {
@@ -577,6 +622,7 @@ function refreshAllControls(): void {
 /** 執行支援復原／重做的專案資料變更，僅在確實改動資料時寫入歷史快照。 */
 function runProjectEdit(mutator: (proj: JianpuProject) => boolean): boolean {
 	if (!currentProject) return false;
+	stopPlayback();
 	const snapshot = structuredClone(currentProject);
 	const changed = mutator(currentProject);
 	if (!changed) return false;
@@ -587,6 +633,7 @@ function runProjectEdit(mutator: (proj: JianpuProject) => boolean): boolean {
 
 function applyHistoryStep(dir: 'undo' | 'redo'): void {
 	if (!currentProject) return;
+	stopPlayback();
 	const nextState = dir === 'undo' ? history.undo(currentProject) : history.redo(currentProject);
 	if (!nextState) return;
 	closeInlineEditor();
@@ -721,7 +768,10 @@ function syncTemplateSelect(): void {
 }
 
 function applyLoadedProject(project: JianpuProject, displayLabel: string, diskPath: string): void {
+	stopPlayback();
 	closeInlineEditor();
+	playStartMeasureInput.value = '1';
+	playStartMeasureInput.max = String(Math.max(1, project.global.measures.length));
 	currentProject = project;
 	currentPath = displayLabel;
 	currentDiskPath = diskPath;
@@ -796,8 +846,10 @@ async function refreshProjectList(): Promise<void> {
 	projectSelect.replaceChildren();
 
 	if (data.projects.length === 0) {
+		stopPlayback();
 		currentProject = null;
 		syncPartControls(null);
+		syncStaffView();
 		metaBadge.textContent = '無可用專案檔';
 		statusInfo.textContent = '未找到 .json 專案檔';
 		beatIssuesEl.replaceChildren();
@@ -983,6 +1035,7 @@ openPathBtn.addEventListener('click', () => {
 });
 
 partSelect.addEventListener('change', () => {
+	stopPlayback();
 	closeInlineEditor();
 	currentSelection = null;
 	syncPartControls(activePart());
@@ -1363,6 +1416,52 @@ canvas.addEventListener('pointerdown', (e) => {
 		return;
 	}
 
+	const lyricGroup = target?.closest('.selectable[data-select-type="lyric"]');
+	if (lyricGroup instanceof SVGGElement) {
+		const measureNo = parseFiniteInt(lyricGroup, 'data-measure-no');
+		const voiceIdx = parseFiniteInt(lyricGroup, 'data-voice-idx');
+		const eventIdx = parseFiniteInt(lyricGroup, 'data-event-idx');
+		const verse = parseFiniteInt(lyricGroup, 'data-verse');
+		const svgEl = lyricGroup.ownerSVGElement;
+		const partIdx = activePartIndex();
+		const part = currentProject.parts[partIdx];
+		if (measureNo === null || voiceIdx === null || eventIdx === null || verse === null || !svgEl || !part) {
+			return;
+		}
+		e.preventDefault();
+		const metrics = getSvgMetrics(svgEl);
+		const isVerseMode = e.altKey;
+		const ly = resolveLayout(currentProject.layout);
+		const verseBaseOffset = ly.lyricOffsets[String(verse)] ?? { dx: 0, dy: 0 };
+		const pm = part.measures.find((m) => m.no === measureNo);
+		const ev = pm?.voices[voiceIdx]?.events[eventIdx];
+		const anchorOffset = ev?.lyrics.find((l) => l.verse === verse)?.offset;
+		dragState = {
+			kind: 'lyric',
+			mode: isVerseMode ? 'verse' : 'anchor',
+			partIdx,
+			measureNo,
+			voiceIdx,
+			eventIdx,
+			verse,
+			els: isVerseMode
+				? Array.from(
+						canvas.querySelectorAll<SVGGElement>(
+							`.selectable[data-select-type="lyric"][data-verse="${verse}"]`,
+						),
+					)
+				: [lyricGroup],
+			startClientX: e.clientX,
+			startClientY: e.clientY,
+			scaleX: metrics.scaleX,
+			scaleY: metrics.scaleY,
+			origDx: isVerseMode ? verseBaseOffset.dx : (anchorOffset?.dx ?? 0),
+			origDy: isVerseMode ? verseBaseOffset.dy : (anchorOffset?.dy ?? 0),
+			moved: false,
+		};
+		return;
+	}
+
 	const textGroup = target?.closest('.selectable[data-select-type="text"][data-text-source="inserted"]');
 	if (!(textGroup instanceof SVGGElement)) return;
 	const index = parseFiniteInt(textGroup, 'data-index');
@@ -1433,6 +1532,34 @@ window.addEventListener('pointerup', (e) => {
 				});
 			}
 			return moveMeasureNumberAnchorCommand(proj, st.partIdx, st.measureNo, {
+				dx: st.origDx + svgDx,
+				dy: st.origDy + svgDy,
+			});
+		});
+		if (!changed) {
+			st.els.forEach((el) => el.removeAttribute('transform'));
+			updateSelectionHighlightOnly();
+		}
+		return;
+	}
+	if (st.kind === 'lyric') {
+		const nextSel: EditorSelection = {
+			kind: 'lyric',
+			partIdx: st.partIdx,
+			measureNo: st.measureNo,
+			voiceIdx: st.voiceIdx,
+			eventIdx: st.eventIdx,
+			verse: st.verse,
+		};
+		currentSelection = nextSel;
+		const changed = runProjectEdit((proj) => {
+			if (st.mode === 'verse') {
+				return moveLyricVerseOffsetCommand(proj, st.verse, {
+					dx: st.origDx + svgDx,
+					dy: st.origDy + svgDy,
+				});
+			}
+			return moveLyricAnchorCommand(proj, nextSel, {
 				dx: st.origDx + svgDx,
 				dy: st.origDy + svgDy,
 			});
@@ -1589,6 +1716,8 @@ function syncContextMenuAvailability(hasMeasure: boolean): void {
 	const ly = resolveLayout(currentProject?.layout);
 	ctxResetMeasureNoBtn.disabled = !hasMeasure || ly.measureNoPosition === 'none';
 	ctxResetAllMeasureNoBtn.disabled = !currentProject || ly.measureNoPosition === 'none';
+	ctxResetLyricBtn.disabled = sel?.kind !== 'lyric';
+	ctxResetAllLyricBtn.disabled = !currentProject;
 }
 
 canvas.addEventListener('contextmenu', (e) => {
@@ -1740,6 +1869,16 @@ function handleContextAction(action: string, arg: string | null): void {
 		}
 		return;
 	}
+	if (action === 'lyricOp') {
+		const partIdx = activePartIndex();
+		if (arg === 'resetOne' && currentSelection?.kind === 'lyric') {
+			const sel = currentSelection;
+			runProjectEdit((proj) => resetLyricOffsetCommand(proj, sel));
+		} else if (arg === 'resetAll') {
+			runProjectEdit((proj) => resetAllLyricOffsetsCommand(proj, partIdx));
+		}
+		return;
+	}
 	const sel = currentSelection;
 	if (!sel) return;
 	const actions: Record<string, (proj: JianpuProject) => boolean> = {
@@ -1847,6 +1986,17 @@ function handleEditorKeydown(e: KeyboardEvent, sel: EditorSelection): void {
 		const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
 		const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
 		runProjectEdit((proj) => nudgeMeasureNumberCommand(proj, sel, dx, dy, e.altKey ? 'base' : 'anchor'));
+		return;
+	}
+	if (
+		sel.kind === 'lyric' &&
+		(e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')
+	) {
+		e.preventDefault();
+		const step = e.shiftKey ? 5 : 1;
+		const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+		const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+		runProjectEdit((proj) => nudgeLyricCommand(proj, sel, dx, dy, e.altKey ? 'verse' : 'anchor'));
 		return;
 	}
 	if (e.key === 'Insert' && !e.altKey) {
@@ -1963,6 +2113,12 @@ document.addEventListener('keydown', (e) => {
 	}
 	if (!currentProject) return;
 
+	if (e.code === 'Space' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+		e.preventDefault();
+		togglePlayPause();
+		return;
+	}
+
 	if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
 		e.preventDefault();
 		applyHistoryStep(e.shiftKey ? 'redo' : 'undo');
@@ -2014,6 +2170,190 @@ document.body.addEventListener('drop', (e) => {
 	canvas.classList.remove('drag-over');
 	const file = e.dataTransfer?.files?.[0];
 	if (file) void importEncFile(file);
+});
+
+function clearPlayingHighlights(resetScroll = true): void {
+	for (const el of activePlayingJianpuEls) el.classList.remove('is-playing');
+	for (const el of activePlayingStaffEls) el.classList.remove('is-playing');
+	activePlayingJianpuEls = [];
+	activePlayingStaffEls = [];
+	if (resetScroll) lastAutoScrollKey = '';
+}
+
+function applyPlaybackHighlights(activeCursors: PlaybackCursorSlice[]): void {
+	clearPlayingHighlights(false);
+	if (activeCursors.length === 0) return;
+
+	const currentPartIdx = activePartIndex();
+
+	let scrollKey = '';
+
+	for (const cur of activeCursors) {
+		if (cur.partIdx !== currentPartIdx) continue;
+		const q = `.selectable[data-select-type="pitch"][data-measure-no="${cur.measureNo}"][data-voice-idx="${cur.voiceIdx}"][data-event-idx="${cur.eventIdx}"]`;
+		canvas.querySelectorAll(q).forEach((el) => {
+			el.classList.add('is-playing');
+			activePlayingJianpuEls.push(el);
+		});
+		if (!scrollKey) {
+			scrollKey = `${cur.measureNo}:${cur.voiceIdx}:${cur.eventIdx}`;
+		}
+
+		const rawKey = `${cur.measureNo}:${cur.voiceIdx}:${cur.eventIdx}`;
+		const resolvedKey = staffGraceAliases[rawKey] ?? rawKey;
+		const staffNodes = staffElemsByKey.get(resolvedKey);
+		if (staffNodes) {
+			for (const node of staffNodes) {
+				node.classList.add('is-playing');
+				activePlayingStaffEls.push(node);
+			}
+		}
+	}
+
+	if (scrollKey && scrollKey !== lastAutoScrollKey) {
+		lastAutoScrollKey = scrollKey;
+		activePlayingJianpuEls[0]?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+		activePlayingStaffEls[0]?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+	}
+}
+
+function syncStaffView(): void {
+	staffElemsByKey = new Map();
+	staffGraceAliases = {};
+	activePlayingStaffEls = [];
+	if (!staffVisible || !currentProject) {
+		staffViewEl.hidden = true;
+		staffSvgHost.replaceChildren();
+		return;
+	}
+	staffViewEl.hidden = false;
+	const partIdx = activePartIndex();
+	const part = currentProject.parts[partIdx];
+	if (!part) return;
+
+	const abcRes = projectToAbc(currentProject, partIdx);
+	staffGraceAliases = abcRes.graceAliases;
+	const initKey = currentProject.global.measures[0]?.key ?? 0;
+	staffViewMeta.textContent = `${part.name}｜原譜調號：${keySignatureLabel(initKey)}｜${abcRes.clef === 'bass' ? '低音譜號' : '高音譜號'}`;
+
+	const tunes = abcjs.renderAbc(staffSvgHost, abcRes.abc, {
+		add_classes: true,
+		responsive: 'resize',
+		staffwidth: 680,
+		paddingtop: 10,
+		paddingbottom: 12,
+	});
+	const tune = tunes[0];
+	if (!tune) return;
+
+	const sortedMappings = [...abcRes.mappings].sort((a, b) => a.startChar - b.startChar);
+	const selectables = tune.getSelectableArray();
+	let mapCursor = 0;
+	for (const selItem of selectables) {
+		const startChar = selItem.absEl?.abcelem?.startChar;
+		const endChar = selItem.absEl?.abcelem?.endChar;
+		if (startChar === undefined) continue;
+		const selEnd = endChar !== undefined && endChar > startChar ? endChar : startChar + 1;
+		while (mapCursor < sortedMappings.length && sortedMappings[mapCursor]!.endChar <= startChar) {
+			mapCursor += 1;
+		}
+		let matched = sortedMappings[mapCursor];
+		if (!matched || matched.startChar >= selEnd) {
+			// 多聲部時 abcjs 可跨聲部交錯列舉 selectable，退回全陣列區間重疊比對
+			matched = sortedMappings.find((m) => startChar < m.endChar && selEnd > m.startChar);
+		}
+		if (!matched) continue;
+		const key = `${matched.measureNo}:${matched.voiceIdx}:${matched.eventIdx}`;
+		let bucket = staffElemsByKey.get(key);
+		if (!bucket) {
+			bucket = [];
+			staffElemsByKey.set(key, bucket);
+		}
+		if (selItem.svgEl) bucket.push(selItem.svgEl);
+		for (const node of selItem.absEl.elemset ?? []) {
+			if (node instanceof SVGElement && !bucket.includes(node)) bucket.push(node);
+		}
+	}
+}
+
+function updatePlaybackButtons(state: PlayerState): void {
+	if (state === 'playing') {
+		playPauseBtn.textContent = '⏸ 暫停';
+		playPauseBtn.classList.add('is-active');
+		stopPlayBtn.disabled = false;
+	} else if (state === 'paused') {
+		playPauseBtn.textContent = '▶ 繼續';
+		playPauseBtn.classList.remove('is-active');
+		stopPlayBtn.disabled = false;
+	} else {
+		playPauseBtn.textContent = '▶ 播放';
+		playPauseBtn.classList.remove('is-active');
+		stopPlayBtn.disabled = true;
+	}
+}
+
+function stopPlayback(): void {
+	scorePlayer.stop();
+	clearPlayingHighlights();
+	updatePlaybackButtons('stopped');
+}
+
+function togglePlayPause(): void {
+	if (!currentProject) return;
+	const state = scorePlayer.getState();
+	if (state === 'playing') {
+		scorePlayer.pause();
+		return;
+	}
+	if (state === 'paused') {
+		scorePlayer.resume();
+		return;
+	}
+
+	const firstNo = currentProject.global.measures[0]?.no ?? 1;
+	const lastNo = currentProject.global.measures[currentProject.global.measures.length - 1]?.no ?? firstNo;
+	const startMeasureNo = Math.trunc(
+		clampFinite(Number(playStartMeasureInput.value), firstNo, Math.max(firstNo, lastNo), firstNo),
+	);
+	playStartMeasureInput.value = String(startMeasureNo);
+
+	const scope = playScopeSelect.value === 'all' ? null : activePartIndex();
+	const timeline = buildPlaybackTimeline(currentProject, {
+		partIdx: scope,
+		startMeasureNo,
+	});
+	if (timeline.totalDurationSec <= 0) {
+		statusInfo.textContent = '無可播放的小節內容';
+		return;
+	}
+	scorePlayer.play(
+		timeline,
+		(active) => applyPlaybackHighlights(active),
+		(nextState) => {
+			updatePlaybackButtons(nextState);
+			if (nextState === 'stopped') clearPlayingHighlights();
+		},
+	);
+}
+
+toggleStaffBtn.addEventListener('click', () => {
+	staffVisible = !staffVisible;
+	toggleStaffBtn.classList.toggle('is-active', staffVisible);
+	staffLayoutSelect.hidden = !staffVisible;
+	syncStaffView();
+});
+
+staffLayoutSelect.addEventListener('change', () => {
+	editorMain.classList.toggle('layout-side', staffLayoutSelect.value === 'side');
+	if (staffVisible) syncStaffView();
+});
+
+playPauseBtn.addEventListener('click', () => {
+	togglePlayPause();
+});
+
+stopPlayBtn.addEventListener('click', () => {
+	stopPlayback();
 });
 
 void refreshProjectList();

@@ -25,6 +25,22 @@
         分部：
         <select id="part-select"></select>
       </label>
+      <button id="toggle-staff-btn" type="button" title="顯示或隱藏同步唯讀五線譜檢視">五線譜</button>
+      <select id="staff-layout-select" hidden title="五線譜顯示位置">
+        <option value="bottom">五線譜：下方</option>
+        <option value="side">五線譜：並排</option>
+      </select>
+      <span class="divider"></span>
+      <button id="play-pause-btn" type="button" title="播放或暫停試聽 (Space)">▶ 播放</button>
+      <button id="stop-play-btn" type="button" disabled title="停止播放">■ 停止</button>
+      <select id="play-scope-select" title="試聽播放範圍">
+        <option value="part">目前分部</option>
+        <option value="all">全曲合奏</option>
+      </select>
+      <label class="control" title="起始小節">
+        m.
+        <input id="play-start-measure" class="small-num-input" type="number" min="1" value="1" />
+      </label>
       <button id="toggle-panel-btn" type="button">樣式／版面</button>
       <span id="meta-badge" class="badge"></span>
     </header>
@@ -56,7 +72,16 @@
       <div id="key-segments" class="key-segments"></div>
     </section>
     <div class="workspace">
-      <main id="canvas" class="canvas"></main>
+      <div id="editor-main" class="editor-main">
+        <main id="canvas" class="canvas"></main>
+        <section id="staff-view" class="staff-view" hidden aria-label="唯讀同步五線譜檢視">
+          <header class="staff-view-header">
+            <strong>五線譜同步檢視（唯讀，原譜調號與音高）</strong>
+            <span id="staff-view-meta" class="staff-view-meta"></span>
+          </header>
+          <div id="staff-svg-host" class="staff-svg-host"></div>
+        </section>
+      </div>
       <aside id="style-panel" class="side-panel">
         <section class="panel-section">
           <h3>元素樣式</h3>
@@ -282,6 +307,8 @@
       <hr class="ctx-sep" />
       <button id="ctx-reset-measure-no-btn" type="button" data-ctx-action="measureNoOp" data-ctx-arg="resetOne">重設此小節號位置</button>
       <button id="ctx-reset-all-measure-no-btn" type="button" data-ctx-action="measureNoOp" data-ctx-arg="resetAll">重設全部小節號位置</button>
+      <button id="ctx-reset-lyric-btn" type="button" data-ctx-action="lyricOp" data-ctx-arg="resetOne">重設此歌詞位置</button>
+      <button id="ctx-reset-all-lyric-btn" type="button" data-ctx-action="lyricOp" data-ctx-arg="resetAll">重設全部歌詞位置</button>
     </div>
     <div id="inline-edit-box" class="inline-edit-box" hidden>
       <span id="inline-edit-label" class="inline-edit-label">第 1 段歌詞</span>

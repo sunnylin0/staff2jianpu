@@ -8,12 +8,17 @@ import {
 	insertMeasureCommand,
 	insertNoteAfterCommand,
 	moveAnchoredTextCommand,
+	moveLyricAnchorCommand,
+	moveLyricVerseOffsetCommand,
 	moveMeasureNumberAnchorCommand,
 	moveMeasureNumberBaseOffsetCommand,
 	moveNoteSelection,
 	nextLyricNoteCursor,
+	nudgeLyricCommand,
 	nudgeMeasureNumberCommand,
+	resetAllLyricOffsetsCommand,
 	resetAllMeasureNumberOffsetsCommand,
+	resetLyricOffsetCommand,
 	resetMeasureNumberOffsetCommand,
 	setAccidentalCommand,
 	setAnchoredTextSizeCommand,
@@ -547,12 +552,12 @@ describe('Ticket 04 — SVG 互動外框、beam 減時線與拍數異常標紅 (
 });
 
 describe('Ticket 05 — 歌詞行內編輯與跨小節音符遊標 (Seam 1)', () => {
-	it('支援歌詞輸入、- 拆音節（begin/middle/end）、_ 延音佔位、多段 Verse 與自動略過休止符跳音符', () => {
+	it('支援歌詞輸入、- 拆音節（begin/middle/end）、_ 延音佔位、多段 Verse 與休止符填詞（僅略過倚音）', () => {
 		const proj = makeEditProject();
 		const m1Events = proj.parts[0]!.measures[0]!.voices[0]!.events;
-		// 將第 2 音改為休止符，第 3 音改為倚音，驗證跳轉自動略過休止與倚音
-		m1Events[1] = mkNote('C', '8', { type: 'rest', pitches: [] });
+		// 將第 3 音改為倚音（僅略過倚音）、第 6 音改為休止符，驗證游標停在休止符且可填詞
 		m1Events[2] = mkNote('B', '8', { grace: true });
+		m1Events[5] = mkNote('C', '8', { type: 'rest', pitches: [] });
 
 		const c0: EditorSelection = {
 			kind: 'pitch',
@@ -565,26 +570,34 @@ describe('Ticket 05 — 歌詞行內編輯與跨小節音符遊標 (Seam 1)', ()
 		expect(setEventLyricCommand(proj, c0, 1, 'hap-')).toBe(true);
 		expect(m1Events[0]!.lyrics).toEqual([{ verse: 1, text: 'hap', syllabic: 'begin', extend: false }]);
 
-		const cNext1 = nextLyricNoteCursor(proj, c0, 1)!;
-		expect(cNext1).toMatchObject({ measureNo: 1, eventIdx: 3 });
+		const c1 = nextLyricNoteCursor(proj, c0, 1)!;
+		expect(c1).toMatchObject({ measureNo: 1, eventIdx: 1 });
+		expect(setEventLyricCommand(proj, c1, 1, 'pi-')).toBe(true);
+		expect(m1Events[1]!.lyrics).toEqual([{ verse: 1, text: 'pi', syllabic: 'middle', extend: false }]);
+		// 僅略過 index 2 的倚音，直接跳到 index 3
+		const c3 = nextLyricNoteCursor(proj, c1, 1)!;
+		expect(c3).toMatchObject({ measureNo: 1, eventIdx: 3 });
 
-		expect(setEventLyricCommand(proj, cNext1, 1, 'pi-')).toBe(true);
-		expect(m1Events[3]!.lyrics).toEqual([{ verse: 1, text: 'pi', syllabic: 'middle', extend: false }]);
+		expect(setEventLyricCommand(proj, c3, 1, 'ness')).toBe(true);
+		expect(m1Events[3]!.lyrics).toEqual([{ verse: 1, text: 'ness', syllabic: 'end', extend: false }]);
 
-		const cNext2 = nextLyricNoteCursor(proj, cNext1, 1)!;
-		expect(setEventLyricCommand(proj, cNext2, 1, 'ness')).toBe(true);
-		expect(m1Events[4]!.lyrics).toEqual([{ verse: 1, text: 'ness', syllabic: 'end', extend: false }]);
-
-		// 下一顆音符（index 5）輸入延音 _ 與第 2 段 Verse，再跨小節跳至第 2 小節
-		const cNext3 = nextLyricNoteCursor(proj, cNext2, 1)!;
-		expect(setEventLyricCommand(proj, cNext3, 1, '_')).toBe(true);
-		expect(setEventLyricCommand(proj, cNext3, 2, '愛')).toBe(true);
-		expect(m1Events[5]!.lyrics).toEqual([
+		// 下一顆音符（index 4）輸入延音 _ 與第 2 段 Verse
+		const c4 = nextLyricNoteCursor(proj, c3, 1)!;
+		expect(c4).toMatchObject({ measureNo: 1, eventIdx: 4 });
+		expect(setEventLyricCommand(proj, c4, 1, '_')).toBe(true);
+		expect(setEventLyricCommand(proj, c4, 2, '愛')).toBe(true);
+		expect(m1Events[4]!.lyrics).toEqual([
 			{ verse: 1, text: '', syllabic: 'single', extend: true },
 			{ verse: 2, text: '愛', syllabic: 'single', extend: false },
 		]);
 
-		const cNextM2 = nextLyricNoteCursor(proj, cNext3, 1)!;
+		// index 5 為休止符：游標應停下並允許輸入歌詞，再跨小節跳至第 2 小節
+		const cRest = nextLyricNoteCursor(proj, c4, 1)!;
+		expect(cRest).toMatchObject({ measureNo: 1, eventIdx: 5 });
+		expect(setEventLyricCommand(proj, cRest, 1, '休')).toBe(true);
+		expect(m1Events[5]!.lyrics).toEqual([{ verse: 1, text: '休', syllabic: 'single', extend: false }]);
+
+		const cNextM2 = nextLyricNoteCursor(proj, cRest, 1)!;
 		expect(cNextM2).toMatchObject({ measureNo: 2, eventIdx: 0 });
 		expect(nextLyricNoteCursor(proj, cNextM2, -1)).toMatchObject({ measureNo: 1, eventIdx: 5 });
 
@@ -595,6 +608,62 @@ describe('Ticket 05 — 歌詞行內編輯與跨小節音符遊標 (Seam 1)', ()
 		expect(m1Events[0]!.lyrics).toEqual([]);
 		const restored = history.undo(proj)!;
 		expect(restored.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics).toHaveLength(1);
+	});
+
+	it('支援歌詞兩層偏移模型（單顆事件錨點與 Alt 整段移動）、重設與改字保留偏移', () => {
+		const proj = makeEditProject();
+		const lySel1: EditorSelection = {
+			kind: 'lyric',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 0,
+			verse: 1,
+		};
+		const lySel2: EditorSelection = {
+			kind: 'lyric',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 1,
+			verse: 2,
+		};
+		expect(setEventLyricCommand(proj, lySel1, 1, '天')).toBe(true);
+		expect(setEventLyricCommand(proj, lySel2, 2, '地')).toBe(true);
+
+		const history = new EditorHistory();
+		history.record(proj);
+		expect(moveLyricAnchorCommand(proj, lySel1, { dx: 6, dy: -3 })).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics[0]!.offset).toEqual({ dx: 6, dy: -3 });
+
+		// 重新編輯文字內容後應保留先前的座標微調
+		expect(setEventLyricCommand(proj, lySel1, 1, '星')).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics[0]!.offset).toEqual({ dx: 6, dy: -3 });
+
+		// Alt 整段偏移僅影響對應 verse（不影響 verse 2），且保留單顆錨點差異
+		expect(moveLyricVerseOffsetCommand(proj, 1, { dx: -4, dy: 5 })).toBe(true);
+		expect(proj.layout.lyricOffsets).toEqual({ '1': { dx: -4, dy: 5 } });
+		expect(nudgeLyricCommand(proj, lySel2, 2, -3, 'verse')).toBe(true);
+		expect(proj.layout.lyricOffsets).toEqual({
+			'1': { dx: -4, dy: 5 },
+			'2': { dx: 2, dy: -3 },
+		});
+
+		expect(nudgeLyricCommand(proj, lySel1, -1, 5, 'anchor')).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics[0]!.offset).toEqual({ dx: 5, dy: 2 });
+
+		// 重設單顆與整段歸零（不刪除歌詞文字）
+		expect(resetLyricOffsetCommand(proj, lySel1)).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics[0]!.offset).toBeUndefined();
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics[0]!.text).toBe('星');
+
+		expect(moveLyricAnchorCommand(proj, lySel1, { dx: 3, dy: 3 })).toBe(true);
+		expect(resetAllLyricOffsetsCommand(proj, 0)).toBe(true);
+		expect(proj.layout.lyricOffsets).toBeUndefined();
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics[0]!.offset).toBeUndefined();
+
+		const undone = history.undo(proj)!;
+		expect(undone.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics[0]!.offset).toBeUndefined();
 	});
 });
 

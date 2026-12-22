@@ -280,8 +280,15 @@ function buildTokensForEvents(
 		if (ev.type === 'rest' && (ev.duration === '1' || ev.duration === '2')) {
 			const baseBeats = ev.duration === '1' ? 4 : 2;
 			const zeroCount = ev.dots > 0 ? Math.round(baseBeats * 1.5) : baseBeats;
+			const firstLyricHalf = includeLyrics ? eventMaxLyricWidth(ev, lyricSize) / 2 : 0;
 			for (let i = 0; i < zeroCount; i += 1) {
-				tokens.push({ kind: 'rest0', weight: 15, lyricHalfWidth: 0, event: ev, eventIndex });
+				tokens.push({
+					kind: 'rest0',
+					weight: 15,
+					lyricHalfWidth: i === 0 ? firstLyricHalf : 0,
+					event: ev,
+					eventIndex,
+				});
 			}
 			return;
 		}
@@ -1554,6 +1561,9 @@ export function renderPartPagesSvg(
 						} else if (token.kind === 'rest0') {
 							const rest0Text = `<text x="${centerX.toFixed(1)}" y="${rowBaselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.note)}>0</text>`;
 							if (token.eventIndex !== undefined) {
+								if (voiceIdx === 0 && !eventCenterXByIdx.has(token.eventIndex)) {
+									eventCenterXByIdx.set(token.eventIndex, centerX);
+								}
 								const restActive = isSelectionActive(selected, {
 									kind: 'pitch',
 									partIdx: partIndex,
@@ -1907,15 +1917,26 @@ export function renderPartPagesSvg(
 					);
 				});
 
-				// 多段歌詞（置於音符／減時線／低音點／力度／表情之下，依 verse 分行對齊音符）
+				// 多段歌詞（置於音符／減時線／低音點／力度／表情之下，依 verse 分行對齊音符或休止符，套用兩層偏移）
 				const lyricEvents = slot.partMeasure.voices[0]?.events ?? [];
 				lyricEvents.forEach((ev, evIdx) => {
 					if (ev.lyrics.length === 0) return;
-					const lx = eventCenterXByIdx.get(evIdx);
-					if (lx === undefined) return;
+					const baseLx = eventCenterXByIdx.get(evIdx);
+					if (baseLx === undefined) return;
 					for (const ly of ev.lyrics) {
-						const lyY = bottomTextY + (ly.verse - 1) * (lyricSize + lyCfg.lyricSpacing);
+						const verseOff = lyCfg.lyricOffsets[String(ly.verse)];
+						const anchorDx = ly.offset && Number.isFinite(ly.offset.dx) ? ly.offset.dx : 0;
+						const anchorDy = ly.offset && Number.isFinite(ly.offset.dy) ? ly.offset.dy : 0;
+						const lx = baseLx + (verseOff?.dx ?? 0) + anchorDx;
+						const lyY =
+							bottomTextY +
+							(ly.verse - 1) * (lyricSize + lyCfg.lyricSpacing) +
+							(verseOff?.dy ?? 0) +
+							anchorDy;
 						const displayText = formatLyricDisplayText(ly);
+						const lyW = Math.max(8, estimateTextWidth(displayText, lyricSize) + 4);
+						const lyH = lyricSize + 4;
+						const hitRect = `<rect x="${(lx - lyW / 2).toFixed(1)}" y="${(lyY - lyricSize * 0.9 - 1).toFixed(1)}" width="${lyW.toFixed(1)}" height="${lyH.toFixed(1)}" fill="transparent" />`;
 						const lyActive = isSelectionActive(selected, {
 							kind: 'lyric',
 							partIdx: partIndex,
@@ -1926,7 +1947,7 @@ export function renderPartPagesSvg(
 						});
 						els.push(
 							wrapSelectable(
-								`<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.lyric)}>${escapeXml(displayText)}</text>`,
+								`${hitRect}<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.lyric)}>${escapeXml(displayText)}</text>`,
 								`data-select-type="lyric" data-measure-no="${measureNo}" data-voice-idx="0" data-event-idx="${evIdx}" data-verse="${ly.verse}"`,
 								lyActive,
 							),

@@ -801,10 +801,10 @@ export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelect
 }
 
 function isSingableEvent(ev: NoteEvent): boolean {
-	return ev.type !== 'rest' && !ev.grace && ev.pitches.length > 0;
+	return !ev.grace;
 }
 
-/** 依方向搜尋同分部下一個（或上一個）可填入歌詞之音符事件，自動跨小節並略過休止符與倚音。 */
+/** 依方向搜尋同分部下一個（或上一個）可填入歌詞之音符或休止符事件，自動跨小節並僅略過倚音。 */
 export function nextLyricNoteCursor(
 	project: JianpuProject,
 	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>,
@@ -902,6 +902,9 @@ export function setEventLyricCommand(
 		Boolean(existing.extend) === Boolean(entry.extend)
 	) {
 		return false;
+	}
+	if (existing?.offset) {
+		entry.offset = { ...existing.offset };
 	}
 
 	ctx.ev.lyrics = [...ctx.ev.lyrics.filter((ly) => ly.verse !== verse), entry].sort(
@@ -1368,6 +1371,97 @@ export function resetAllMeasureNumberOffsetsCommand(project: JianpuProject, part
 		if (pm.measureNoOffset) {
 			delete pm.measureNoOffset;
 			changed = true;
+		}
+	}
+	return changed;
+}
+
+/** 調整單顆歌詞事件的錨點偏移（數值皆為 0 時清除欄位）。 */
+export function moveLyricAnchorCommand(project: JianpuProject, sel: EditorSelection, pos: Offset2D): boolean {
+	if (sel.kind !== 'lyric') return false;
+	const ctx = getTargetEvent(project, sel);
+	const ly = ctx?.ev.lyrics.find((item) => item.verse === sel.verse);
+	if (!ly) return false;
+	const next = normalizeOffset2D(pos);
+	const prev = ly.offset;
+	if (!next) {
+		if (!prev) return false;
+		delete ly.offset;
+		return true;
+	}
+	if (prev && prev.dx === next.dx && prev.dy === next.dy) return false;
+	ly.offset = next;
+	return true;
+}
+
+/** 調整指定段數（verse）的全曲整行歌詞基礎偏移向量，不更動單顆事件錨點。 */
+export function moveLyricVerseOffsetCommand(project: JianpuProject, verse: number, pos: Offset2D): boolean {
+	if (!Number.isInteger(verse) || verse < 1) return false;
+	const key = String(verse);
+	const next = normalizeOffset2D(pos);
+	const prev = project.layout.lyricOffsets?.[key];
+	if (!next) {
+		if (!prev) return false;
+		if (project.layout.lyricOffsets) {
+			delete project.layout.lyricOffsets[key];
+			if (Object.keys(project.layout.lyricOffsets).length === 0) {
+				delete project.layout.lyricOffsets;
+			}
+		}
+		return true;
+	}
+	if (prev && prev.dx === next.dx && prev.dy === next.dy) return false;
+	project.layout.lyricOffsets = {
+		...project.layout.lyricOffsets,
+		[key]: next,
+	};
+	return true;
+}
+
+/** 依相對步距微調單顆歌詞錨點或整段（verse）歌詞基礎向量。 */
+export function nudgeLyricCommand(
+	project: JianpuProject,
+	sel: EditorSelection,
+	dx: number,
+	dy: number,
+	mode: 'anchor' | 'verse',
+): boolean {
+	if (sel.kind !== 'lyric') return false;
+	if (mode === 'verse') {
+		const cur = resolveLayout(project.layout).lyricOffsets[String(sel.verse)] ?? { dx: 0, dy: 0 };
+		return moveLyricVerseOffsetCommand(project, sel.verse, { dx: cur.dx + dx, dy: cur.dy + dy });
+	}
+	const ctx = getTargetEvent(project, sel);
+	const ly = ctx?.ev.lyrics.find((item) => item.verse === sel.verse);
+	if (!ly) return false;
+	const cur = ly.offset ?? { dx: 0, dy: 0 };
+	return moveLyricAnchorCommand(project, sel, { dx: cur.dx + dx, dy: cur.dy + dy });
+}
+
+/** 清除單顆歌詞事件的錨點偏移（保留歌詞文字）。 */
+export function resetLyricOffsetCommand(project: JianpuProject, sel: EditorSelection): boolean {
+	return moveLyricAnchorCommand(project, sel, { dx: 0, dy: 0 });
+}
+
+/** 將全曲整段歌詞基礎向量與指定分部所有單顆歌詞錨點偏移歸零。 */
+export function resetAllLyricOffsetsCommand(project: JianpuProject, partIdx: number): boolean {
+	const part = project.parts[partIdx];
+	if (!part) return false;
+	let changed = false;
+	if (project.layout.lyricOffsets) {
+		if (Object.keys(project.layout.lyricOffsets).length > 0) changed = true;
+		delete project.layout.lyricOffsets;
+	}
+	for (const pm of part.measures) {
+		for (const v of pm.voices) {
+			for (const ev of v.events) {
+				for (const ly of ev.lyrics) {
+					if (ly.offset) {
+						delete ly.offset;
+						changed = true;
+					}
+				}
+			}
 		}
 	}
 	return changed;

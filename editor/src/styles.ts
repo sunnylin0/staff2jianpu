@@ -153,6 +153,7 @@ export interface ResolvedLayout {
 		lineStart: Offset2D;
 		lineEnd: Offset2D;
 	};
+	lyricOffsets: Record<string, Offset2D>;
 }
 
 const CATEGORY_MAP = new Map<StyleCategoryKey, StyleCategoryDef>(STYLE_CATEGORIES.map((c) => [c.key, c]));
@@ -250,7 +251,24 @@ function resolveOffset2D(raw?: Partial<Offset2D>): Offset2D {
 	};
 }
 
+function resolveLyricOffsets(raw?: Record<string, Partial<Offset2D>>): Record<string, Offset2D> {
+	if (!raw || typeof raw !== 'object') return {};
+	const out: Record<string, Offset2D> = {};
+	for (const [key, val] of Object.entries(raw)) {
+		if (!/^[1-9]\d*$/.test(key) || typeof val !== 'object' || val === null) continue;
+		const off = resolveOffset2D(val);
+		if (off.dx !== 0 || off.dy !== 0) {
+			out[key] = off;
+		}
+	}
+	return out;
+}
+
 function cloneResolvedLayout(rl: ResolvedLayout): ResolvedLayout {
+	const lyricOffsetsCopy: Record<string, Offset2D> = {};
+	for (const [k, v] of Object.entries(rl.lyricOffsets)) {
+		lyricOffsetsCopy[k] = { ...v };
+	}
 	return {
 		...rl,
 		margins: { ...rl.margins },
@@ -258,6 +276,7 @@ function cloneResolvedLayout(rl: ResolvedLayout): ResolvedLayout {
 			lineStart: { ...rl.measureNoOffset.lineStart },
 			lineEnd: { ...rl.measureNoOffset.lineEnd },
 		},
+		lyricOffsets: lyricOffsetsCopy,
 	};
 }
 
@@ -285,6 +304,7 @@ export function resolveLayout(raw?: Partial<ProjectLayout>): ResolvedLayout {
 			lineStart: resolveOffset2D(raw?.measureNoOffset?.lineStart),
 			lineEnd: resolveOffset2D(raw?.measureNoOffset?.lineEnd),
 		},
+		lyricOffsets: resolveLyricOffsets(raw?.lyricOffsets),
 	};
 }
 

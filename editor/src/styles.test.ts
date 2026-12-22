@@ -383,5 +383,16 @@ describe('Ticket 03 styles and layout domain', () => {
 		// 樣式範本與專案應為獨立複本，不共用 reference
 		srcProj.layout.measureNoOffset.lineEnd!.dx = 99;
 		expect(resolveLayout(targetProj.layout).measureNoOffset.lineEnd.dx).toBe(6);
+
+		// 多段歌詞整段基礎向量偏移亦支援獨立保存與還原
+		srcProj.layout.lyricOffsets = { '1': { dx: 0, dy: -4 }, '2': { dx: 8, dy: 6 } };
+		const lyricTpl = createStyleTemplate('歌詞偏移範本', srcProj.styles, srcProj.layout);
+		applyStyleTemplate(targetProj, lyricTpl);
+		expect(resolveLayout(targetProj.layout).lyricOffsets).toEqual({
+			'1': { dx: 0, dy: -4 },
+			'2': { dx: 8, dy: 6 },
+		});
+		srcProj.layout.lyricOffsets['1']!.dy = -99;
+		expect(resolveLayout(targetProj.layout).lyricOffsets['1']?.dy).toBe(-4);
 	});
 });

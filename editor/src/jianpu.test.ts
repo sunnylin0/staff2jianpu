@@ -1293,4 +1293,118 @@ describe('renderPartPagesSvg', () => {
 		expect(rightBarX).toBeTruthy();
 		expect(measNoX).toBe(rightBarX);
 	});
+
+	it('renders lyrics on rests (including half rests) with two-layer offsets and transparent hit rects', () => {
+		const proj: JianpuProject = {
+			format: 'jianpu-project',
+			version: 1,
+			meta: { title: '休止詞測試', composer: '', source: 't.enc', sourceApp: 'Encore' },
+			global: {
+				measures: [
+					{
+						no: 1,
+						time: [4, 4],
+						key: 0,
+						tempo: null,
+						barLeft: 'normal',
+						barRight: 'final',
+						volta: null,
+						section: null,
+					},
+				],
+			},
+			parts: [
+				{
+					id: 'p1',
+					name: '主唱',
+					octaveBase: 'C4',
+					octaveShift: 0,
+					jianpuKey: [{ from: 1, mode: 'follow' }],
+					measures: [
+						{
+							no: 1,
+							multiRest: null,
+							voices: [
+								{
+									events: [
+										{
+											type: 'rest',
+											pitches: [],
+											duration: '2',
+											dots: 0,
+											tuplet: null,
+											tieStart: false,
+											slurStart: [],
+											slurEnd: [],
+											articulations: [],
+											ornaments: [],
+											tremolo: 0,
+											techniques: [],
+											lyrics: [
+												{
+													verse: 1,
+													text: '空拍',
+													syllabic: 'single',
+													offset: { dx: 4, dy: -2 },
+												},
+												{ verse: 2, text: '等一', syllabic: 'single' },
+											],
+											grace: false,
+										},
+										{
+											type: 'rest',
+											pitches: [],
+											duration: '2',
+											dots: 0,
+											tuplet: null,
+											tieStart: false,
+											slurStart: [],
+											slurEnd: [],
+											articulations: [],
+											ornaments: [],
+											tremolo: 0,
+											techniques: [],
+											lyrics: [{ verse: 1, text: '後半', syllabic: 'single' }],
+											grace: false,
+										},
+									],
+								},
+							],
+							dynamics: [],
+							texts: [],
+						},
+					],
+				},
+			],
+			texts: [],
+			styles: {},
+			layout: {
+				paper: 'A4',
+				orientation: 'portrait',
+				lineBreakMode: 'source',
+				lyricOffsets: { '1': { dx: 10, dy: 5 } },
+			},
+		};
+
+		const svg = renderPartPagesSvg(proj, 0)[0]!;
+		const v1Event0X = Number(
+			/data-select-type="lyric" data-measure-no="1" data-voice-idx="0" data-event-idx="0" data-verse="1"[^>]*><rect [^>]*fill="transparent" \/><text x="([\d.]+)"/.exec(
+				svg,
+			)?.[1],
+		);
+		const v1Event1X = Number(
+			/data-select-type="lyric" data-measure-no="1" data-voice-idx="0" data-event-idx="1" data-verse="1"[^>]*><rect [^>]*fill="transparent" \/><text x="([\d.]+)"/.exec(
+				svg,
+			)?.[1],
+		);
+		const v2Event0X = Number(
+			/data-select-type="lyric" data-measure-no="1" data-voice-idx="0" data-event-idx="0" data-verse="2"[^>]*><rect [^>]*fill="transparent" \/><text x="([\d.]+)"/.exec(
+				svg,
+			)?.[1],
+		);
+		expect(Number.isFinite(v1Event0X) && Number.isFinite(v1Event1X) && Number.isFinite(v2Event0X)).toBe(true);
+		// verse 1 有 verseOffset dx=10，且 event 0 額外有 anchor dx=4，故相對 verse 2 (無 offset) 偏移 +14
+		expect(v1Event0X - v2Event0X).toBeCloseTo(14, 1);
+		expect(v1Event1X).toBeGreaterThan(v1Event0X);
+	});
 });

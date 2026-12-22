@@ -27,6 +27,7 @@ export interface LyricEntry {
 	text: string;
 	syllabic: 'single' | 'begin' | 'middle' | 'end';
 	extend?: boolean;
+	offset?: Offset2D;
 }
 
 export interface NoteEvent {
@@ -129,6 +130,7 @@ export interface ProjectLayout {
 	measureNoPosition?: MeasureNoPosition;
 	measureNoEnclosure?: MeasureNoEnclosure;
 	measureNoOffset?: MeasureNoBaseOffsets;
+	lyricOffsets?: Record<string, Offset2D>;
 }
 
 export interface StyleTemplate {
