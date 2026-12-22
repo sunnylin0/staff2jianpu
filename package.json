@@ -25,6 +25,8 @@
     "vitest": "^3.1.0"
   },
   "dependencies": {
-    "abcjs": "^6.7.3"
+    "abcjs": "^6.7.3",
+    "fflate": "^0.8.4",
+    "mupdf": "^1.28.6"
   }
 }

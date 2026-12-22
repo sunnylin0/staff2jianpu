@@ -41,6 +41,17 @@ body {
   font-size: 13px;
 }
 
+.backend-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.backend-controls[hidden] {
+  display: none;
+}
+
 select,
 input,
 button {

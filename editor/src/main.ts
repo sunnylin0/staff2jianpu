@@ -1,5 +1,4 @@
 import './style.css';
-import abcjs from 'abcjs';
 import { projectToAbc } from './abc';
 import {
 	EditorHistory,
@@ -58,6 +57,7 @@ import {
 	setPartJianpuKeySegment,
 } from './jianpu';
 import { buildPlaybackTimeline, ScorePlayer, type PlaybackCursorSlice, type PlayerState } from './playback';
+import { detectScoreFileKind, isBackendProjectsPayload, parseJianpuProjectJson } from './project-io';
 import {
 	STYLE_CATEGORIES,
 	applyStyleTemplate,
@@ -85,12 +85,6 @@ import type {
 	StyleCategoryKey,
 } from './types';
 
-interface ProjectListItem {
-	name: string;
-	path: string;
-	title: string;
-}
-
 type KeyModeChoice = { mode: 'follow' } | { mode: 'fixed'; key: number };
 
 const KEY_MODE_CHOICES: Array<{ label: string; choice: KeyModeChoice }> = [
@@ -101,6 +95,7 @@ const KEY_MODE_CHOICES: Array<{ label: string; choice: KeyModeChoice }> = [
 	})),
 ];
 
+const backendProjectControls = document.getElementById('backend-project-controls') as HTMLElement;
 const projectSelect = document.getElementById('project-select') as HTMLSelectElement;
 const pathInput = document.getElementById('path-input') as HTMLInputElement;
 const openPathBtn = document.getElementById('open-path-btn') as HTMLButtonElement;
@@ -198,7 +193,9 @@ const keySegmentsEl = document.getElementById('key-segments') as HTMLElement;
 let currentProject: JianpuProject | null = null;
 let currentPath = '';
 let currentDiskPath = '';
+let hasBackendServer = true;
 let loadSeq = 0;
+let staffRenderSeq = 0;
 let contextMeasureNo: number | null = null;
 let currentSelection: EditorSelection | null = null;
 let insertTextMode = false;
@@ -601,7 +598,7 @@ function renderCurrentPart(): void {
 
 	syncUndoRedoButtons();
 	updateStatusBarSummary(pages.length);
-	syncStaffView();
+	void syncStaffView();
 }
 
 function refreshAllControls(): void {
@@ -817,44 +814,81 @@ async function openProject(path: string): Promise<void> {
 	}
 }
 
-async function importEncFile(file: File): Promise<void> {
-	if (!file.name.toLowerCase().endsWith('.enc')) {
-		statusInfo.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc 樂譜）`;
+async function importLocalScoreFile(file: File): Promise<void> {
+	const kind = detectScoreFileKind(file.name);
+	if (!kind) {
+		statusInfo.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc 或 .json 檔案）`;
 		return;
 	}
 	const token = ++loadSeq;
-	statusInfo.textContent = `解析 Encore 5 樂譜：${file.name}…`;
+	statusInfo.textContent =
+		kind === 'enc' ? `解析 Encore 5 樂譜：${file.name}…` : `讀取簡譜專案檔：${file.name}…`;
 	try {
-		const buf = await file.arrayBuffer();
+		if (kind === 'enc') {
+			const buf = await file.arrayBuffer();
+			if (token !== loadSeq) return;
+			const project = parseEncToProject(buf, file.name);
+			applyLoadedProject(project, `本機 .enc（${file.name}）`, '');
+			return;
+		}
+		const text = await file.text();
 		if (token !== loadSeq) return;
-		const project = parseEncToProject(buf, file.name);
-		applyLoadedProject(project, `本機 .enc（${file.name}）`, '');
+		const project = parseJianpuProjectJson(text);
+		applyLoadedProject(project, `本機專案（${file.name}）`, '');
 	} catch (err) {
 		if (token !== loadSeq) return;
 		const msg = err instanceof Error ? err.message : String(err);
-		statusInfo.textContent = `匯入 .enc 失敗：${msg}`;
+		statusInfo.textContent = `匯入 ${file.name} 失敗：${msg}`;
+	}
+}
+
+function applyStaticModeState(): void {
+	hasBackendServer = false;
+	backendProjectControls.hidden = true;
+	if (!currentProject) {
+		stopPlayback();
+		syncPartControls(null);
+		void syncStaffView();
+		metaBadge.textContent = '純靜態模式';
+		statusInfo.textContent = '純靜態模式：請開啟或拖放 .enc / .json 檔案';
+		beatIssuesEl.replaceChildren();
+		canvas.innerHTML =
+			'<div class="empty-hint">目前為純前端靜態模式（無後台伺服器）。<br />請點擊上方「開啟 .enc / .json」或將 <code>.enc</code>／<code>.jianpu.json</code> 檔案拖放至此視窗；編輯後按「儲存專案」可下載 <code>.jianpu.json</code>。</div>';
 	}
 }
 
 async function refreshProjectList(): Promise<void> {
-	const resp = await fetch('/api/projects');
-	if (!resp.ok) {
-		statusInfo.textContent = `無法取得專案清單（HTTP ${resp.status}）`;
+	let data: unknown;
+	try {
+		const resp = await fetch('/api/projects');
+		if (!resp.ok) {
+			applyStaticModeState();
+			return;
+		}
+		data = await resp.json();
+	} catch {
+		applyStaticModeState();
 		return;
 	}
-	const data = (await resp.json()) as { projects: ProjectListItem[] };
+	if (!isBackendProjectsPayload(data)) {
+		applyStaticModeState();
+		return;
+	}
+
+	hasBackendServer = true;
+	backendProjectControls.hidden = false;
 	projectSelect.replaceChildren();
 
 	if (data.projects.length === 0) {
 		stopPlayback();
 		currentProject = null;
 		syncPartControls(null);
-		syncStaffView();
+		void syncStaffView();
 		metaBadge.textContent = '無可用專案檔';
 		statusInfo.textContent = '未找到 .json 專案檔';
 		beatIssuesEl.replaceChildren();
 		canvas.innerHTML =
-			'<div class="empty-hint">目前目錄下還沒有 <code>.jianpu.json</code> 專案檔。<br />可執行 <code>python 轉簡譜.py 樂譜.pdf --json</code> 產生後按「重新整理」，或直接點擊上方「匯入 .enc」／拖放 <code>.enc</code> 檔案至此視窗。</div>';
+			'<div class="empty-hint">目前目錄下還沒有 <code>.jianpu.json</code> 專案檔。<br />可執行 <code>python 轉簡譜.py 樂譜.pdf --json</code> 產生後按「重新整理」，或直接點擊上方「開啟 .enc / .json」／拖放 <code>.enc</code>、<code>.json</code> 檔案至此視窗。</div>';
 		return;
 	}
 
@@ -957,7 +991,7 @@ async function saveCurrentProject(): Promise<void> {
 		return;
 	}
 
-	const fname = `${currentProject.meta.title || 'score'}.jianpu.json`;
+	const fname = `${currentProject.meta.title?.trim() || 'score'}.jianpu.json`;
 	triggerBlobDownload(new Blob([payload], { type: 'application/json;charset=utf-8' }), fname);
 	statusInfo.textContent = `已下載專案檔：${fname}`;
 }
@@ -971,6 +1005,12 @@ function syncExportOptionVisibility(): void {
 async function exportCurrentScore(): Promise<void> {
 	if (!currentProject) {
 		statusInfo.textContent = '目前沒有可輸出的樂譜專案';
+		return;
+	}
+	if (!hasBackendServer) {
+		const msg = '純靜態模式暫不支援圖檔輸出（請由 server.py 啟動本機伺服器，或待瀏覽器端輸出功能上線）';
+		exportStatusEl.textContent = msg;
+		statusInfo.textContent = msg;
 		return;
 	}
 	const fmt = exportFormatSelect.value as ExportFormat;
@@ -2136,7 +2176,7 @@ document.addEventListener('keydown', (e) => {
 
 encFileInput.addEventListener('change', () => {
 	const file = encFileInput.files?.[0];
-	if (file) void importEncFile(file);
+	if (file) void importLocalScoreFile(file);
 });
 
 let dragDepth = 0;
@@ -2169,7 +2209,7 @@ document.body.addEventListener('drop', (e) => {
 	dragDepth = 0;
 	canvas.classList.remove('drag-over');
 	const file = e.dataTransfer?.files?.[0];
-	if (file) void importEncFile(file);
+	if (file) void importLocalScoreFile(file);
 });
 
 function clearPlayingHighlights(resetScroll = true): void {
@@ -2217,7 +2257,24 @@ function applyPlaybackHighlights(activeCursors: PlaybackCursorSlice[]): void {
 	}
 }
 
-function syncStaffView(): void {
+function importAbcjsModule() {
+	return import('abcjs').then((mod) => mod.default);
+}
+
+let abcjsPromise: ReturnType<typeof importAbcjsModule> | null = null;
+
+function loadAbcjs(): ReturnType<typeof importAbcjsModule> {
+	if (!abcjsPromise) {
+		abcjsPromise = importAbcjsModule().catch((err) => {
+			abcjsPromise = null;
+			throw err;
+		});
+	}
+	return abcjsPromise;
+}
+
+async function syncStaffView(): Promise<void> {
+	const token = ++staffRenderSeq;
 	staffElemsByKey = new Map();
 	staffGraceAliases = {};
 	activePlayingStaffEls = [];
@@ -2232,9 +2289,25 @@ function syncStaffView(): void {
 	if (!part) return;
 
 	const abcRes = projectToAbc(currentProject, partIdx);
-	staffGraceAliases = abcRes.graceAliases;
 	const initKey = currentProject.global.measures[0]?.key ?? 0;
-	staffViewMeta.textContent = `${part.name}｜原譜調號：${keySignatureLabel(initKey)}｜${abcRes.clef === 'bass' ? '低音譜號' : '高音譜號'}`;
+	const metaPrefix = `${part.name}｜原譜調號：${keySignatureLabel(initKey)}｜${abcRes.clef === 'bass' ? '低音譜號' : '高音譜號'}`;
+	staffViewMeta.textContent = abcjsPromise ? metaPrefix : `${metaPrefix}（載入五線譜引擎中…）`;
+
+	let abcjs: Awaited<ReturnType<typeof importAbcjsModule>>;
+	try {
+		abcjs = await loadAbcjs();
+	} catch (err) {
+		if (token !== staffRenderSeq || !staffVisible) return;
+		const msg = err instanceof Error ? err.message : String(err);
+		staffViewMeta.textContent = `五線譜引擎載入失敗：${msg}`;
+		staffSvgHost.replaceChildren();
+		return;
+	}
+	if (token !== staffRenderSeq || !staffVisible || !currentProject) return;
+	if (activePartIndex() !== partIdx) return;
+
+	staffGraceAliases = abcRes.graceAliases;
+	staffViewMeta.textContent = metaPrefix;
 
 	const tunes = abcjs.renderAbc(staffSvgHost, abcRes.abc, {
 		add_classes: true,
@@ -2340,12 +2413,12 @@ toggleStaffBtn.addEventListener('click', () => {
 	staffVisible = !staffVisible;
 	toggleStaffBtn.classList.toggle('is-active', staffVisible);
 	staffLayoutSelect.hidden = !staffVisible;
-	syncStaffView();
+	void syncStaffView();
 });
 
 staffLayoutSelect.addEventListener('change', () => {
 	editorMain.classList.toggle('layout-side', staffLayoutSelect.value === 'side');
-	if (staffVisible) syncStaffView();
+	if (staffVisible) void syncStaffView();
 });
 
 playPauseBtn.addEventListener('click', () => {

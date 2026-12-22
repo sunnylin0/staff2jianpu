@@ -8,15 +8,17 @@
   <body>
     <header class="toolbar">
       <strong class="brand">簡譜編輯器</strong>
-      <label class="control">
-        專案檔：
-        <select id="project-select"></select>
-      </label>
-      <input id="path-input" class="path-input" type="text" placeholder="或輸入 .json 路徑" />
-      <button id="open-path-btn" type="button">開啟</button>
-      <button id="reload-btn" type="button">重新整理</button>
-      <button id="import-enc-btn" type="button">匯入 .enc</button>
-      <input id="enc-file-input" type="file" accept=".enc" hidden />
+      <span id="backend-project-controls" class="backend-controls">
+        <label class="control">
+          專案檔：
+          <select id="project-select"></select>
+        </label>
+        <input id="path-input" class="path-input" type="text" placeholder="或輸入 .json 路徑" />
+        <button id="open-path-btn" type="button">開啟</button>
+        <button id="reload-btn" type="button">重新整理</button>
+      </span>
+      <button id="import-enc-btn" type="button">開啟 .enc / .json</button>
+      <input id="enc-file-input" type="file" accept=".enc,.json" hidden />
       <button id="save-project-btn" type="button">儲存專案</button>
       <button id="undo-btn" type="button" disabled title="復原 (Ctrl+Z)">復原</button>
       <button id="redo-btn" type="button" disabled title="重做 (Ctrl+Y)">重做</button>
