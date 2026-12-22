@@ -1,0 +1,1532 @@
+import {
+	EditorHistory,
+	addChordToneCommand,
+	deleteMeasureCommand,
+	deleteSelectionCommand,
+	insertAnchoredTextCommand,
+	insertMeasureCommand,
+	insertNoteAfterCommand,
+	moveAnchoredTextCommand,
+	moveLyricAnchorCommand,
+	moveLyricVerseOffsetCommand,
+	moveMeasureNumberAnchorCommand,
+	moveMeasureNumberBaseOffsetCommand,
+	moveNoteSelection,
+	nextLyricNoteCursor,
+	nudgeLyricCommand,
+	nudgeMeasureNumberCommand,
+	resetAllLyricOffsetsCommand,
+	resetAllMeasureNumberOffsetsCommand,
+	resetLyricOffsetCommand,
+	resetMeasureNumberOffsetCommand,
+	setAccidentalCommand,
+	setAnchoredTextSizeCommand,
+	setBeamCommand,
+	setEventLyricCommand,
+	setMeasureSkeletonCommand,
+	setPitchDegreeCommand,
+	setTextContentCommand,
+	shiftOctaveCommand,
+	stepDurationCommand,
+	toggleArticulationCommand,
+	toggleDotCommand,
+	toggleSlurCommand,
+	toggleTieCommand,
+	toggleTupletCommand,
+	validatePartBeats,
+	type BeatValidationIssue,
+	type EditorSelection,
+} from './editor';
+import {
+	DEFAULT_PAGE_TEXT_X,
+	DEFAULT_PAGE_TEXT_Y,
+	formatLyricDisplayText,
+	renderPartPagesSvg,
+	renderScorePagesSvg,
+} from './jianpu';
+import {
+	buildPlaybackTimeline,
+	type PlaybackCursorSlice,
+	type PlaybackTimeline,
+	type PlayerState,
+} from './playback';
+import { selectionToDomSelectors } from './selection-codec';
+import { clampFinite, resolveLayout, toggleMeasureBreak } from './styles';
+import type { BarLineLeft, BarLineRight, JianpuProject, Part } from './types';
+
+export type ViewMode = 'part' | 'score';
+export type StaffLayout = 'bottom' | 'side';
+export type InlineStepMode = 'close' | 'stepNext' | 'stepPrev' | 'nextVerse';
+
+export type WorkspaceChangeKind =
+	| 'project'
+	| 'pages'
+	| 'selection'
+	| 'dragPreview'
+	| 'inlineEdit'
+	| 'contextMenu'
+	| 'playback'
+	| 'staff'
+	| 'status';
+
+export interface BeatIssueEntry {
+	partIdx: number;
+	partName: string;
+	issue: BeatValidationIssue;
+}
+
+export interface InsertTextPlacement {
+	partIdx: number;
+	measureNo: number | null;
+	pageNo: number;
+	svgX: number;
+	svgY: number;
+	pageW: number;
+	pageH: number;
+	at0X?: number | null;
+	baselineY?: number | null;
+	text?: string;
+}
+
+export type DragTargetSpec =
+	| { kind: 'measureNo'; mode: 'anchor' | 'base'; partIdx: number; measureNo: number }
+	| {
+			kind: 'lyric';
+			mode: 'anchor' | 'verse';
+			partIdx: number;
+			measureNo: number;
+			voiceIdx: number;
+			eventIdx: number;
+			verse: number;
+	  }
+	| { kind: 'text'; index: number; pageW: number; pageH: number };
+
+export interface DragStartInput {
+	target: DragTargetSpec;
+	startClientX: number;
+	startClientY: number;
+	scaleX: number;
+	scaleY: number;
+}
+
+export interface DragPreview {
+	selector: string;
+	dxSvg: number;
+	dySvg: number;
+}
+
+export type InlineEditState =
+	| {
+			kind: 'lyric';
+			sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>;
+			verse: number;
+			label: string;
+			value: string;
+	  }
+	| {
+			kind: 'text';
+			sel: EditorSelection;
+			label: string;
+			value: string;
+	  };
+
+export interface ContextMenuModel {
+	partIdx: number;
+	measureNo: number | null;
+	title: string;
+	sysBreakLabel: '設定手動換行' | '取消手動換行';
+	pageBreakLabel: '設定手動換頁' | '取消手動換頁';
+	wholeEventLabel: '選取整顆音符／和弦事件' | '取消選取整顆和弦事件';
+	availability: {
+		pitch: boolean;
+		measure: boolean;
+		lyric: boolean;
+		textSize: boolean;
+		delete: boolean;
+		resetMeasureNo: boolean;
+		resetAllMeasureNo: boolean;
+		resetLyric: boolean;
+		resetAllLyric: boolean;
+	};
+}
+
+export type ContextMenuAction =
+	| { type: 'toggleSysBreak' }
+	| { type: 'togglePageBreak' }
+	| { type: 'openLyric' }
+	| { type: 'editTextSize'; size?: number | null }
+	| { type: 'toggleWholeEvent' }
+	| { type: 'deleteSelection' }
+	| { type: 'barline'; side: 'left'; kind: BarLineLeft }
+	| { type: 'barline'; side: 'right'; kind: BarLineRight }
+	| { type: 'skeleton'; field: 'time' | 'key' | 'tempo' | 'volta' | 'section'; value?: string }
+	| { type: 'measureOp'; op: 'insertAfter' | 'delete' }
+	| { type: 'measureNoOp'; op: 'resetOne' | 'resetAll' }
+	| { type: 'lyricOp'; op: 'resetOne' | 'resetAll' }
+	| { type: 'pitch'; degree: number }
+	| { type: 'chord'; degree: number }
+	| { type: 'oct'; dir: 1 | -1 }
+	| { type: 'dur'; dir: 1 | -1 }
+	| { type: 'dot' }
+	| { type: 'acc'; mode: 'sharp' | 'flat' | 'natural' }
+	| { type: 'beam'; mode: 'auto' | 'break' | 'join' }
+	| { type: 'tie' }
+	| { type: 'slur' }
+	| { type: 'tuplet' }
+	| { type: 'art'; attr: 'accent' | 'staccato' | 'tenuto' | 'tremolo' }
+	| { type: 'insertNote' };
+
+export interface KeyInput {
+	key: string;
+	code?: string;
+	shiftKey?: boolean;
+	altKey?: boolean;
+	ctrlKey?: boolean;
+	metaKey?: boolean;
+}
+
+export interface WorkspaceSnapshot {
+	project: JianpuProject | null;
+	pathLabel: string;
+	diskPath: string;
+	viewMode: ViewMode;
+	activePartIdx: number;
+	selection: EditorSelection | null;
+	canUndo: boolean;
+	canRedo: boolean;
+	pagesSvg: string[];
+	beatIssues: BeatIssueEntry[];
+	insertTextMode: boolean;
+	dragPreview: DragPreview | null;
+	inlineEdit: InlineEditState | null;
+	contextMenu: ContextMenuModel | null;
+	playbackState: PlayerState;
+	playStartMeasureNo: number;
+	playingJianpuSelectors: string[];
+	playingStaffKeys: string[];
+	autoScrollKey: string;
+	staffVisible: boolean;
+	staffLayout: StaffLayout;
+	staffStatus: string;
+	statusMessage: string;
+}
+
+export interface WorkspaceHost {
+	promptText?: (title: string, initialValue: string) => string | null;
+	playback?: {
+		getState(): PlayerState;
+		play(
+			timeline: PlaybackTimeline,
+			onCursor: (active: PlaybackCursorSlice[]) => void,
+			onStateChange: (state: PlayerState) => void,
+		): void;
+		pause(): void;
+		resume(): void;
+		stop(): void;
+	};
+	staffEngine?: {
+		renderPart(
+			project: JianpuProject,
+			partIdx: number,
+			isCurrent: () => boolean,
+		): Promise<{
+			metaText: string;
+			graceAliases: Record<string, string>;
+		} | null>;
+		clear?(): void;
+	};
+}
+
+export interface Workspace {
+	loadProject(
+		project: JianpuProject,
+		options?: { pathLabel?: string; diskPath?: string; keepHistory?: boolean },
+	): void;
+	setViewMode(mode: ViewMode): void;
+	setActivePart(partIdx: number): void;
+	mutate(
+		mutator: (project: JianpuProject) => boolean,
+		options?: { clearSelection?: boolean; statusMessage?: string; recordHistory?: boolean },
+	): boolean;
+	undo(): boolean;
+	redo(): boolean;
+	setSelection(sel: EditorSelection | null): void;
+	toggleInsertTextMode(enabled?: boolean): boolean;
+	click(
+		hit: EditorSelection | null,
+		options?: { shift?: boolean; place?: InsertTextPlacement },
+	): { selection: EditorSelection | null; insertedText: boolean };
+	doubleClick(hit: EditorSelection | null): InlineEditState | null;
+	beginDrag(input: DragStartInput): boolean;
+	moveDrag(clientX: number, clientY: number): DragPreview | null;
+	endDrag(clientX: number, clientY: number): boolean;
+	cancelDrag(): void;
+	commitDrag(target: DragTargetSpec, deltaSvg: { dx: number; dy: number }): boolean;
+	openInlineEdit(target: EditorSelection, verse?: number): InlineEditState | null;
+	commitInlineEdit(value: string, step?: InlineStepMode): InlineEditState | null;
+	cancelInlineEdit(): void;
+	openContextMenu(target: {
+		partIdx: number;
+		measureNo: number | null;
+		hit?: EditorSelection | null;
+	}): ContextMenuModel | null;
+	executeContextAction(action: ContextMenuAction): boolean;
+	closeContextMenu(): void;
+	pressKey(input: string | KeyInput): { handled: boolean; mutated: boolean };
+	togglePlayback(options?: { scope?: 'part' | 'all'; startMeasureNo?: number }): PlayerState;
+	stopPlayback(): void;
+	toggleStaffView(visible?: boolean): Promise<void>;
+	setStaffLayout(layout: StaffLayout): void;
+	syncStaffView(): Promise<void>;
+	getSnapshot(): WorkspaceSnapshot;
+	subscribe(
+		listener: (snapshot: WorkspaceSnapshot, changed: ReadonlySet<WorkspaceChangeKind>) => void,
+	): () => void;
+}
+
+const VALID_TIME_DENOMS = new Set([1, 2, 4, 8, 16, 32, 64]);
+
+type InternalDragState = DragStartInput & {
+	origDx: number;
+	origDy: number;
+	origX: number;
+	origY: number;
+	anchorType: 'measure' | 'page';
+	previewSelector: string;
+	moved: boolean;
+};
+
+function isSingableLyricSelection(
+	proj: JianpuProject | null,
+	sel: EditorSelection | null,
+): sel is Extract<EditorSelection, { voiceIdx: number; eventIdx: number }> {
+	if (!proj || !sel || (sel.kind !== 'pitch' && sel.kind !== 'lyric') || sel.voiceIdx !== 0) return false;
+	const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+	const ev = pm?.voices[0]?.events[sel.eventIdx];
+	return Boolean(ev && !ev.grace);
+}
+
+function clampSelectionAfterDelete(proj: JianpuProject, sel: EditorSelection): EditorSelection | null {
+	if (sel.kind === 'measureNo') {
+		const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+		return pm ? sel : null;
+	}
+	if (sel.kind !== 'pitch') return null;
+	const part = proj.parts[sel.partIdx];
+	const pm = part?.measures.find((m) => m.no === sel.measureNo);
+	const events = pm?.voices[sel.voiceIdx]?.events;
+	if (!events) return null;
+	const minIdx = sel.range && sel.range.length > 0 ? Math.min(...sel.range) : sel.eventIdx;
+	const nextIdx = events.length === 0 ? 0 : Math.min(minIdx, events.length - 1);
+	return {
+		kind: 'pitch',
+		partIdx: sel.partIdx,
+		measureNo: sel.measureNo,
+		voiceIdx: sel.voiceIdx,
+		eventIdx: nextIdx,
+		pitchIdx: 0,
+	};
+}
+
+function hasActiveLineBreak(
+	layout: JianpuProject['layout'] | undefined,
+	pm: Part['measures'][number],
+): boolean {
+	const mode = resolveLayout(layout).lineBreakMode;
+	return mode === 'source' ? Boolean(pm.manualBreak ?? pm.sysBreak) : pm.manualBreak === true;
+}
+
+function getCurrentLyricDisplayInput(
+	proj: JianpuProject,
+	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>,
+	verse: number,
+): string {
+	const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+	const ev = pm?.voices[sel.voiceIdx]?.events[sel.eventIdx];
+	const ly = ev?.lyrics.find((l) => l.verse === verse);
+	return ly ? formatLyricDisplayText(ly) : '';
+}
+
+function getMetaOrTextLabelAndValue(
+	proj: JianpuProject,
+	sel: EditorSelection,
+): { label: string; value: string } | null {
+	if (sel.kind === 'meta') {
+		const gm = proj.global.measures.find((m) => m.no === (sel.measureNo ?? 1));
+		const part = proj.parts[sel.partIdx];
+		switch (sel.field) {
+			case 'title':
+				return { label: '修改曲名', value: proj.meta.title };
+			case 'subtitle':
+				return { label: '修改副標題', value: proj.meta.subtitle ?? '' };
+			case 'composer':
+				return { label: '修改編曲者', value: proj.meta.composer };
+			case 'partName':
+				return { label: '修改分部名稱', value: part?.name ?? '' };
+			case 'footerNote':
+				return { label: '修改頁尾說明（留空恢復自動）', value: proj.meta.footerNote ?? '' };
+			case 'section':
+				return { label: `第 ${sel.measureNo ?? 1} 小節段落標題`, value: gm?.section ?? '' };
+			case 'tempo':
+				return { label: '修改速度 (BPM，留空清除)', value: gm?.tempo ? String(gm.tempo.bpm) : '' };
+		}
+	}
+	if (sel.kind === 'text') {
+		if (sel.source === 'inserted') {
+			const it = proj.texts?.[sel.index];
+			return it ? { label: '修改插入文字', value: it.text } : null;
+		}
+		const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+		const arr = sel.source === 'dynamics' ? pm?.dynamics : pm?.texts;
+		const it = arr?.[sel.index];
+		return it ? { label: sel.source === 'dynamics' ? '修改力度' : '修改表情文字', value: it.text } : null;
+	}
+	return null;
+}
+
+/**
+ * 建立簡譜編輯器深層工作區核心：收斂專案狀態、選取、指標拖曳、行內歌詞編輯、右鍵選單、快捷鍵與播放／五線譜同步。
+ */
+export function createWorkspace(host: WorkspaceHost = {}): Workspace {
+	const history = new EditorHistory();
+	const listeners = new Set<
+		(snapshot: WorkspaceSnapshot, changed: ReadonlySet<WorkspaceChangeKind>) => void
+	>();
+
+	let project: JianpuProject | null = null;
+	let pathLabel = '';
+	let diskPath = '';
+	let viewMode: ViewMode = 'part';
+	let activePartIdx = 0;
+	let selection: EditorSelection | null = null;
+	let pagesSvg: string[] = [];
+	let beatIssues: BeatIssueEntry[] = [];
+	let insertTextMode = false;
+	let dragState: InternalDragState | null = null;
+	let dragPreview: DragPreview | null = null;
+	let suppressNextClick = false;
+	let inlineEdit: InlineEditState | null = null;
+	let contextMenu: ContextMenuModel | null = null;
+	let contextPartIdx = 0;
+	let contextMeasureNo: number | null = null;
+	let playbackState: PlayerState = host.playback?.getState() ?? 'stopped';
+	let playStartMeasureNo = 1;
+	let playingJianpuSelectors: string[] = [];
+	let playingStaffKeys: string[] = [];
+	let autoScrollKey = '';
+	let staffVisible = false;
+	let staffLayout: StaffLayout = 'bottom';
+	let staffStatus = '';
+	let staffRenderSeq = 0;
+	let staffGraceAliases: Record<string, string> = {};
+	let statusMessage = '準備就緒';
+
+	function getSnapshot(): WorkspaceSnapshot {
+		return {
+			project,
+			pathLabel,
+			diskPath,
+			viewMode,
+			activePartIdx,
+			selection,
+			canUndo: history.canUndo,
+			canRedo: history.canRedo,
+			pagesSvg,
+			beatIssues,
+			insertTextMode,
+			dragPreview,
+			inlineEdit,
+			contextMenu,
+			playbackState,
+			playStartMeasureNo,
+			playingJianpuSelectors,
+			playingStaffKeys,
+			autoScrollKey,
+			staffVisible,
+			staffLayout,
+			staffStatus,
+			statusMessage,
+		};
+	}
+
+	function emit(kinds: WorkspaceChangeKind[]): void {
+		if (kinds.length === 0) return;
+		const changed = new Set<WorkspaceChangeKind>(kinds);
+		const snap = getSnapshot();
+		for (const listener of listeners) {
+			listener(snap, changed);
+		}
+	}
+
+	function syncPlayStartFromSelection(sel: EditorSelection | null): void {
+		if (
+			playbackState === 'stopped' &&
+			sel &&
+			'measureNo' in sel &&
+			typeof sel.measureNo === 'number' &&
+			sel.measureNo > 0
+		) {
+			playStartMeasureNo = sel.measureNo;
+		}
+	}
+
+	function recomputePagesAndIssues(): void {
+		if (!project) {
+			pagesSvg = [];
+			beatIssues = [];
+			return;
+		}
+		activePartIdx = Math.max(0, Math.min(Math.max(0, project.parts.length - 1), activePartIdx));
+		const nextIssues: BeatIssueEntry[] = [];
+		if (viewMode === 'score') {
+			const invalidByPart = new Map<number, Set<number>>();
+			project.parts.forEach((p, idx) => {
+				if (p.showInScore === false) return;
+				const partIssues = validatePartBeats(project!.global.measures, p);
+				invalidByPart.set(idx, new Set(partIssues.map((b) => b.measureNo)));
+				for (const issue of partIssues) {
+					nextIssues.push({ partIdx: idx, partName: p.name, issue });
+				}
+			});
+			pagesSvg = renderScorePagesSvg(project, {
+				selected: selection,
+				invalidMeasuresByPart: invalidByPart,
+			});
+		} else {
+			const part = project.parts[activePartIdx];
+			const partIssues = part ? validatePartBeats(project.global.measures, part) : [];
+			const invalidMeasures = new Set(partIssues.map((b) => b.measureNo));
+			for (const issue of partIssues) {
+				nextIssues.push({ partIdx: activePartIdx, partName: part?.name ?? '', issue });
+			}
+			pagesSvg = renderPartPagesSvg(project, activePartIdx, {
+				selected: selection,
+				invalidMeasures,
+			});
+		}
+		beatIssues = nextIssues;
+	}
+
+	async function syncStaffView(): Promise<void> {
+		const token = ++staffRenderSeq;
+		staffGraceAliases = {};
+		playingStaffKeys = [];
+		if (!staffVisible || !project || !host.staffEngine) {
+			staffStatus = '';
+			host.staffEngine?.clear?.();
+			emit(['staff']);
+			return;
+		}
+		const partIdx = activePartIdx;
+		const part = project.parts[partIdx];
+		if (!part) return;
+		const isCurrent = (): boolean =>
+			token === staffRenderSeq && staffVisible && project !== null && activePartIdx === partIdx;
+		staffStatus = '載入五線譜引擎中…';
+		emit(['staff']);
+		try {
+			const res = await host.staffEngine.renderPart(project, partIdx, isCurrent);
+			if (!isCurrent()) return;
+			if (!res) {
+				staffStatus = '';
+				emit(['staff']);
+				return;
+			}
+			staffGraceAliases = res.graceAliases;
+			staffStatus = res.metaText;
+			emit(['staff']);
+		} catch (err) {
+			if (token !== staffRenderSeq || !staffVisible) return;
+			const msg = err instanceof Error ? err.message : String(err);
+			staffStatus = `五線譜引擎載入失敗：${msg}`;
+			host.staffEngine.clear?.();
+			emit(['staff']);
+		}
+	}
+
+	function stopPlayback(): void {
+		host.playback?.stop();
+		const wasActive =
+			playbackState !== 'stopped' ||
+			playingJianpuSelectors.length > 0 ||
+			playingStaffKeys.length > 0 ||
+			autoScrollKey !== '';
+		playbackState = 'stopped';
+		playingJianpuSelectors = [];
+		playingStaffKeys = [];
+		autoScrollKey = '';
+		if (wasActive) emit(['playback']);
+	}
+
+	function refreshAfterMutation(extraKinds: WorkspaceChangeKind[] = []): void {
+		recomputePagesAndIssues();
+		const firstNo = project?.global.measures[0]?.no ?? 1;
+		const lastNo = project?.global.measures[project.global.measures.length - 1]?.no ?? firstNo;
+		playStartMeasureNo = Math.trunc(
+			clampFinite(playStartMeasureNo, firstNo, Math.max(firstNo, lastNo), firstNo),
+		);
+		emit(['project', 'pages', 'selection', ...extraKinds]);
+		void syncStaffView();
+	}
+
+	function loadProject(
+		nextProject: JianpuProject,
+		options?: { pathLabel?: string; diskPath?: string; keepHistory?: boolean },
+	): void {
+		stopPlayback();
+		inlineEdit = null;
+		contextMenu = null;
+		dragState = null;
+		dragPreview = null;
+		insertTextMode = false;
+		project = nextProject;
+		pathLabel = options?.pathLabel ?? pathLabel;
+		diskPath = options?.diskPath ?? '';
+		activePartIdx = 0;
+		selection = null;
+		playStartMeasureNo = nextProject.global.measures[0]?.no ?? 1;
+		if (!options?.keepHistory) history.clear();
+		refreshAfterMutation(['inlineEdit', 'contextMenu', 'dragPreview', 'status']);
+	}
+
+	function setViewMode(mode: ViewMode): void {
+		if (viewMode === mode) return;
+		stopPlayback();
+		viewMode = mode;
+		recomputePagesAndIssues();
+		emit(['pages', 'selection']);
+	}
+
+	function setActivePart(partIdx: number): void {
+		if (!project || project.parts.length === 0) return;
+		const clamped = Math.max(0, Math.min(project.parts.length - 1, Math.trunc(partIdx)));
+		if (clamped === activePartIdx) return;
+		activePartIdx = clamped;
+		recomputePagesAndIssues();
+		emit(['pages', 'selection']);
+		void syncStaffView();
+	}
+
+	function mutate(
+		mutator: (proj: JianpuProject) => boolean,
+		options?: { clearSelection?: boolean; statusMessage?: string; recordHistory?: boolean },
+	): boolean {
+		if (!project) return false;
+		stopPlayback();
+		const snapshot = options?.recordHistory === false ? null : structuredClone(project);
+		const changed = mutator(project);
+		if (!changed) return false;
+		if (snapshot) history.record(snapshot);
+		if (options?.clearSelection) selection = null;
+		if (options?.statusMessage !== undefined) statusMessage = options.statusMessage;
+		refreshAfterMutation(options?.statusMessage !== undefined ? ['status'] : []);
+		return true;
+	}
+
+	function undo(): boolean {
+		if (!project) return false;
+		stopPlayback();
+		const nextState = history.undo(project);
+		if (!nextState) return false;
+		inlineEdit = null;
+		contextMenu = null;
+		project = nextState;
+		selection = null;
+		statusMessage = '已復原上一步修改';
+		refreshAfterMutation(['inlineEdit', 'contextMenu', 'status']);
+		return true;
+	}
+
+	function redo(): boolean {
+		if (!project) return false;
+		stopPlayback();
+		const nextState = history.redo(project);
+		if (!nextState) return false;
+		inlineEdit = null;
+		contextMenu = null;
+		project = nextState;
+		selection = null;
+		statusMessage = '已重做修改';
+		refreshAfterMutation(['inlineEdit', 'contextMenu', 'status']);
+		return true;
+	}
+
+	function setSelection(sel: EditorSelection | null): void {
+		selection = sel;
+		syncPlayStartFromSelection(sel);
+		emit(['selection']);
+	}
+
+	function toggleInsertTextMode(enabled?: boolean): boolean {
+		inlineEdit = null;
+		insertTextMode = enabled ?? !insertTextMode;
+		statusMessage = insertTextMode
+			? '請點擊譜面（小節內為隨小節移動文字，頁緣為頁面固定文字）'
+			: '已退出插入文字模式';
+		emit(['inlineEdit', 'status']);
+		return insertTextMode;
+	}
+
+	function click(
+		hit: EditorSelection | null,
+		options?: { shift?: boolean; place?: InsertTextPlacement },
+	): { selection: EditorSelection | null; insertedText: boolean } {
+		if (suppressNextClick) {
+			suppressNextClick = false;
+			return { selection, insertedText: false };
+		}
+		const hadInline = inlineEdit !== null;
+		inlineEdit = null;
+		if (hadInline) emit(['inlineEdit']);
+		if (!project) return { selection: null, insertedText: false };
+
+		if (insertTextMode) {
+			insertTextMode = false;
+			const rawText =
+				options?.place?.text !== undefined
+					? options.place.text
+					: (host.promptText?.('輸入要插入的文字（留空取消）：', '') ?? null);
+			if (!rawText?.trim()) {
+				statusMessage = '已退出插入文字模式';
+				emit(['status']);
+				return { selection, insertedText: false };
+			}
+			const place = options?.place;
+			const part = place ? project.parts[place.partIdx] : project.parts[activePartIdx];
+			const ok = mutate((proj) => {
+				if (place && place.measureNo !== null && part) {
+					const at0X = place.at0X;
+					const baseY = place.baselineY;
+					const dx =
+						at0X !== null && at0X !== undefined && Number.isFinite(at0X) ? Math.round(place.svgX - at0X) : 0;
+					const dy =
+						baseY !== null && baseY !== undefined && Number.isFinite(baseY)
+							? Math.round(place.svgY - baseY)
+							: -16;
+					return insertAnchoredTextCommand(proj, rawText, {
+						anchor: 'measure',
+						part: part.id,
+						measure: place.measureNo,
+						at: 0,
+						dx,
+						dy,
+					});
+				}
+				const pageW = place?.pageW || 595;
+				const pageH = place?.pageH || 842;
+				return insertAnchoredTextCommand(proj, rawText, {
+					anchor: 'page',
+					page: Math.max(1, place?.pageNo ?? 1),
+					x: (place?.svgX ?? pageW * 0.5) / pageW,
+					y: (place?.svgY ?? pageH * 0.5) / pageH,
+				});
+			});
+			return { selection, insertedText: ok };
+		}
+
+		if (!hit) {
+			if (selection !== null) {
+				setSelection(null);
+			}
+			return { selection: null, insertedText: false };
+		}
+
+		if (
+			options?.shift &&
+			selection?.kind === 'pitch' &&
+			hit.kind === 'pitch' &&
+			selection.partIdx === hit.partIdx &&
+			selection.measureNo === hit.measureNo &&
+			selection.voiceIdx === hit.voiceIdx
+		) {
+			if (selection.eventIdx === hit.eventIdx) {
+				setSelection({ ...hit, wholeEvent: !selection.wholeEvent, range: undefined });
+			} else {
+				const anchor = selection.anchorIdx ?? selection.eventIdx;
+				const start = Math.min(anchor, hit.eventIdx);
+				const end = Math.max(anchor, hit.eventIdx);
+				const range: number[] = [];
+				for (let i = start; i <= end; i += 1) range.push(i);
+				setSelection({ ...hit, wholeEvent: false, range, anchorIdx: anchor });
+			}
+		} else {
+			setSelection(hit);
+		}
+		return { selection, insertedText: false };
+	}
+
+	function openInlineEdit(target: EditorSelection, verse = 1): InlineEditState | null {
+		if (!project) return null;
+		if (target.kind === 'lyric' || (target.kind === 'pitch' && isSingableLyricSelection(project, target))) {
+			if (!isSingableLyricSelection(project, target)) return null;
+			const v = target.kind === 'lyric' ? target.verse : verse;
+			inlineEdit = {
+				kind: 'lyric',
+				sel: target,
+				verse: v,
+				label: `第 ${v} 段歌詞`,
+				value: getCurrentLyricDisplayInput(project, target, v),
+			};
+			emit(['inlineEdit']);
+			return inlineEdit;
+		}
+		if (target.kind === 'meta' || target.kind === 'text') {
+			const info = getMetaOrTextLabelAndValue(project, target);
+			if (!info) return null;
+			inlineEdit = {
+				kind: 'text',
+				sel: target,
+				label: info.label,
+				value: info.value,
+			};
+			emit(['inlineEdit']);
+			return inlineEdit;
+		}
+		return null;
+	}
+
+	function doubleClick(hit: EditorSelection | null): InlineEditState | null {
+		if (!project || !hit) return null;
+		setSelection(hit);
+		if (hit.kind === 'lyric') return openInlineEdit(hit, hit.verse);
+		if (hit.kind === 'meta' || hit.kind === 'text') return openInlineEdit(hit);
+		return null;
+	}
+
+	function commitInlineEdit(value: string, step: InlineStepMode = 'close'): InlineEditState | null {
+		if (!project || !inlineEdit) return null;
+		const active = inlineEdit;
+		if (active.kind === 'text') {
+			mutate((proj) => setTextContentCommand(proj, active.sel, value));
+			inlineEdit = null;
+			emit(['inlineEdit']);
+			return null;
+		}
+		const { sel, verse } = active;
+		mutate((proj) => setEventLyricCommand(proj, sel, verse, value));
+		if (step === 'nextVerse') {
+			if (selection?.kind === 'lyric') {
+				selection = { ...selection, verse: verse + 1 };
+				emit(['selection']);
+			}
+			return openInlineEdit(sel, verse + 1);
+		}
+		if (step === 'stepNext' || step === 'stepPrev') {
+			const next = nextLyricNoteCursor(project, sel, step === 'stepPrev' ? -1 : 1);
+			if (next) {
+				selection = next;
+				emit(['selection']);
+				return openInlineEdit(next, verse);
+			}
+		}
+		inlineEdit = null;
+		emit(['inlineEdit']);
+		return null;
+	}
+
+	function cancelInlineEdit(): void {
+		if (!inlineEdit) return;
+		inlineEdit = null;
+		emit(['inlineEdit']);
+	}
+
+	function computeDragPreviewSelector(target: DragTargetSpec): string {
+		if (target.kind === 'measureNo') {
+			if (target.mode === 'base') return '.selectable[data-select-type="measureNo"]';
+			return selectionToDomSelectors({
+				kind: 'measureNo',
+				partIdx: target.partIdx,
+				measureNo: target.measureNo,
+			})[0]!;
+		}
+		if (target.kind === 'lyric') {
+			if (target.mode === 'verse')
+				return `.selectable[data-select-type="lyric"][data-verse="${target.verse}"]`;
+			return selectionToDomSelectors({
+				kind: 'lyric',
+				partIdx: target.partIdx,
+				measureNo: target.measureNo,
+				voiceIdx: target.voiceIdx,
+				eventIdx: target.eventIdx,
+				verse: target.verse,
+			})[0]!;
+		}
+		return `.selectable[data-select-type="text"][data-text-source="inserted"][data-index="${target.index}"]`;
+	}
+
+	function beginDrag(input: DragStartInput): boolean {
+		if (!project || insertTextMode) return false;
+		const ly = resolveLayout(project.layout);
+		const target = input.target;
+		if (target.kind === 'measureNo') {
+			const part = project.parts[target.partIdx];
+			if (!part || ly.measureNoPosition === 'none') return false;
+			const baseOffset = ly.measureNoOffset[ly.measureNoPosition === 'lineEnd' ? 'lineEnd' : 'lineStart'];
+			const pmOffset = part.measures.find((m) => m.no === target.measureNo)?.measureNoOffset;
+			dragState = {
+				...input,
+				origDx: target.mode === 'base' ? baseOffset.dx : (pmOffset?.dx ?? 0),
+				origDy: target.mode === 'base' ? baseOffset.dy : (pmOffset?.dy ?? 0),
+				origX: 0,
+				origY: 0,
+				anchorType: 'measure',
+				previewSelector: computeDragPreviewSelector(target),
+				moved: false,
+			};
+			return true;
+		}
+		if (target.kind === 'lyric') {
+			const part = project.parts[target.partIdx];
+			const pm = part?.measures.find((m) => m.no === target.measureNo);
+			const ev = pm?.voices[target.voiceIdx]?.events[target.eventIdx];
+			if (!ev) return false;
+			const verseBaseOffset = ly.lyricOffsets[String(target.verse)] ?? { dx: 0, dy: 0 };
+			const anchorOffset = ev.lyrics.find((l) => l.verse === target.verse)?.offset;
+			dragState = {
+				...input,
+				origDx: target.mode === 'verse' ? verseBaseOffset.dx : (anchorOffset?.dx ?? 0),
+				origDy: target.mode === 'verse' ? verseBaseOffset.dy : (anchorOffset?.dy ?? 0),
+				origX: 0,
+				origY: 0,
+				anchorType: 'measure',
+				previewSelector: computeDragPreviewSelector(target),
+				moved: false,
+			};
+			return true;
+		}
+		const item = project.texts?.[target.index];
+		if (!item) return false;
+		dragState = {
+			...input,
+			origDx: item.dx ?? 0,
+			origDy: item.dy ?? -16,
+			origX: item.x ?? DEFAULT_PAGE_TEXT_X,
+			origY: item.y ?? DEFAULT_PAGE_TEXT_Y,
+			anchorType: item.anchor,
+			previewSelector: computeDragPreviewSelector(target),
+			moved: false,
+		};
+		return true;
+	}
+
+	function moveDrag(clientX: number, clientY: number): DragPreview | null {
+		if (!dragState) return null;
+		const dxPx = clientX - dragState.startClientX;
+		const dyPx = clientY - dragState.startClientY;
+		if (!dragState.moved && Math.hypot(dxPx, dyPx) > 4) {
+			dragState.moved = true;
+		}
+		if (!dragState.moved) return null;
+		dragPreview = {
+			selector: dragState.previewSelector,
+			dxSvg: dxPx * dragState.scaleX,
+			dySvg: dyPx * dragState.scaleY,
+		};
+		emit(['dragPreview']);
+		return dragPreview;
+	}
+
+	function cancelDrag(): void {
+		if (!dragState && !dragPreview) return;
+		dragState = null;
+		dragPreview = null;
+		emit(['dragPreview']);
+	}
+
+	function applyDragDelta(st: InternalDragState, svgDx: number, svgDy: number): boolean {
+		const target = st.target;
+		if (target.kind === 'measureNo') {
+			selection = { kind: 'measureNo', partIdx: target.partIdx, measureNo: target.measureNo };
+			const changed = mutate((proj) =>
+				target.mode === 'base'
+					? moveMeasureNumberBaseOffsetCommand(proj, { dx: st.origDx + svgDx, dy: st.origDy + svgDy })
+					: moveMeasureNumberAnchorCommand(proj, target.partIdx, target.measureNo, {
+							dx: st.origDx + svgDx,
+							dy: st.origDy + svgDy,
+						}),
+			);
+			if (!changed) emit(['selection']);
+			return changed;
+		}
+		if (target.kind === 'lyric') {
+			const nextSel: EditorSelection = {
+				kind: 'lyric',
+				partIdx: target.partIdx,
+				measureNo: target.measureNo,
+				voiceIdx: target.voiceIdx,
+				eventIdx: target.eventIdx,
+				verse: target.verse,
+			};
+			selection = nextSel;
+			const changed = mutate((proj) =>
+				target.mode === 'verse'
+					? moveLyricVerseOffsetCommand(proj, target.verse, { dx: st.origDx + svgDx, dy: st.origDy + svgDy })
+					: moveLyricAnchorCommand(proj, nextSel, { dx: st.origDx + svgDx, dy: st.origDy + svgDy }),
+			);
+			if (!changed) emit(['selection']);
+			return changed;
+		}
+		return mutate((proj) =>
+			st.anchorType === 'measure'
+				? moveAnchoredTextCommand(proj, target.index, { dx: st.origDx + svgDx, dy: st.origDy + svgDy })
+				: moveAnchoredTextCommand(proj, target.index, {
+						x: st.origX + svgDx / target.pageW,
+						y: st.origY + svgDy / target.pageH,
+					}),
+		);
+	}
+
+	function endDrag(clientX: number, clientY: number): boolean {
+		if (!dragState) return false;
+		const st = dragState;
+		dragState = null;
+		dragPreview = null;
+		emit(['dragPreview']);
+		if (!st.moved) return false;
+		suppressNextClick = true;
+		setTimeout(() => {
+			suppressNextClick = false;
+		}, 0);
+		const svgDx = (clientX - st.startClientX) * st.scaleX;
+		const svgDy = (clientY - st.startClientY) * st.scaleY;
+		return applyDragDelta(st, svgDx, svgDy);
+	}
+
+	function commitDrag(target: DragTargetSpec, deltaSvg: { dx: number; dy: number }): boolean {
+		if (!beginDrag({ target, startClientX: 0, startClientY: 0, scaleX: 1, scaleY: 1 })) {
+			return false;
+		}
+		const st = dragState!;
+		dragState = null;
+		dragPreview = null;
+		return applyDragDelta(st, deltaSvg.dx, deltaSvg.dy);
+	}
+
+	function openContextMenu(target: {
+		partIdx: number;
+		measureNo: number | null;
+		hit?: EditorSelection | null;
+	}): ContextMenuModel | null {
+		cancelInlineEdit();
+		if (!project) {
+			closeContextMenu();
+			return null;
+		}
+		const part = project.parts[target.partIdx];
+		if (!part) {
+			closeContextMenu();
+			return null;
+		}
+		contextPartIdx = target.partIdx;
+		const pm =
+			target.measureNo !== null && target.measureNo > 0
+				? part.measures.find((m) => m.no === target.measureNo)
+				: undefined;
+		const parsedSel = target.hit ?? null;
+		const isPageInsertedText =
+			parsedSel?.kind === 'text' && parsedSel.source === 'inserted' && parsedSel.measureNo === 0;
+		if (!pm && !isPageInsertedText) {
+			closeContextMenu();
+			return null;
+		}
+		if (parsedSel) {
+			const sameMulti =
+				parsedSel.kind === 'pitch' &&
+				selection?.kind === 'pitch' &&
+				selection.measureNo === parsedSel.measureNo &&
+				selection.range?.includes(parsedSel.eventIdx);
+			if (!sameMulti) {
+				selection = parsedSel;
+				syncPlayStartFromSelection(parsedSel);
+			}
+		} else if (pm && selection && 'measureNo' in selection && selection.measureNo !== pm.no) {
+			selection = null;
+		}
+
+		contextMeasureNo = pm ? pm.no : null;
+		const ly = resolveLayout(project.layout);
+		const hasMeasure = Boolean(pm);
+		const isPitch = selection?.kind === 'pitch';
+		contextMenu = {
+			partIdx: contextPartIdx,
+			measureNo: contextMeasureNo,
+			title: pm ? `第 ${pm.no} 小節` : '頁面錨定文字',
+			sysBreakLabel: pm && hasActiveLineBreak(project.layout, pm) ? '取消手動換行' : '設定手動換行',
+			pageBreakLabel: pm && pm.pageBreak ? '取消手動換頁' : '設定手動換頁',
+			wholeEventLabel:
+				selection?.kind === 'pitch' && selection.wholeEvent
+					? '取消選取整顆和弦事件'
+					: '選取整顆音符／和弦事件',
+			availability: {
+				pitch: isPitch,
+				measure: hasMeasure,
+				lyric: isSingableLyricSelection(project, selection),
+				textSize: selection?.kind === 'text' && selection.source === 'inserted',
+				delete: selection !== null,
+				resetMeasureNo: hasMeasure && ly.measureNoPosition !== 'none',
+				resetAllMeasureNo: ly.measureNoPosition !== 'none',
+				resetLyric: selection?.kind === 'lyric',
+				resetAllLyric: true,
+			},
+		};
+		emit(['selection', 'contextMenu']);
+		return contextMenu;
+	}
+
+	function closeContextMenu(): void {
+		if (!contextMenu) return;
+		contextMenu = null;
+		emit(['contextMenu']);
+	}
+
+	function executeDeleteSelection(): boolean {
+		if (!selection || !project) return false;
+		const sel = selection;
+		const did = mutate((proj) => deleteSelectionCommand(proj, sel));
+		if (!did) return false;
+		selection = clampSelectionAfterDelete(project, sel);
+		recomputePagesAndIssues();
+		emit(['pages', 'selection']);
+		return true;
+	}
+
+	function applySkeletonAction(
+		field: 'time' | 'key' | 'tempo' | 'volta' | 'section',
+		providedValue?: string,
+	): boolean {
+		if (!project || contextMeasureNo === null) return false;
+		const mNo = contextMeasureNo;
+		const gm = project.global.measures.find((m) => m.no === mNo);
+		if (!gm) return false;
+		const ask = (title: string, defVal: string): string | null =>
+			providedValue !== undefined ? providedValue : (host.promptText?.(title, defVal) ?? null);
+
+		if (field === 'time') {
+			const raw = ask('設定拍號（例如 4/4、3/4、6/8）：', `${gm.time[0]}/${gm.time[1]}`);
+			if (!raw) return false;
+			const m = raw.trim().match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);
+			if (!m) return false;
+			const num = Number(m[1]);
+			const den = Number(m[2]);
+			if (num < 1 || num > 32 || !VALID_TIME_DENOMS.has(den)) return false;
+			return mutate((proj) => setMeasureSkeletonCommand(proj, mNo, { time: [num, den] }));
+		}
+		if (field === 'key') {
+			const raw = ask('設定原譜調號升降記號數（-7..7，例如 C=0、G=1、F=-1）：', String(gm.key));
+			if (raw === null || raw.trim() === '') return false;
+			const k = Math.trunc(Number(raw));
+			if (!Number.isFinite(k) || k < -7 || k > 7) return false;
+			return mutate((proj) => setMeasureSkeletonCommand(proj, mNo, { key: k }));
+		}
+		if (field === 'tempo') {
+			const raw = ask('設定速度 BPM（留空清除）：', gm.tempo ? String(gm.tempo.bpm) : '');
+			if (raw === null) return false;
+			const trimmed = raw.trim();
+			const bpm = trimmed ? Math.trunc(Number(trimmed)) : null;
+			if (bpm !== null && (!Number.isFinite(bpm) || bpm < 20 || bpm > 360)) return false;
+			return mutate((proj) =>
+				setMeasureSkeletonCommand(proj, mNo, { tempo: bpm ? { beat: '4', bpm } : null }),
+			);
+		}
+		if (field === 'volta') {
+			const raw = ask('設定反覆跳房（例如 1 或 2，留空清除）：', gm.volta ?? '');
+			if (raw === null) return false;
+			return mutate((proj) => setMeasureSkeletonCommand(proj, mNo, { volta: raw.trim() || null }));
+		}
+		const raw = ask('設定段落標題（留空清除）：', gm.section ?? '');
+		if (raw === null) return false;
+		return mutate((proj) => setMeasureSkeletonCommand(proj, mNo, { section: raw.trim() || null }));
+	}
+
+	function executeContextAction(action: ContextMenuAction): boolean {
+		if (!project) return false;
+		const finish = (ok: boolean): boolean => {
+			closeContextMenu();
+			return ok;
+		};
+
+		switch (action.type) {
+			case 'toggleSysBreak':
+			case 'togglePageBreak': {
+				if (contextMeasureNo === null) return finish(false);
+				const kind = action.type === 'toggleSysBreak' ? 'sysBreak' : 'pageBreak';
+				const pIdx = contextPartIdx;
+				const mNo = contextMeasureNo;
+				return finish(
+					mutate((proj) => {
+						const p = proj.parts[pIdx];
+						const m = p?.measures.find((x) => x.no === mNo);
+						if (!p || !m) return false;
+						const enabled = kind === 'sysBreak' ? !hasActiveLineBreak(proj.layout, m) : !m.pageBreak;
+						return toggleMeasureBreak(p, mNo, kind, enabled);
+					}),
+				);
+			}
+			case 'openLyric': {
+				if (!isSingableLyricSelection(project, selection)) return finish(false);
+				openInlineEdit(selection, selection.kind === 'lyric' ? selection.verse : 1);
+				return finish(true);
+			}
+			case 'editTextSize': {
+				if (selection?.kind !== 'text' || selection.source !== 'inserted') return finish(false);
+				const idx = selection.index;
+				const curSize = project.texts?.[idx]?.size;
+				let sz: number | null | undefined = action.size;
+				if (sz === undefined) {
+					const raw = host.promptText?.(
+						'設定此插入文字字級（pt，留空恢復類別預設）：',
+						curSize ? String(curSize) : '',
+					);
+					if (raw === null || raw === undefined) return finish(false);
+					const trimmed = raw.trim();
+					sz = trimmed ? Number(trimmed) : null;
+				}
+				if (sz !== null && !Number.isFinite(sz)) return finish(false);
+				return finish(mutate((proj) => setAnchoredTextSizeCommand(proj, idx, sz ?? null)));
+			}
+			case 'toggleWholeEvent': {
+				if (selection?.kind !== 'pitch') return finish(false);
+				selection = { ...selection, wholeEvent: !selection.wholeEvent, range: undefined };
+				recomputePagesAndIssues();
+				emit(['pages', 'selection']);
+				return finish(true);
+			}
+			case 'deleteSelection':
+				return finish(executeDeleteSelection());
+			case 'barline': {
+				if (contextMeasureNo === null) return finish(false);
+				const mNo = contextMeasureNo;
+				return finish(
+					mutate((proj) =>
+						action.side === 'left'
+							? setMeasureSkeletonCommand(proj, mNo, { barLeft: action.kind })
+							: setMeasureSkeletonCommand(proj, mNo, { barRight: action.kind }),
+					),
+				);
+			}
+			case 'skeleton':
+				return finish(applySkeletonAction(action.field, action.value));
+			case 'measureOp': {
+				if (contextMeasureNo === null) return finish(false);
+				const mNo = contextMeasureNo;
+				return finish(
+					mutate(
+						(proj) =>
+							action.op === 'insertAfter' ? insertMeasureCommand(proj, mNo) : deleteMeasureCommand(proj, mNo),
+						{ clearSelection: true },
+					),
+				);
+			}
+			case 'measureNoOp': {
+				const pIdx = contextPartIdx;
+				if (action.op === 'resetOne') {
+					if (contextMeasureNo === null) return finish(false);
+					const mNo = contextMeasureNo;
+					return finish(mutate((proj) => resetMeasureNumberOffsetCommand(proj, pIdx, mNo)));
+				}
+				return finish(mutate((proj) => resetAllMeasureNumberOffsetsCommand(proj, pIdx)));
+			}
+			case 'lyricOp': {
+				const pIdx = contextPartIdx;
+				if (action.op === 'resetOne') {
+					if (selection?.kind !== 'lyric') return finish(false);
+					const sel = selection;
+					return finish(mutate((proj) => resetLyricOffsetCommand(proj, sel)));
+				}
+				return finish(mutate((proj) => resetAllLyricOffsetsCommand(proj, pIdx)));
+			}
+			default: {
+				const sel = selection;
+				if (!sel) return finish(false);
+				let did = false;
+				if (action.type === 'pitch') did = mutate((proj) => setPitchDegreeCommand(proj, sel, action.degree));
+				else if (action.type === 'chord')
+					did = mutate((proj) => addChordToneCommand(proj, sel, action.degree));
+				else if (action.type === 'oct') did = mutate((proj) => shiftOctaveCommand(proj, sel, action.dir));
+				else if (action.type === 'dur') did = mutate((proj) => stepDurationCommand(proj, sel, action.dir));
+				else if (action.type === 'dot') did = mutate((proj) => toggleDotCommand(proj, sel));
+				else if (action.type === 'acc') did = mutate((proj) => setAccidentalCommand(proj, sel, action.mode));
+				else if (action.type === 'beam') did = mutate((proj) => setBeamCommand(proj, sel, action.mode));
+				else if (action.type === 'tie') did = mutate((proj) => toggleTieCommand(proj, sel));
+				else if (action.type === 'slur') did = mutate((proj) => toggleSlurCommand(proj, sel));
+				else if (action.type === 'tuplet') did = mutate((proj) => toggleTupletCommand(proj, sel));
+				else if (action.type === 'art')
+					did = mutate((proj) => toggleArticulationCommand(proj, sel, action.attr));
+				else if (action.type === 'insertNote') did = mutate((proj) => insertNoteAfterCommand(proj, sel));
+				return finish(did);
+			}
+		}
+	}
+
+	function pressKey(rawInput: string | KeyInput): { handled: boolean; mutated: boolean } {
+		const input: KeyInput = typeof rawInput === 'string' ? { key: rawInput } : rawInput;
+		const key = input.key;
+		const code = input.code ?? '';
+		const shiftKey = Boolean(input.shiftKey);
+		const altKey = Boolean(input.altKey);
+		const ctrlOrMeta = Boolean(input.ctrlKey || input.metaKey);
+
+		if (key === 'Escape') {
+			closeContextMenu();
+			cancelInlineEdit();
+			if (insertTextMode) toggleInsertTextMode(false);
+			return { handled: true, mutated: false };
+		}
+		if (!project) return { handled: false, mutated: false };
+
+		if (code === 'Space' && !altKey && !ctrlOrMeta) {
+			togglePlayback();
+			return { handled: true, mutated: false };
+		}
+		if (ctrlOrMeta && key.toLowerCase() === 'z') {
+			return { handled: true, mutated: shiftKey ? redo() : undo() };
+		}
+		if (ctrlOrMeta && key.toLowerCase() === 'y') {
+			return { handled: true, mutated: redo() };
+		}
+		if (!selection || ctrlOrMeta) return { handled: false, mutated: false };
+
+		const sel = selection;
+		if (key === 'Delete' || key === 'Backspace') {
+			return { handled: true, mutated: executeDeleteSelection() };
+		}
+		if (
+			sel.kind === 'measureNo' &&
+			(key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown')
+		) {
+			const step = shiftKey ? 5 : 1;
+			const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+			const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+			return {
+				handled: true,
+				mutated: mutate((proj) => nudgeMeasureNumberCommand(proj, sel, dx, dy, altKey ? 'base' : 'anchor')),
+			};
+		}
+		if (
+			sel.kind === 'lyric' &&
+			(key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown')
+		) {
+			const step = shiftKey ? 5 : 1;
+			const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+			const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+			return {
+				handled: true,
+				mutated: mutate((proj) => nudgeLyricCommand(proj, sel, dx, dy, altKey ? 'verse' : 'anchor')),
+			};
+		}
+		if (key === 'Insert' && !altKey) {
+			return { handled: true, mutated: mutate((proj) => insertNoteAfterCommand(proj, sel)) };
+		}
+		if ((key === 'ArrowLeft' || key === 'ArrowRight') && !altKey) {
+			const next = moveNoteSelection(project, sel, key === 'ArrowLeft' ? -1 : 1, shiftKey);
+			if (next) {
+				selection = next;
+				syncPlayStartFromSelection(next);
+				recomputePagesAndIssues();
+				emit(['pages', 'selection']);
+			}
+			return { handled: true, mutated: false };
+		}
+		if ((key === 'ArrowUp' || key === 'ArrowDown') && !altKey) {
+			return {
+				handled: true,
+				mutated: mutate((proj) => shiftOctaveCommand(proj, sel, key === 'ArrowUp' ? 1 : -1)),
+			};
+		}
+		if (key === '#' && !altKey) {
+			return { handled: true, mutated: mutate((proj) => setAccidentalCommand(proj, sel, 'sharp')) };
+		}
+		if ((shiftKey && /^Digit[124567]$/.test(code)) || (altKey && /^Digit[1-7]$/.test(code))) {
+			return {
+				handled: true,
+				mutated: mutate((proj) => addChordToneCommand(proj, sel, Number(code.slice(5)))),
+			};
+		}
+		if (altKey) return { handled: false, mutated: false };
+
+		if (!shiftKey && /^[0-7]$/.test(key)) {
+			const mutated =
+				key === '3' && sel.kind === 'pitch' && sel.range?.length === 3
+					? mutate((proj) => toggleTupletCommand(proj, sel))
+					: mutate((proj) => setPitchDegreeCommand(proj, sel, Number(key)));
+			return { handled: true, mutated };
+		}
+		if (key === '+' || key === '=' || code === 'NumpadAdd' || (key === 'Process' && code === 'Equal')) {
+			return { handled: true, mutated: mutate((proj) => stepDurationCommand(proj, sel, 1)) };
+		}
+		if ((key === '-' || code === 'NumpadSubtract' || (key === 'Process' && code === 'Minus')) && !shiftKey) {
+			return { handled: true, mutated: mutate((proj) => stepDurationCommand(proj, sel, -1)) };
+		}
+		if (key === '_') {
+			return { handled: true, mutated: mutate((proj) => toggleArticulationCommand(proj, sel, 'tenuto')) };
+		}
+		if (key === '>' || (shiftKey && code === 'Period')) {
+			return { handled: true, mutated: mutate((proj) => toggleArticulationCommand(proj, sel, 'staccato')) };
+		}
+		if (key === '.') {
+			return { handled: true, mutated: mutate((proj) => toggleDotCommand(proj, sel)) };
+		}
+		if (shiftKey && code === 'KeyB') {
+			return { handled: true, mutated: mutate((proj) => setBeamCommand(proj, sel)) };
+		}
+		if (!shiftKey && (code === 'KeyB' || key.toLowerCase() === 'b')) {
+			return { handled: true, mutated: mutate((proj) => setAccidentalCommand(proj, sel, 'flat')) };
+		}
+		if (
+			!shiftKey &&
+			(code === 'KeyL' || key.toLowerCase() === 'l') &&
+			isSingableLyricSelection(project, sel)
+		) {
+			openInlineEdit(sel, sel.kind === 'lyric' ? sel.verse : 1);
+			return { handled: true, mutated: false };
+		}
+
+		const lower = key.toLowerCase();
+		if (code === 'KeyN' || (!code && lower === 'n')) {
+			return { handled: true, mutated: mutate((proj) => setAccidentalCommand(proj, sel, 'natural')) };
+		}
+		if (code === 'KeyT' || (!code && lower === 't')) {
+			return { handled: true, mutated: mutate((proj) => toggleTieCommand(proj, sel)) };
+		}
+		if (code === 'KeyS' || (!code && lower === 's')) {
+			return { handled: true, mutated: mutate((proj) => toggleSlurCommand(proj, sel)) };
+		}
+		if (code === 'KeyA' || (!code && lower === 'a')) {
+			return { handled: true, mutated: mutate((proj) => toggleArticulationCommand(proj, sel, 'accent')) };
+		}
+		if (code === 'KeyR' || (!code && lower === 'r')) {
+			return { handled: true, mutated: mutate((proj) => toggleArticulationCommand(proj, sel, 'tremolo')) };
+		}
+		return { handled: false, mutated: false };
+	}
+
+	function applyPlaybackCursors(activeCursors: PlaybackCursorSlice[]): void {
+		if (activeCursors.length === 0) {
+			if (playingJianpuSelectors.length > 0 || playingStaffKeys.length > 0) {
+				playingJianpuSelectors = [];
+				playingStaffKeys = [];
+				emit(['playback']);
+			}
+			return;
+		}
+		const isScoreMode = viewMode === 'score';
+		const nextJianpu: string[] = [];
+		const nextStaff: string[] = [];
+		let nextScrollKey = '';
+
+		for (const cur of activeCursors) {
+			if (!isScoreMode && cur.partIdx !== activePartIdx) continue;
+			const prefix = isScoreMode ? `.score-part-row[data-part-idx="${cur.partIdx}"] ` : '';
+			nextJianpu.push(
+				`${prefix}.selectable[data-select-type="pitch"][data-measure-no="${cur.measureNo}"][data-voice-idx="${cur.voiceIdx}"][data-event-idx="${cur.eventIdx}"]`,
+			);
+			const rawKey = `${cur.measureNo}:${cur.voiceIdx}:${cur.eventIdx}`;
+			if (!nextScrollKey) nextScrollKey = rawKey;
+			if (cur.partIdx === activePartIdx) {
+				nextStaff.push(staffGraceAliases[rawKey] ?? rawKey);
+			}
+		}
+
+		playingJianpuSelectors = nextJianpu;
+		playingStaffKeys = nextStaff;
+		if (nextScrollKey) autoScrollKey = nextScrollKey;
+		emit(['playback']);
+	}
+
+	function togglePlayback(options?: { scope?: 'part' | 'all'; startMeasureNo?: number }): PlayerState {
+		if (!project || !host.playback) return playbackState;
+		const state = host.playback.getState();
+		if (state === 'playing') {
+			host.playback.pause();
+			playbackState = 'paused';
+			emit(['playback']);
+			return playbackState;
+		}
+		if (state === 'paused') {
+			host.playback.resume();
+			playbackState = 'playing';
+			emit(['playback']);
+			return playbackState;
+		}
+
+		const firstNo = project.global.measures[0]?.no ?? 1;
+		const lastNo = project.global.measures[project.global.measures.length - 1]?.no ?? firstNo;
+		const startNo = Math.trunc(
+			clampFinite(options?.startMeasureNo ?? playStartMeasureNo, firstNo, Math.max(firstNo, lastNo), firstNo),
+		);
+		playStartMeasureNo = startNo;
+		const timeline = buildPlaybackTimeline(project, {
+			partIdx: options?.scope === 'all' ? null : activePartIdx,
+			startMeasureNo: startNo,
+		});
+		if (timeline.totalDurationSec <= 0) {
+			statusMessage = '無可播放的小節內容';
+			emit(['status']);
+			return playbackState;
+		}
+		playbackState = 'playing';
+		emit(['playback']);
+		host.playback.play(
+			timeline,
+			(active) => applyPlaybackCursors(active),
+			(nextState) => {
+				playbackState = nextState;
+				if (nextState === 'stopped') {
+					playingJianpuSelectors = [];
+					playingStaffKeys = [];
+					autoScrollKey = '';
+				}
+				emit(['playback']);
+			},
+		);
+		return playbackState;
+	}
+
+	async function toggleStaffView(visible?: boolean): Promise<void> {
+		staffVisible = visible ?? !staffVisible;
+		emit(['staff']);
+		await syncStaffView();
+	}
+
+	function setStaffLayout(layout: StaffLayout): void {
+		if (staffLayout === layout) return;
+		staffLayout = layout;
+		emit(['staff']);
+		if (staffVisible) void syncStaffView();
+	}
+
+	return {
+		loadProject,
+		setViewMode,
+		setActivePart,
+		mutate,
+		undo,
+		redo,
+		setSelection,
+		toggleInsertTextMode,
+		click,
+		doubleClick,
+		beginDrag,
+		moveDrag,
+		endDrag,
+		cancelDrag,
+		commitDrag,
+		openInlineEdit,
+		commitInlineEdit,
+		cancelInlineEdit,
+		openContextMenu,
+		executeContextAction,
+		closeContextMenu,
+		pressKey,
+		togglePlayback,
+		stopPlayback,
+		toggleStaffView,
+		setStaffLayout,
+		syncStaffView,
+		getSnapshot,
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+	};
+}

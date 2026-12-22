@@ -1,4 +1,5 @@
 import type { EditorSelection } from './editor';
+import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
 import {
 	DEFAULT_ACCIDENTAL_SIZE,
 	DEFAULT_NOTE_SIZE,
@@ -84,15 +85,6 @@ const DURATION_TICKS: Record<DurationValue, number> = {
 	'32': 24,
 	'64': 12,
 };
-
-function escapeXml(text: string): string {
-	return text
-		.replaceAll('&', '&amp;')
-		.replaceAll('<', '&lt;')
-		.replaceAll('>', '&gt;')
-		.replaceAll('"', '&quot;')
-		.replaceAll("'", '&#39;');
-}
 
 function formatSpacedTitle(title: string): string {
 	const trimmed = title.trim();
@@ -446,67 +438,6 @@ function sameUnderlineGroup(a: PlacedNoteMeta, b: PlacedNoteMeta): boolean {
 		return a.tupletKey !== null && a.tupletKey === b.tupletKey;
 	}
 	return a.beatIndex === b.beatIndex;
-}
-
-function isSelectionActive(sel: EditorSelection | null | undefined, check: EditorSelection): boolean {
-	if (!sel || sel.kind !== check.kind || sel.partIdx !== check.partIdx) return false;
-	if (sel.kind === 'pitch' && check.kind === 'pitch') {
-		if (sel.measureNo !== check.measureNo || sel.voiceIdx !== check.voiceIdx) return false;
-		if (sel.wholeEvent)
-			return sel.eventIdx === check.eventIdx || Boolean(sel.range?.includes(check.eventIdx));
-		if (sel.range && sel.range.length > 1) return sel.range.includes(check.eventIdx);
-		return sel.eventIdx === check.eventIdx && sel.pitchIdx === check.pitchIdx;
-	}
-	if (sel.kind === 'key' && check.kind === 'key') return sel.measureNo === check.measureNo;
-	if (sel.kind === 'technique' && check.kind === 'technique') {
-		return (
-			sel.measureNo === check.measureNo &&
-			sel.voiceIdx === check.voiceIdx &&
-			sel.eventIdx === check.eventIdx &&
-			sel.index === check.index
-		);
-	}
-	if (sel.kind === 'articulation' && check.kind === 'articulation') {
-		return (
-			sel.measureNo === check.measureNo &&
-			sel.voiceIdx === check.voiceIdx &&
-			sel.eventIdx === check.eventIdx &&
-			sel.attr === check.attr
-		);
-	}
-	if (sel.kind === 'tie' && check.kind === 'tie') {
-		return (
-			sel.measureNo === check.measureNo && sel.voiceIdx === check.voiceIdx && sel.eventIdx === check.eventIdx
-		);
-	}
-	if (sel.kind === 'slur' && check.kind === 'slur') return sel.slurId === check.slurId;
-	if (sel.kind === 'barline' && check.kind === 'barline') {
-		return sel.measureNo === check.measureNo && sel.side === check.side;
-	}
-	if (sel.kind === 'measureNo' && check.kind === 'measureNo') {
-		return sel.measureNo === check.measureNo;
-	}
-	if (sel.kind === 'lyric' && check.kind === 'lyric') {
-		return (
-			sel.measureNo === check.measureNo &&
-			sel.voiceIdx === check.voiceIdx &&
-			sel.eventIdx === check.eventIdx &&
-			sel.verse === check.verse
-		);
-	}
-	if (sel.kind === 'meta' && check.kind === 'meta') {
-		return sel.field === check.field && (sel.measureNo ?? 0) === (check.measureNo ?? 0);
-	}
-	if (sel.kind === 'text' && check.kind === 'text') {
-		if (sel.source === 'inserted') return sel.source === check.source && sel.index === check.index;
-		return sel.measureNo === check.measureNo && sel.source === check.source && sel.index === check.index;
-	}
-	return false;
-}
-
-/** 以 <g class="selectable"> 包裝可互動元素並附上目標定位屬性與選取框狀態。 */
-function wrapSelectable(inner: string, attrs: string, active = false): string {
-	return `<g class="selectable${active ? ' is-selected' : ''}" ${attrs}>${inner}</g>`;
 }
 
 interface SlotTrackerState {
@@ -876,18 +807,17 @@ function renderArticulationsAndTremolo(
 
 	const wrapAttr = (inner: string, attr: string): string => {
 		if (!ctx) return inner;
-		const active = isSelectionActive(ctx.selected, {
-			kind: 'articulation',
-			partIdx: ctx.partIdx,
-			measureNo: ctx.measureNo,
-			voiceIdx: ctx.voiceIdx,
-			eventIdx: ctx.evIdx,
-			attr,
-		});
-		return wrapSelectable(
+		return wrapSelectableGroup(
 			inner,
-			`data-select-type="articulation" data-measure-no="${ctx.measureNo}" data-voice-idx="${ctx.voiceIdx}" data-event-idx="${ctx.evIdx}" data-attr="${escapeXml(attr)}"`,
-			active,
+			{
+				kind: 'articulation',
+				partIdx: ctx.partIdx,
+				measureNo: ctx.measureNo,
+				voiceIdx: ctx.voiceIdx,
+				eventIdx: ctx.evIdx,
+				attr,
+			},
+			ctx.selected,
 		);
 	};
 
@@ -998,14 +928,9 @@ function wrapBarlineSvg(
 	selected?: EditorSelection | null,
 	partIdx = 0,
 ): string {
-	const active = isSelectionActive(selected, { kind: 'barline', partIdx, measureNo, side });
 	const hitX = side === 'left' ? x - 1.5 : x - 4;
 	const hitRect = `<rect x="${hitX.toFixed(1)}" y="${top.toFixed(1)}" width="5.5" height="${Math.max(8, bottom - top).toFixed(1)}" fill="transparent" />`;
-	return wrapSelectable(
-		`${hitRect}${barSvg}`,
-		`data-select-type="barline" data-measure-no="${measureNo}" data-barline-side="${side}"`,
-		active,
-	);
+	return wrapSelectableGroup(`${hitRect}${barSvg}`, { kind: 'barline', partIdx, measureNo, side }, selected);
 }
 
 /** 為曲名、編曲、分部名、段落、速度或頁尾等欄位加上可雙擊改字外框標記。 */
@@ -1016,9 +941,7 @@ function wrapMetaSvg(
 	selected?: EditorSelection | null,
 	measureNo?: number,
 ): string {
-	const active = isSelectionActive(selected, { kind: 'meta', partIdx, field, measureNo });
-	const mAttr = measureNo !== undefined ? ` data-measure-no="${measureNo}"` : '';
-	return wrapSelectable(innerSvg, `data-select-type="meta" data-meta-field="${field}"${mAttr}`, active);
+	return wrapSelectableGroup(innerSvg, { kind: 'meta', partIdx, field, measureNo }, selected);
 }
 
 /** 繪製音符上方指法／技巧記號並加上可點選外框標記。 */
@@ -1033,20 +956,19 @@ function renderTechniquesSvg(
 	let topY = startTopY;
 	ev.techniques.forEach((tech, tIdx) => {
 		const y = topY - 2;
-		const active = isSelectionActive(ctx.selected, {
-			kind: 'technique',
-			partIdx: ctx.partIdx,
-			measureNo: ctx.measureNo,
-			voiceIdx: ctx.voiceIdx,
-			eventIdx: ctx.evIdx,
-			index: tIdx,
-		});
 		const inner = `<text x="${centerX.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-family="'Microsoft JhengHei', sans-serif" font-size="8.5" fill="#333">${escapeXml(tech)}</text>`;
 		parts.push(
-			wrapSelectable(
+			wrapSelectableGroup(
 				inner,
-				`data-select-type="technique" data-measure-no="${ctx.measureNo}" data-voice-idx="${ctx.voiceIdx}" data-event-idx="${ctx.evIdx}" data-index="${tIdx}"`,
-				active,
+				{
+					kind: 'technique',
+					partIdx: ctx.partIdx,
+					measureNo: ctx.measureNo,
+					voiceIdx: ctx.voiceIdx,
+					eventIdx: ctx.evIdx,
+					index: tIdx,
+				},
+				ctx.selected,
 			),
 		);
 		topY -= 10;
@@ -1305,12 +1227,7 @@ function renderMeasureNumberSvg(params: {
 		borderSvg = `<rect x="${boxX.toFixed(1)}" y="${boxY.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" fill="none" stroke="${svgColor(style.color)}" stroke-width="${strokeW}" />`;
 	}
 	const inner = `${hitRect}${borderSvg}${textSvg}`;
-	const active = isSelectionActive(selected, {
-		kind: 'measureNo',
-		partIdx,
-		measureNo: anchorMeasureNo,
-	});
-	return wrapSelectable(inner, `data-select-type="measureNo" data-measure-no="${anchorMeasureNo}"`, active);
+	return wrapSelectableGroup(inner, { kind: 'measureNo', partIdx, measureNo: anchorMeasureNo }, selected);
 }
 
 interface SlurTrackerEntry {
@@ -1444,8 +1361,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		const keyText = `<text x="${kx.toFixed(1)}" y="${(baselineY - 1).toFixed(1)}" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="#111">${escapeXml(slot.inlineKeyLabel)}</text>`;
 		const canDeleteSeg = measureNo > 1 && part.jianpuKey.some((s) => s.from === measureNo);
 		if (canDeleteSeg) {
-			const keyActive = isSelectionActive(selected, { kind: 'key', partIdx: partIndex, measureNo });
-			els.push(wrapSelectable(keyText, `data-select-type="key" data-measure-no="${measureNo}"`, keyActive));
+			els.push(wrapSelectableGroup(keyText, { kind: 'key', partIdx: partIndex, measureNo }, selected));
 		} else {
 			els.push(keyText);
 		}
@@ -1533,19 +1449,18 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 					st.accidental,
 				);
 				if (token.eventIndex !== undefined) {
-					const graceActive = isSelectionActive(selected, {
-						kind: 'pitch',
-						partIdx: partIndex,
-						measureNo,
-						voiceIdx,
-						eventIdx: token.eventIndex,
-						pitchIdx: 0,
-					});
 					els.push(
-						wrapSelectable(
+						wrapSelectableGroup(
 							graceSvg,
-							`data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${voiceIdx}" data-event-idx="${token.eventIndex}" data-pitch-idx="0"`,
-							graceActive,
+							{
+								kind: 'pitch',
+								partIdx: partIndex,
+								measureNo,
+								voiceIdx,
+								eventIdx: token.eventIndex,
+								pitchIdx: 0,
+							},
+							selected,
 						),
 					);
 				} else {
@@ -1557,19 +1472,18 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 					if (voiceIdx === 0 && !eventCenterXByIdx.has(token.eventIndex)) {
 						eventCenterXByIdx.set(token.eventIndex, centerX);
 					}
-					const restActive = isSelectionActive(selected, {
-						kind: 'pitch',
-						partIdx: partIndex,
-						measureNo,
-						voiceIdx,
-						eventIdx: token.eventIndex,
-						pitchIdx: 0,
-					});
 					els.push(
-						wrapSelectable(
+						wrapSelectableGroup(
 							rest0Text,
-							`data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${voiceIdx}" data-event-idx="${token.eventIndex}" data-pitch-idx="0"`,
-							restActive,
+							{
+								kind: 'pitch',
+								partIdx: partIndex,
+								measureNo,
+								voiceIdx,
+								eventIdx: token.eventIndex,
+								pitchIdx: 0,
+							},
+							selected,
 						),
 					);
 				} else {
@@ -1579,19 +1493,18 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 				const dashY = rowBaselineY - fontSize * 0.35;
 				const dashLine = `<line x1="${(centerX - dashLen).toFixed(1)}" y1="${dashY.toFixed(1)}" x2="${(centerX + dashLen).toFixed(1)}" y2="${dashY.toFixed(1)}" stroke="${noteColor}" stroke-width="${dashStroke}" />`;
 				if (token.eventIndex !== undefined) {
-					const dashActive = isSelectionActive(selected, {
-						kind: 'pitch',
-						partIdx: partIndex,
-						measureNo,
-						voiceIdx,
-						eventIdx: token.eventIndex,
-						pitchIdx: 0,
-					});
 					els.push(
-						wrapSelectable(
+						wrapSelectableGroup(
 							dashLine,
-							`data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${voiceIdx}" data-event-idx="${token.eventIndex}" data-pitch-idx="0"`,
-							dashActive,
+							{
+								kind: 'pitch',
+								partIdx: partIndex,
+								measureNo,
+								voiceIdx,
+								eventIdx: token.eventIndex,
+								pitchIdx: 0,
+							},
+							selected,
 						),
 					);
 				} else {
@@ -1614,19 +1527,11 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 				let bottomLowDots = 0;
 
 				if (ev.type === 'rest') {
-					const restActive = isSelectionActive(selected, {
-						kind: 'pitch',
-						partIdx: partIndex,
-						measureNo,
-						voiceIdx,
-						eventIdx: evIdx,
-						pitchIdx: 0,
-					});
 					els.push(
-						wrapSelectable(
+						wrapSelectableGroup(
 							`<text x="${centerX.toFixed(1)}" y="${rowBaselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.note)}>0</text>`,
-							`data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${voiceIdx}" data-event-idx="${evIdx}" data-pitch-idx="0"`,
-							restActive,
+							{ kind: 'pitch', partIdx: partIndex, measureNo, voiceIdx, eventIdx: evIdx, pitchIdx: 0 },
+							selected,
 						),
 					);
 				} else {
@@ -1670,19 +1575,11 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 								`<circle cx="${centerX.toFixed(1)}" cy="${(curNoteY - toneSize * 0.88 - d * 2.8 * noteScale).toFixed(1)}" r="${dotRadius}" fill="${toneColor}" />`,
 							);
 						}
-						const pitchActive = isSelectionActive(selected, {
-							kind: 'pitch',
-							partIdx: partIndex,
-							measureNo,
-							voiceIdx,
-							eventIdx: evIdx,
-							pitchIdx: idx,
-						});
 						els.push(
-							wrapSelectable(
+							wrapSelectableGroup(
 								pitchParts.join(''),
-								`data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${voiceIdx}" data-event-idx="${evIdx}" data-pitch-idx="${idx}"`,
-								pitchActive,
+								{ kind: 'pitch', partIdx: partIndex, measureNo, voiceIdx, eventIdx: evIdx, pitchIdx: idx },
+								selected,
 							),
 						);
 						topY = curNoteY - toneSize * 0.88 - highDots * 2.8 * noteScale;
@@ -1847,18 +1744,11 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 			if (typeof dyn.size === 'number' && Number.isFinite(dyn.size) && dyn.size > rowDynMax) {
 				rowDynMax = dyn.size;
 			}
-			const active = isSelectionActive(selected, {
-				kind: 'text',
-				partIdx: partIndex,
-				measureNo,
-				source: 'dynamics',
-				index: dIdx,
-			});
 			els.push(
-				wrapSelectable(
+				wrapSelectableGroup(
 					`<text x="${dx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.dynamics, dyn.size)}>${escapeXml(dyn.text)}</text>`,
-					`data-select-type="text" data-measure-no="${measureNo}" data-text-source="dynamics" data-index="${dIdx}"`,
-					active,
+					{ kind: 'text', partIdx: partIndex, measureNo, source: 'dynamics', index: dIdx },
+					selected,
 				),
 			);
 		});
@@ -1871,18 +1761,11 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 			if (typeof txt.size === 'number' && Number.isFinite(txt.size) && txt.size > rowTextMax) {
 				rowTextMax = txt.size;
 			}
-			const active = isSelectionActive(selected, {
-				kind: 'text',
-				partIdx: partIndex,
-				measureNo,
-				source: 'measureText',
-				index: tIdx,
-			});
 			els.push(
-				wrapSelectable(
+				wrapSelectableGroup(
 					`<text x="${tx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" ${styleAttrs(st.expression, txt.size)}>${escapeXml(txt.text)}</text>`,
-					`data-select-type="text" data-measure-no="${measureNo}" data-text-source="measureText" data-index="${tIdx}"`,
-					active,
+					{ kind: 'text', partIdx: partIndex, measureNo, source: 'measureText', index: tIdx },
+					selected,
 				),
 			);
 		});
@@ -1894,18 +1777,11 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		if (it.part && it.part !== part.id) return;
 		const ix = (eventCenterXByIdx.get(it.at ?? 0) ?? measureX0 + 8) + (it.dx ?? 0);
 		const iy = baselineY + (it.dy ?? -16);
-		const active = isSelectionActive(selected, {
-			kind: 'text',
-			partIdx: partIndex,
-			measureNo,
-			source: 'inserted',
-			index: itIdx,
-		});
 		els.push(
-			wrapSelectable(
+			wrapSelectableGroup(
 				`<text x="${ix.toFixed(1)}" y="${iy.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`,
-				`data-select-type="text" data-measure-no="${measureNo}" data-text-source="inserted" data-index="${itIdx}"`,
-				active,
+				{ kind: 'text', partIdx: partIndex, measureNo, source: 'inserted', index: itIdx },
+				selected,
 			),
 		);
 	});
@@ -1927,19 +1803,11 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 				const lyW = Math.max(8, estimateTextWidth(displayText, lyricSize) + 4);
 				const lyH = lyricSize + 4;
 				const hitRect = `<rect x="${(lx - lyW / 2).toFixed(1)}" y="${(lyY - lyricSize * 0.9 - 1).toFixed(1)}" width="${lyW.toFixed(1)}" height="${lyH.toFixed(1)}" fill="transparent" />`;
-				const lyActive = isSelectionActive(selected, {
-					kind: 'lyric',
-					partIdx: partIndex,
-					measureNo,
-					voiceIdx: 0,
-					eventIdx: evIdx,
-					verse: ly.verse,
-				});
 				els.push(
-					wrapSelectable(
+					wrapSelectableGroup(
 						`${hitRect}<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.lyric)}>${escapeXml(displayText)}</text>`,
-						`data-select-type="lyric" data-measure-no="${measureNo}" data-voice-idx="0" data-event-idx="${evIdx}" data-verse="${ly.verse}"`,
-						lyActive,
+						{ kind: 'lyric', partIdx: partIndex, measureNo, voiceIdx: 0, eventIdx: evIdx, verse: ly.verse },
+						selected,
 					),
 				);
 			}
@@ -1977,21 +1845,20 @@ function flushSlurEndpoints(
 		if (!start && !end) continue;
 		const isTie = rawId.startsWith('__tie_');
 		const anchor = start ?? end!;
-		const selAttrs = isTie
-			? `data-part-idx="${partIdx}" data-select-type="tie" data-measure-no="${anchor.measureNo}" data-voice-idx="${anchor.voiceIdx}" data-event-idx="${anchor.eventIdx}"`
-			: `data-part-idx="${partIdx}" data-select-type="slur" data-slur-id="${escapeXml(rawId)}"`;
-		const active = isTie
-			? isSelectionActive(selected, {
+		const selTarget: EditorSelection = isTie
+			? {
 					kind: 'tie',
 					partIdx,
 					measureNo: anchor.measureNo,
 					voiceIdx: anchor.voiceIdx,
 					eventIdx: anchor.eventIdx,
-				})
-			: isSelectionActive(selected, { kind: 'slur', partIdx, slurId: rawId });
+				}
+			: { kind: 'slur', partIdx, slurId: rawId };
 
 		const pushArc = (pageIdx: number, x0: number, y0: number, x1: number, y1: number): void => {
-			pageElements[pageIdx]!.push(wrapSelectable(renderBezierSlur(x0, y0, x1, y1), selAttrs, active));
+			pageElements[pageIdx]!.push(
+				wrapSelectableGroup(renderBezierSlur(x0, y0, x1, y1), selTarget, selected, { includePartAttr: true }),
+			);
 		};
 		if (start && end && start.pageIdx === end.pageIdx && start.lineIdx === end.lineIdx) {
 			pushArc(start.pageIdx, start.x, start.y, end.x, end.y);
@@ -2153,24 +2020,16 @@ function renderPageTextsAndFooter(params: {
 	const marginLeft = lyCfg.margins.left;
 	const marginRight = lyCfg.margins.right;
 	const marginBottom = lyCfg.margins.bottom;
-	const partAttr = includePartAttr ? `data-part-idx="${partIndexForMeta}" ` : '';
-
 	(project.texts ?? []).forEach((it, itIdx) => {
 		if (it.anchor !== 'page' || (it.page ?? 1) !== pageNo) return;
 		const px = (it.x ?? DEFAULT_PAGE_TEXT_X) * pageWidth;
 		const py = (it.y ?? DEFAULT_PAGE_TEXT_Y) * pageHeight;
-		const active = isSelectionActive(selected, {
-			kind: 'text',
-			partIdx: partIndexForMeta,
-			measureNo: 0,
-			source: 'inserted',
-			index: itIdx,
-		});
 		els.push(
-			wrapSelectable(
+			wrapSelectableGroup(
 				`<text x="${px.toFixed(1)}" y="${py.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`,
-				`${partAttr}data-select-type="text" data-measure-no="0" data-text-source="inserted" data-index="${itIdx}"`,
-				active,
+				{ kind: 'text', partIdx: partIndexForMeta, measureNo: 0, source: 'inserted', index: itIdx },
+				selected,
+				{ includePartAttr },
 			),
 		);
 	});

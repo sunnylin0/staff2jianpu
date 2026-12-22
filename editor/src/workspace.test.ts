@@ -1,0 +1,352 @@
+import { describe, expect, it } from 'vitest';
+import type { PlaybackCursorSlice, PlaybackTimeline, PlayerState } from './playback';
+import type { JianpuProject } from './types';
+import { createWorkspace } from './workspace';
+
+function makeWorkspaceTestProject(): JianpuProject {
+	return {
+		format: 'jianpu-project',
+		version: 1,
+		meta: { title: '工作區測試', composer: '測試', source: 'ws.enc', sourceApp: 'Encore' },
+		global: {
+			measures: [
+				{
+					no: 1,
+					time: [4, 4],
+					key: 0,
+					tempo: { beat: 'quarter', bpm: 120 },
+					barLeft: 'normal',
+					barRight: 'normal',
+					volta: null,
+					section: null,
+				},
+				{
+					no: 2,
+					time: [4, 4],
+					key: 0,
+					tempo: null,
+					barLeft: 'normal',
+					barRight: 'final',
+					volta: null,
+					section: null,
+				},
+			],
+		},
+		parts: [
+			{
+				id: 'p1',
+				name: '主旋律',
+				octaveBase: 'C4',
+				octaveShift: 0,
+				jianpuKey: [{ from: 1, mode: 'follow' }],
+				measures: [
+					{
+						no: 1,
+						multiRest: null,
+						voices: [
+							{
+								events: [
+									{
+										type: 'note',
+										pitches: [{ step: 'C', octave: 4, alter: 0 }],
+										duration: '4',
+										dots: 0,
+										tuplet: null,
+										tieStart: false,
+										slurStart: [],
+										slurEnd: [],
+										articulations: [],
+										ornaments: [],
+										tremolo: 0,
+										techniques: [],
+										lyrics: [{ verse: 1, text: '舊', syllabic: 'single' }],
+										grace: false,
+									},
+									{
+										type: 'note',
+										pitches: [{ step: 'D', octave: 4, alter: 0 }],
+										duration: '4',
+										dots: 0,
+										tuplet: null,
+										tieStart: false,
+										slurStart: [],
+										slurEnd: [],
+										articulations: [],
+										ornaments: [],
+										tremolo: 0,
+										techniques: [],
+										lyrics: [],
+										grace: false,
+									},
+									{
+										type: 'note',
+										pitches: [{ step: 'E', octave: 4, alter: 0 }],
+										duration: '2',
+										dots: 0,
+										tuplet: null,
+										tieStart: false,
+										slurStart: [],
+										slurEnd: [],
+										articulations: [],
+										ornaments: [],
+										tremolo: 0,
+										techniques: [],
+										lyrics: [],
+										grace: false,
+									},
+								],
+							},
+						],
+						dynamics: [],
+						texts: [],
+					},
+					{
+						no: 2,
+						multiRest: null,
+						voices: [
+							{
+								events: [
+									{
+										type: 'note',
+										pitches: [{ step: 'G', octave: 4, alter: 0 }],
+										duration: '1',
+										dots: 0,
+										tuplet: null,
+										tieStart: false,
+										slurStart: [],
+										slurEnd: [],
+										articulations: [],
+										ornaments: [],
+										tremolo: 0,
+										techniques: [],
+										lyrics: [],
+										grace: false,
+									},
+								],
+							},
+						],
+						dynamics: [],
+						texts: [],
+					},
+				],
+			},
+		],
+		texts: [],
+		styles: {},
+		layout: {
+			paper: 'A4',
+			orientation: 'portrait',
+			lineBreakMode: 'source',
+			measureNoPosition: 'lineStart',
+		},
+	};
+}
+
+describe('Workspace deepened module', () => {
+	it('runs selection, shift-range, keyboard shortcuts, and undo/redo without any DOM host', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject(), { pathLabel: 'test.json' });
+		expect(ws.getSnapshot().pagesSvg.length).toBe(1);
+
+		const firstPitch = {
+			kind: 'pitch' as const,
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 0,
+			pitchIdx: 0,
+		};
+		ws.click(firstPitch);
+		expect(ws.getSnapshot().playStartMeasureNo).toBe(1);
+
+		// Shift+Click 跨顆選取 0..1，再按 S 加圓滑線
+		ws.click({ ...firstPitch, eventIdx: 1 }, { shift: true });
+		expect(ws.getSnapshot().selection).toMatchObject({ kind: 'pitch', range: [0, 1], anchorIdx: 0 });
+		const slurKey = ws.pressKey({ key: 's', code: 'KeyS' });
+		expect(slurKey).toEqual({ handled: true, mutated: true });
+		expect(ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.slurStart.length).toBe(1);
+		expect(ws.getSnapshot().canUndo).toBe(true);
+
+		expect(ws.undo()).toBe(true);
+		expect(ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.slurStart).toEqual([]);
+		expect(ws.redo()).toBe(true);
+		expect(ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.slurStart.length).toBe(1);
+	});
+
+	it('handles inline lyric stepping across notes and verses', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		const lyricSel = { kind: 'lyric' as const, partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0, verse: 1 };
+		const opened = ws.doubleClick(lyricSel);
+		expect(opened).toMatchObject({ kind: 'lyric', verse: 1, value: '舊' });
+
+		// 輸入 '春-' 並跳下一音符，再輸入 '花' 切換下一段歌詞，最後寫入 '詞' 關閉
+		const next1 = ws.commitInlineEdit('春-', 'stepNext');
+		expect(next1).toMatchObject({ kind: 'lyric', verse: 1, sel: { eventIdx: 1 } });
+
+		const next2 = ws.commitInlineEdit('花', 'nextVerse');
+		expect(next2).toMatchObject({ kind: 'lyric', verse: 2, sel: { eventIdx: 1 } });
+
+		const closed = ws.commitInlineEdit('副', 'close');
+		expect(closed).toBeNull();
+
+		const evs = ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events;
+		expect(evs[0]!.lyrics[0]).toMatchObject({ text: '春', syllabic: 'begin' });
+		expect(evs[1]!.lyrics.map((l) => `${l.verse}:${l.text}`)).toEqual(['1:花', '2:副']);
+	});
+
+	it('handles pointer drag thresholds, Alt base-offset mode, and commitDrag', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+
+		// 位移 <= 4px 不觸發預覽也不提交
+		expect(
+			ws.beginDrag({
+				target: { kind: 'measureNo', mode: 'anchor', partIdx: 0, measureNo: 1 },
+				startClientX: 100,
+				startClientY: 100,
+				scaleX: 1,
+				scaleY: 1,
+			}),
+		).toBe(true);
+		expect(ws.moveDrag(102, 102)).toBeNull();
+		expect(ws.endDrag(102, 102)).toBe(false);
+
+		// 位移 > 4px 觸發預覽並於放開時寫入小節號基準向量
+		ws.beginDrag({
+			target: { kind: 'measureNo', mode: 'base', partIdx: 0, measureNo: 1 },
+			startClientX: 10,
+			startClientY: 20,
+			scaleX: 0.5,
+			scaleY: 0.5,
+		});
+		const preview = ws.moveDrag(30, 40);
+		expect(preview).toEqual({ selector: '.selectable[data-select-type="measureNo"]', dxSvg: 10, dySvg: 10 });
+		expect(ws.endDrag(30, 40)).toBe(true);
+		expect(ws.getSnapshot().project!.layout.measureNoOffset?.lineStart).toEqual({ dx: 10, dy: 10 });
+
+		// 放開後緊接的 click 會被吞掉，不會清空選取
+		ws.click(null);
+		expect(ws.getSnapshot().selection).toEqual({ kind: 'measureNo', partIdx: 0, measureNo: 1 });
+
+		// commitDrag 測試單顆歌詞位移
+		expect(
+			ws.commitDrag(
+				{ kind: 'lyric', mode: 'anchor', partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0, verse: 1 },
+				{ dx: 6, dy: -4 },
+			),
+		).toBe(true);
+		expect(ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics[0]!.offset).toEqual({
+			dx: 6,
+			dy: -4,
+		});
+	});
+
+	it('computes context menu availability and executes prompt-driven skeleton/text actions cleanly', () => {
+		const prompts: Array<string | null> = ['3/4', '標註文字'];
+		const ws = createWorkspace({
+			promptText: () => prompts.shift() ?? null,
+		});
+		ws.loadProject(makeWorkspaceTestProject());
+
+		const menu = ws.openContextMenu({
+			partIdx: 0,
+			measureNo: 1,
+			hit: { kind: 'pitch', partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0, pitchIdx: 0 },
+		});
+		expect(menu).not.toBeNull();
+		expect(menu!.availability.pitch).toBe(true);
+		expect(menu!.availability.measure).toBe(true);
+		expect(menu!.availability.lyric).toBe(true);
+
+		expect(ws.executeContextAction({ type: 'skeleton', field: 'time' })).toBe(true);
+		expect(ws.getSnapshot().project!.global.measures[0]!.time).toEqual([3, 4]);
+
+		// 插入文字模式透過 promptText 寫入小節錨定文字
+		expect(ws.toggleInsertTextMode()).toBe(true);
+		const clickRes = ws.click(null, {
+			place: {
+				partIdx: 0,
+				measureNo: 1,
+				pageNo: 1,
+				svgX: 110,
+				svgY: 130,
+				pageW: 595,
+				pageH: 842,
+				at0X: 100,
+				baselineY: 140,
+			},
+		});
+		expect(clickRes.insertedText).toBe(true);
+		expect(ws.getSnapshot().project!.texts[0]).toMatchObject({
+			anchor: 'measure',
+			part: 'p1',
+			measure: 1,
+			dx: 10,
+			dy: -10,
+			text: '標註文字',
+		});
+	});
+
+	it('synchronizes playback cursors with staff graceAliases, stops playback on edit, and discards stale staff renders', async () => {
+		let curState: PlayerState = 'stopped';
+		let cursorCb: ((slices: PlaybackCursorSlice[]) => void) | null = null;
+		let stateCb: ((s: PlayerState) => void) | null = null;
+		let stoppedCount = 0;
+
+		const deferred: Array<(v: { metaText: string; graceAliases: Record<string, string> } | null) => void> =
+			[];
+		const ws = createWorkspace({
+			playback: {
+				getState: () => curState,
+				play(_tl: PlaybackTimeline, onCursor, onStateChange) {
+					curState = 'playing';
+					cursorCb = onCursor;
+					stateCb = onStateChange;
+				},
+				pause() {
+					curState = 'paused';
+					stateCb?.('paused');
+				},
+				resume() {
+					curState = 'playing';
+					stateCb?.('playing');
+				},
+				stop() {
+					stoppedCount += 1;
+					curState = 'stopped';
+				},
+			},
+			staffEngine: {
+				renderPart() {
+					return new Promise((resolve) => {
+						deferred.push(resolve);
+					});
+				},
+			},
+		});
+
+		ws.loadProject(makeWorkspaceTestProject());
+		const staffP1 = ws.toggleStaffView(true);
+		// 第二次觸發重繪使第一次結果過期
+		const staffP2 = ws.syncStaffView();
+		deferred[1]!({ metaText: '最新五線譜', graceAliases: { '1:0:0': '1:0:1' } });
+		deferred[0]!({ metaText: '過期五線譜', graceAliases: {} });
+		await Promise.all([staffP1, staffP2]);
+		expect(ws.getSnapshot().staffStatus).toBe('最新五線譜');
+
+		expect(ws.togglePlayback({ scope: 'part', startMeasureNo: 1 })).toBe('playing');
+		cursorCb!([{ partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0, startSec: 0, endSec: 0.5 }]);
+		expect(ws.getSnapshot().playingJianpuSelectors).toEqual([
+			'.selectable[data-select-type="pitch"][data-measure-no="1"][data-voice-idx="0"][data-event-idx="0"]',
+		]);
+		expect(ws.getSnapshot().playingStaffKeys).toEqual(['1:0:1']);
+
+		// 任何改譜動作必先停止播放
+		const prevStopped = stoppedCount;
+		ws.click({ kind: 'pitch', partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0, pitchIdx: 0 });
+		ws.pressKey('a');
+		expect(stoppedCount).toBeGreaterThan(prevStopped);
+		expect(ws.getSnapshot().playbackState).toBe('stopped');
+	});
+});
