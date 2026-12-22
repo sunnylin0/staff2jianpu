@@ -344,4 +344,44 @@ describe('Ticket 03 styles and layout domain', () => {
 		storage.setItem('jianpu_editor_style_templates_v1', '[{"name":"bad","styles":null}]');
 		expect(listStyleTemplates(storage)).toEqual([]);
 	});
+
+	it('resolves measureNoPosition and measureNoEnclosure with defaults and template round-trip', () => {
+		expect(resolveLayout(undefined)).toMatchObject({
+			measureNoPosition: 'lineStart',
+			measureNoEnclosure: 'none',
+		});
+
+		const srcProj = makeSampleProject(4);
+		srcProj.layout = {
+			...resolveLayout(srcProj.layout),
+			measureNoPosition: 'lineEnd',
+			measureNoEnclosure: 'box',
+		};
+		const tpl = createStyleTemplate('行尾方框', srcProj.styles, srcProj.layout);
+		const targetProj = makeSampleProject(4);
+		applyStyleTemplate(targetProj, tpl);
+
+		expect(resolveLayout(targetProj.layout)).toMatchObject({
+			measureNoPosition: 'lineEnd',
+			measureNoEnclosure: 'box',
+			measureNoOffset: {
+				lineStart: { dx: 0, dy: 0 },
+				lineEnd: { dx: 0, dy: 0 },
+			},
+		});
+
+		srcProj.layout.measureNoOffset = {
+			lineStart: { dx: -4, dy: 0 },
+			lineEnd: { dx: 6, dy: -3 },
+		};
+		const offsetTpl = createStyleTemplate('偏移範本', srcProj.styles, srcProj.layout);
+		applyStyleTemplate(targetProj, offsetTpl);
+		expect(resolveLayout(targetProj.layout).measureNoOffset).toEqual({
+			lineStart: { dx: -4, dy: 0 },
+			lineEnd: { dx: 6, dy: -3 },
+		});
+		// 樣式範本與專案應為獨立複本，不共用 reference
+		srcProj.layout.measureNoOffset.lineEnd!.dx = 99;
+		expect(resolveLayout(targetProj.layout).measureNoOffset.lineEnd.dx).toBe(6);
+	});
 });

@@ -8,8 +8,13 @@ import {
 	insertMeasureCommand,
 	insertNoteAfterCommand,
 	moveAnchoredTextCommand,
+	moveMeasureNumberAnchorCommand,
+	moveMeasureNumberBaseOffsetCommand,
 	moveNoteSelection,
 	nextLyricNoteCursor,
+	nudgeMeasureNumberCommand,
+	resetAllMeasureNumberOffsetsCommand,
+	resetMeasureNumberOffsetCommand,
 	setAccidentalCommand,
 	setAnchoredTextSizeCommand,
 	setBeamCommand,
@@ -45,6 +50,8 @@ import {
 	createStyleTemplate,
 	deleteStyleTemplateFromStorage,
 	listStyleTemplates,
+	normalizeMeasureNoEnclosure,
+	normalizeMeasureNoPosition,
 	resolveLayout,
 	resolveStyles,
 	saveStyleTemplateToStorage,
@@ -120,6 +127,8 @@ const marginLeftNum = document.getElementById('margin-left-num') as HTMLInputEle
 const marginRightNum = document.getElementById('margin-right-num') as HTMLInputElement;
 const lineGapNum = document.getElementById('line-gap-num') as HTMLInputElement;
 const lyricSpacingNum = document.getElementById('lyric-spacing-num') as HTMLInputElement;
+const measureNoPositionSelect = document.getElementById('measure-no-position-select') as HTMLSelectElement;
+const measureNoEnclosureSelect = document.getElementById('measure-no-enclosure-select') as HTMLSelectElement;
 
 const templateNameInput = document.getElementById('template-name-input') as HTMLInputElement;
 const saveTemplateBtn = document.getElementById('save-template-btn') as HTMLButtonElement;
@@ -135,6 +144,8 @@ const ctxWholeEventBtn = document.getElementById('ctx-whole-event-btn') as HTMLB
 const ctxLyricBtn = document.getElementById('ctx-lyric-btn') as HTMLButtonElement;
 const ctxTextSizeBtn = document.getElementById('ctx-textsize-btn') as HTMLButtonElement;
 const ctxDeleteBtn = document.getElementById('ctx-delete-btn') as HTMLButtonElement;
+const ctxResetMeasureNoBtn = document.getElementById('ctx-reset-measure-no-btn') as HTMLButtonElement;
+const ctxResetAllMeasureNoBtn = document.getElementById('ctx-reset-all-measure-no-btn') as HTMLButtonElement;
 const inlineEditBox = document.getElementById('inline-edit-box') as HTMLElement;
 const inlineEditLabel = document.getElementById('inline-edit-label') as HTMLElement;
 const inlineEditInput = document.getElementById('inline-edit-input') as HTMLInputElement;
@@ -170,24 +181,35 @@ interface TextInlineState {
 
 let inlineEditState: LyricInlineState | TextInlineState | null = null;
 
-interface DragTextState {
-	index: number;
-	el: SVGGElement;
+interface DragBase {
+	els: SVGGElement[];
 	startClientX: number;
 	startClientY: number;
 	scaleX: number;
 	scaleY: number;
-	pageW: number;
-	pageH: number;
-	anchor: 'measure' | 'page';
 	origDx: number;
 	origDy: number;
-	origX: number;
-	origY: number;
 	moved: boolean;
 }
 
-let dragTextState: DragTextState | null = null;
+type DragState =
+	| (DragBase & {
+			kind: 'text';
+			index: number;
+			pageW: number;
+			pageH: number;
+			anchor: 'measure' | 'page';
+			origX: number;
+			origY: number;
+	  })
+	| (DragBase & {
+			kind: 'measureNo';
+			mode: 'anchor' | 'base';
+			partIdx: number;
+			measureNo: number;
+	  });
+
+let dragState: DragState | null = null;
 
 interface SingleTextRef {
 	label: string;
@@ -365,6 +387,10 @@ function selectionFromElement(el: Element, partIdx: number): EditorSelection | n
 		if (measureNo === null || (side !== 'left' && side !== 'right')) return null;
 		return { kind: 'barline', partIdx, measureNo, side };
 	}
+	if (type === 'measureNo') {
+		if (measureNo === null) return null;
+		return { kind: 'measureNo', partIdx, measureNo };
+	}
 	if (type === 'lyric') {
 		const voiceIdx = parseFiniteInt(el, 'data-voice-idx');
 		const eventIdx = parseFiniteInt(el, 'data-event-idx');
@@ -388,6 +414,10 @@ function selectionFromElement(el: Element, partIdx: number): EditorSelection | n
 }
 
 function clampSelectionAfterDelete(proj: JianpuProject, sel: EditorSelection): EditorSelection | null {
+	if (sel.kind === 'measureNo') {
+		const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+		return pm ? sel : null;
+	}
 	if (sel.kind !== 'pitch') return null;
 	const part = proj.parts[sel.partIdx];
 	const pm = part?.measures.find((m) => m.no === sel.measureNo);
@@ -449,6 +479,8 @@ function updateSelectionHighlightOnly(): void {
 			selector = `[data-select-type="slur"][data-slur-id="${esc(sel.slurId)}"]`;
 		} else if (sel.kind === 'barline') {
 			selector = `[data-select-type="barline"][data-measure-no="${sel.measureNo}"][data-barline-side="${sel.side}"]`;
+		} else if (sel.kind === 'measureNo') {
+			selector = `[data-select-type="measureNo"][data-measure-no="${sel.measureNo}"]`;
 		} else if (sel.kind === 'lyric') {
 			selector = `[data-select-type="lyric"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${sel.eventIdx}"][data-verse="${sel.verse}"]`;
 		} else if (sel.kind === 'meta') {
@@ -648,6 +680,9 @@ function syncLayoutControls(): void {
 	marginRightNum.value = String(ly.margins.right);
 	lineGapNum.value = String(ly.lineGap);
 	lyricSpacingNum.value = String(ly.lyricSpacing);
+	measureNoPositionSelect.value = ly.measureNoPosition;
+	measureNoEnclosureSelect.value = ly.measureNoEnclosure;
+	measureNoEnclosureSelect.disabled = ly.measureNoPosition === 'none';
 }
 
 function syncTemplateSelect(): void {
@@ -793,8 +828,14 @@ function commitLayoutChange(): void {
 		},
 		lineGap: parseFiniteInput(lineGapNum, prev.lineGap),
 		lyricSpacing: parseFiniteInput(lyricSpacingNum, prev.lyricSpacing),
+		measureNoPosition: normalizeMeasureNoPosition(measureNoPositionSelect.value),
+		measureNoEnclosure: normalizeMeasureNoEnclosure(measureNoEnclosureSelect.value),
 	});
 	barsPerLineRow.hidden = currentProject.layout.lineBreakMode !== 'fixed';
+	measureNoEnclosureSelect.disabled = currentProject.layout.measureNoPosition === 'none';
+	if (currentProject.layout.measureNoPosition === 'none' && currentSelection?.kind === 'measureNo') {
+		currentSelection = null;
+	}
 	renderCurrentPart();
 }
 
@@ -988,6 +1029,8 @@ clearSingleSizeBtn.addEventListener('click', () => {
 	marginRightNum,
 	lineGapNum,
 	lyricSpacingNum,
+	measureNoPositionSelect,
+	measureNoEnclosureSelect,
 ].forEach((el) => {
 	el.addEventListener('change', commitLayoutChange);
 });
@@ -1189,6 +1232,39 @@ inlineEditInput.addEventListener('keydown', (e) => {
 canvas.addEventListener('pointerdown', (e) => {
 	if (e.button !== 0 || !currentProject || insertTextMode) return;
 	const target = e.target as Element | null;
+	const measureNoGroup = target?.closest('.selectable[data-select-type="measureNo"]');
+	if (measureNoGroup instanceof SVGGElement) {
+		const measureNo = parseFiniteInt(measureNoGroup, 'data-measure-no');
+		const svgEl = measureNoGroup.ownerSVGElement;
+		const partIdx = activePartIndex();
+		const part = currentProject.parts[partIdx];
+		if (measureNo === null || !svgEl || !part) return;
+		const ly = resolveLayout(currentProject.layout);
+		if (ly.measureNoPosition === 'none') return;
+		e.preventDefault();
+		const metrics = getSvgMetrics(svgEl);
+		const isBaseMode = e.altKey;
+		const baseOffset = ly.measureNoOffset[ly.measureNoPosition === 'lineEnd' ? 'lineEnd' : 'lineStart'];
+		const pmOffset = part.measures.find((m) => m.no === measureNo)?.measureNoOffset;
+		dragState = {
+			kind: 'measureNo',
+			mode: isBaseMode ? 'base' : 'anchor',
+			partIdx,
+			measureNo,
+			els: isBaseMode
+				? Array.from(canvas.querySelectorAll<SVGGElement>('.selectable[data-select-type="measureNo"]'))
+				: [measureNoGroup],
+			startClientX: e.clientX,
+			startClientY: e.clientY,
+			scaleX: metrics.scaleX,
+			scaleY: metrics.scaleY,
+			origDx: isBaseMode ? baseOffset.dx : (pmOffset?.dx ?? 0),
+			origDy: isBaseMode ? baseOffset.dy : (pmOffset?.dy ?? 0),
+			moved: false,
+		};
+		return;
+	}
+
 	const textGroup = target?.closest('.selectable[data-select-type="text"][data-text-source="inserted"]');
 	if (!(textGroup instanceof SVGGElement)) return;
 	const index = parseFiniteInt(textGroup, 'data-index');
@@ -1198,9 +1274,10 @@ canvas.addEventListener('pointerdown', (e) => {
 	if (!item) return;
 	e.preventDefault();
 	const metrics = getSvgMetrics(svgEl);
-	dragTextState = {
+	dragState = {
+		kind: 'text',
 		index,
-		el: textGroup,
+		els: [textGroup],
 		startClientX: e.clientX,
 		startClientY: e.clientY,
 		scaleX: metrics.scaleX,
@@ -1217,27 +1294,30 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointermove', (e) => {
-	if (!dragTextState) return;
-	const dxPx = e.clientX - dragTextState.startClientX;
-	const dyPx = e.clientY - dragTextState.startClientY;
-	if (!dragTextState.moved && Math.hypot(dxPx, dyPx) > 4) {
-		dragTextState.moved = true;
+	if (!dragState) return;
+	const dxPx = e.clientX - dragState.startClientX;
+	const dyPx = e.clientY - dragState.startClientY;
+	if (!dragState.moved && Math.hypot(dxPx, dyPx) > 4) {
+		dragState.moved = true;
 	}
-	if (dragTextState.moved) {
-		const svgDx = dxPx * dragTextState.scaleX;
-		const svgDy = dyPx * dragTextState.scaleY;
-		dragTextState.el.setAttribute('transform', `translate(${svgDx.toFixed(1)}, ${svgDy.toFixed(1)})`);
+	if (dragState.moved) {
+		const svgDx = dxPx * dragState.scaleX;
+		const svgDy = dyPx * dragState.scaleY;
+		const tx = `translate(${svgDx.toFixed(1)}, ${svgDy.toFixed(1)})`;
+		dragState.els.forEach((el) => el.setAttribute('transform', tx));
 	}
 });
 
 window.addEventListener('pointercancel', () => {
-	if (dragTextState) dragTextState = null;
+	if (!dragState) return;
+	dragState.els.forEach((el) => el.removeAttribute('transform'));
+	dragState = null;
 });
 
 window.addEventListener('pointerup', (e) => {
-	if (!dragTextState) return;
-	const st = dragTextState;
-	dragTextState = null;
+	if (!dragState) return;
+	const st = dragState;
+	dragState = null;
 	if (!st.moved) return;
 	suppressNextCanvasClick = true;
 	window.setTimeout(() => {
@@ -1245,7 +1325,27 @@ window.addEventListener('pointerup', (e) => {
 	}, 0);
 	const svgDx = (e.clientX - st.startClientX) * st.scaleX;
 	const svgDy = (e.clientY - st.startClientY) * st.scaleY;
-	runProjectEdit((proj) => {
+	if (st.kind === 'measureNo') {
+		currentSelection = { kind: 'measureNo', partIdx: st.partIdx, measureNo: st.measureNo };
+		const changed = runProjectEdit((proj) => {
+			if (st.mode === 'base') {
+				return moveMeasureNumberBaseOffsetCommand(proj, {
+					dx: st.origDx + svgDx,
+					dy: st.origDy + svgDy,
+				});
+			}
+			return moveMeasureNumberAnchorCommand(proj, st.partIdx, st.measureNo, {
+				dx: st.origDx + svgDx,
+				dy: st.origDy + svgDy,
+			});
+		});
+		if (!changed) {
+			st.els.forEach((el) => el.removeAttribute('transform'));
+			updateSelectionHighlightOnly();
+		}
+		return;
+	}
+	const changed = runProjectEdit((proj) => {
 		if (st.anchor === 'measure') {
 			return moveAnchoredTextCommand(proj, st.index, {
 				dx: st.origDx + svgDx,
@@ -1257,6 +1357,7 @@ window.addEventListener('pointerup', (e) => {
 			y: st.origY + svgDy / st.pageH,
 		});
 	});
+	if (!changed) st.els.forEach((el) => el.removeAttribute('transform'));
 });
 
 canvas.addEventListener('dblclick', (e) => {
@@ -1387,6 +1488,9 @@ function syncContextMenuAvailability(hasMeasure: boolean): void {
 	ctxLyricBtn.disabled = !isSingableLyricSelection(currentProject, sel);
 	ctxTextSizeBtn.disabled = !(sel?.kind === 'text' && sel.source === 'inserted');
 	ctxDeleteBtn.disabled = sel === null;
+	const ly = resolveLayout(currentProject?.layout);
+	ctxResetMeasureNoBtn.disabled = !hasMeasure || ly.measureNoPosition === 'none';
+	ctxResetAllMeasureNoBtn.disabled = !currentProject || ly.measureNoPosition === 'none';
 }
 
 canvas.addEventListener('contextmenu', (e) => {
@@ -1528,6 +1632,16 @@ function handleContextAction(action: string, arg: string | null): void {
 		}
 		return;
 	}
+	if (action === 'measureNoOp') {
+		const partIdx = activePartIndex();
+		if (arg === 'resetOne' && contextMeasureNo !== null) {
+			const mNo = contextMeasureNo;
+			runProjectEdit((proj) => resetMeasureNumberOffsetCommand(proj, partIdx, mNo));
+		} else if (arg === 'resetAll') {
+			runProjectEdit((proj) => resetAllMeasureNumberOffsetsCommand(proj, partIdx));
+		}
+		return;
+	}
 	const sel = currentSelection;
 	if (!sel) return;
 	const actions: Record<string, (proj: JianpuProject) => boolean> = {
@@ -1624,6 +1738,17 @@ function handleEditorKeydown(e: KeyboardEvent, sel: EditorSelection): void {
 	if (e.key === 'Delete' || e.key === 'Backspace') {
 		e.preventDefault();
 		executeDeleteSelection();
+		return;
+	}
+	if (
+		sel.kind === 'measureNo' &&
+		(e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')
+	) {
+		e.preventDefault();
+		const step = e.shiftKey ? 5 : 1;
+		const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+		const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+		runProjectEdit((proj) => nudgeMeasureNumberCommand(proj, sel, dx, dy, e.altKey ? 'base' : 'anchor'));
 		return;
 	}
 	if (e.key === 'Insert' && !e.altKey) {

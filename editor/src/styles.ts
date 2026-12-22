@@ -1,6 +1,9 @@
 import type {
 	ElementStyle,
 	JianpuProject,
+	MeasureNoEnclosure,
+	MeasureNoPosition,
+	Offset2D,
 	Part,
 	ProjectLayout,
 	StyleCategoryKey,
@@ -144,6 +147,12 @@ export interface ResolvedLayout {
 	lyricSpacing: number;
 	showHeader: boolean;
 	showFooter: boolean;
+	measureNoPosition: MeasureNoPosition;
+	measureNoEnclosure: MeasureNoEnclosure;
+	measureNoOffset: {
+		lineStart: Offset2D;
+		lineEnd: Offset2D;
+	};
 }
 
 const CATEGORY_MAP = new Map<StyleCategoryKey, StyleCategoryDef>(STYLE_CATEGORIES.map((c) => [c.key, c]));
@@ -226,6 +235,32 @@ export function setCategoryStyle(
 	return next;
 }
 
+export function normalizeMeasureNoPosition(raw: unknown): MeasureNoPosition {
+	return raw === 'lineEnd' || raw === 'none' ? raw : 'lineStart';
+}
+
+export function normalizeMeasureNoEnclosure(raw: unknown): MeasureNoEnclosure {
+	return raw === 'box' || raw === 'paren' ? raw : 'none';
+}
+
+function resolveOffset2D(raw?: Partial<Offset2D>): Offset2D {
+	return {
+		dx: clampFinite(raw?.dx, -400, 400, 0),
+		dy: clampFinite(raw?.dy, -400, 400, 0),
+	};
+}
+
+function cloneResolvedLayout(rl: ResolvedLayout): ResolvedLayout {
+	return {
+		...rl,
+		margins: { ...rl.margins },
+		measureNoOffset: {
+			lineStart: { ...rl.measureNoOffset.lineStart },
+			lineEnd: { ...rl.measureNoOffset.lineEnd },
+		},
+	};
+}
+
 export function resolveLayout(raw?: Partial<ProjectLayout>): ResolvedLayout {
 	const mode = raw?.lineBreakMode;
 	const lineBreakMode: 'source' | 'fixed' | 'auto' = mode === 'fixed' || mode === 'auto' ? mode : 'source';
@@ -244,6 +279,12 @@ export function resolveLayout(raw?: Partial<ProjectLayout>): ResolvedLayout {
 		lyricSpacing: clampFinite(raw?.lyricSpacing, 0, 24, 3.5),
 		showHeader: typeof raw?.showHeader === 'boolean' ? raw.showHeader : true,
 		showFooter: typeof raw?.showFooter === 'boolean' ? raw.showFooter : true,
+		measureNoPosition: normalizeMeasureNoPosition(raw?.measureNoPosition),
+		measureNoEnclosure: normalizeMeasureNoEnclosure(raw?.measureNoEnclosure),
+		measureNoOffset: {
+			lineStart: resolveOffset2D(raw?.measureNoOffset?.lineStart),
+			lineEnd: resolveOffset2D(raw?.measureNoOffset?.lineEnd),
+		},
 	};
 }
 
@@ -277,14 +318,10 @@ export function createStyleTemplate(
 		stylesOut[cat.key] = { ...val };
 		if (cat.legacySizeKey) stylesOut[cat.legacySizeKey] = val.size;
 	}
-	const resolvedLayout = resolveLayout(rawLayout);
 	return {
 		name: trimmed,
 		styles: stylesOut,
-		layout: {
-			...resolvedLayout,
-			margins: { ...resolvedLayout.margins },
-		},
+		layout: cloneResolvedLayout(resolveLayout(rawLayout)),
 	};
 }
 
@@ -293,11 +330,7 @@ export function applyStyleTemplate(project: JianpuProject, template: StyleTempla
 	for (const cat of STYLE_CATEGORIES) {
 		setCategoryStyle(project, cat.key, resolvedStyles[cat.key]);
 	}
-	const rl = resolveLayout(template.layout);
-	project.layout = {
-		...rl,
-		margins: { ...rl.margins },
-	};
+	project.layout = cloneResolvedLayout(resolveLayout(template.layout));
 }
 
 export interface StorageLike {

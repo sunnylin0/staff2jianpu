@@ -126,6 +126,22 @@
             <label>行距 <input id="line-gap-num" class="small-num-input" type="number" min="-16" max="80" step="1" value="0" /></label>
             <label>詞距 <input id="lyric-spacing-num" class="small-num-input" type="number" min="0" max="24" step="0.5" value="3.5" /></label>
           </div>
+          <label class="panel-row">
+            <span>小節號位置</span>
+            <select id="measure-no-position-select">
+              <option value="lineStart">每行第一個</option>
+              <option value="lineEnd">每行最後一個</option>
+              <option value="none">隱藏</option>
+            </select>
+          </label>
+          <label class="panel-row">
+            <span>小節號外框</span>
+            <select id="measure-no-enclosure-select">
+              <option value="none">無</option>
+              <option value="box">方框</option>
+              <option value="paren">括弧 (xx)</option>
+            </select>
+          </label>
           <p class="panel-tip">提示：在小節上按右鍵可設「手動換行／手動換頁」。</p>
         </section>
 
@@ -223,6 +239,9 @@
         <button type="button" class="ctx-mini" data-ctx-action="measureOp" data-ctx-arg="insertAfter">後方插入小節</button>
         <button type="button" class="ctx-mini" data-ctx-action="measureOp" data-ctx-arg="delete">刪除此小節</button>
       </div>
+      <hr class="ctx-sep" />
+      <button id="ctx-reset-measure-no-btn" type="button" data-ctx-action="measureNoOp" data-ctx-arg="resetOne">重設此小節號位置</button>
+      <button id="ctx-reset-all-measure-no-btn" type="button" data-ctx-action="measureNoOp" data-ctx-arg="resetAll">重設全部小節號位置</button>
     </div>
     <div id="inline-edit-box" class="inline-edit-box" hidden>
       <span id="inline-edit-label" class="inline-edit-label">第 1 段歌詞</span>

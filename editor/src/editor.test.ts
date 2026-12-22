@@ -8,8 +8,13 @@ import {
 	insertMeasureCommand,
 	insertNoteAfterCommand,
 	moveAnchoredTextCommand,
+	moveMeasureNumberAnchorCommand,
+	moveMeasureNumberBaseOffsetCommand,
 	moveNoteSelection,
 	nextLyricNoteCursor,
+	nudgeMeasureNumberCommand,
+	resetAllMeasureNumberOffsetsCommand,
+	resetMeasureNumberOffsetCommand,
 	setAccidentalCommand,
 	setAnchoredTextSizeCommand,
 	setBeamCommand,
@@ -814,5 +819,125 @@ describe('Ticket 05 — 錨定文字管理、原地改字與全元素 SVG 外框
 		expect(proj.meta.footerNote).toBeUndefined();
 		expect(deleteSelectionCommand(proj, { kind: 'meta', partIdx: 0, field: 'subtitle' })).toBe(true);
 		expect(proj.meta.subtitle).toBeUndefined();
+	});
+
+	it('tracks measure number anchor offsets across reflow/insert/delete and separates lineStart/lineEnd base vectors', () => {
+		const proj = makeEditProject();
+		expect(insertMeasureCommand(proj, 2)).toBe(true);
+		expect(insertMeasureCommand(proj, 3)).toBe(true);
+		proj.parts[0]!.measures[1]!.sysBreak = true; // m.2 為第 2 行行首
+		proj.parts[0]!.measures[2]!.sysBreak = true; // m.3 為第 3 行行首
+		const history = new EditorHistory();
+
+		// 單獨移動 m.2 小節號錨點
+		history.record(proj);
+		expect(moveMeasureNumberAnchorCommand(proj, 0, 2, { dx: 7.5, dy: -4 })).toBe(true);
+		expect(proj.parts[0]!.measures[1]!.measureNoOffset).toEqual({ dx: 7.5, dy: -4 });
+
+		// Alt 移動全部基準向量（lineStart），不覆蓋個別微調差距，且不影響 lineEnd
+		history.record(proj);
+		expect(moveMeasureNumberBaseOffsetCommand(proj, { dx: 10, dy: -2 })).toBe(true);
+		expect(proj.layout.measureNoOffset).toEqual({ lineStart: { dx: 10, dy: -2 } });
+		expect(proj.parts[0]!.measures[1]!.measureNoOffset).toEqual({ dx: 7.5, dy: -4 });
+
+		// 切到 lineEnd 調整基準向量，lineStart 基準向量獨立保留
+		proj.layout.measureNoPosition = 'lineEnd';
+		expect(moveMeasureNumberBaseOffsetCommand(proj, { dx: -8, dy: -5 })).toBe(true);
+		expect(proj.layout.measureNoOffset).toEqual({
+			lineStart: { dx: 10, dy: -2 },
+			lineEnd: { dx: -8, dy: -5 },
+		});
+
+		// 在第 1 小節後插入小節：原本 m.2 順移成 m.3，錨點偏移跟著走
+		proj.layout.measureNoPosition = 'lineStart';
+		expect(insertMeasureCommand(proj, 1)).toBe(true);
+		expect(proj.parts[0]!.measures.find((m) => m.no === 3)?.measureNoOffset).toEqual({ dx: 7.5, dy: -4 });
+		// 刪回第 2 小節：還原回 m.2
+		expect(deleteMeasureCommand(proj, 2)).toBe(true);
+		expect(proj.parts[0]!.measures.find((m) => m.no === 2)?.measureNoOffset).toEqual({ dx: 7.5, dy: -4 });
+
+		// 重新斷行讓 m.2 暫時進入行中不顯示：資料上仍保留，切回行首時再現
+		proj.layout.lineBreakMode = 'fixed';
+		proj.layout.barsPerLine = 4;
+		const midSvg = renderPartPagesSvg(proj, 0)[0]!;
+		expect(midSvg).not.toContain('data-select-type="measureNo" data-measure-no="2"');
+		expect(proj.parts[0]!.measures.find((m) => m.no === 2)?.measureNoOffset).toEqual({ dx: 7.5, dy: -4 });
+
+		proj.layout.lineBreakMode = 'source';
+		const backSvg = renderPartPagesSvg(proj, 0)[0]!;
+		// base 56 + lineStart base 10 + anchor 7.5 = 73.5
+		expect(backSvg).toMatch(/data-select-type="measureNo" data-measure-no="2"[^>]*>.*?<text x="73\.5" /);
+
+		// Undo 基準向量移動：回到只剩個別 m.2 偏移
+		const undone = history.undo(proj)!;
+		expect(undone.layout.measureNoOffset).toBeUndefined();
+		expect(undone.parts[0]!.measures.find((m) => m.no === 2)?.measureNoOffset).toEqual({ dx: 7.5, dy: -4 });
+		const redone = history.redo(undone)!;
+		expect(redone.layout.measureNoOffset).toEqual({
+			lineStart: { dx: 10, dy: -2 },
+			lineEnd: { dx: -8, dy: -5 },
+		});
+	});
+
+	it('nudges measure numbers by arrow keys / Alt+arrows and resets single or all positions safely', () => {
+		const proj = makeEditProject();
+		proj.parts.push({
+			id: 'p2',
+			name: '伴奏',
+			octaveBase: 'C4',
+			octaveShift: 0,
+			jianpuKey: [{ from: 1, mode: 'follow' }],
+			measures: proj.parts[0]!.measures.map((m) => ({
+				...m,
+				measureNoOffset: { dx: 9, dy: 9 },
+			})),
+		});
+		const history = new EditorHistory();
+		const sel: EditorSelection = { kind: 'measureNo', partIdx: 0, measureNo: 2 };
+
+		// 方向鍵微調單小節錨點（1pt 與 5pt）
+		history.record(proj);
+		expect(nudgeMeasureNumberCommand(proj, sel, 1, -5, 'anchor')).toBe(true);
+		expect(proj.parts[0]!.measures[1]!.measureNoOffset).toEqual({ dx: 1, dy: -5 });
+
+		// Alt + 方向鍵調整基準向量（lineStart），同時 lineEnd 獨立存在
+		proj.layout.measureNoOffset = { lineStart: { dx: 2, dy: 0 }, lineEnd: { dx: 15, dy: 4 } };
+		expect(nudgeMeasureNumberCommand(proj, sel, -5, 1, 'base')).toBe(true);
+		expect(proj.layout.measureNoOffset).toEqual({
+			lineStart: { dx: -3, dy: 1 },
+			lineEnd: { dx: 15, dy: 4 },
+		});
+
+		// Delete 清除單一錨點（不刪除小節號），若無偏移則回傳 false 不產生多餘變更
+		expect(deleteSelectionCommand(proj, sel)).toBe(true);
+		expect(proj.parts[0]!.measures[1]!.measureNoOffset).toBeUndefined();
+		expect(deleteSelectionCommand(proj, sel)).toBe(false);
+
+		// 重設單一與全部（僅歸零目前模式基準向量與目前分部所有錨點，不影響另一模式與另一分部）
+		expect(
+			nudgeMeasureNumberCommand(proj, { kind: 'measureNo', partIdx: 0, measureNo: 1 }, 3, 4, 'anchor'),
+		).toBe(true);
+		expect(resetMeasureNumberOffsetCommand(proj, 0, 1)).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.measureNoOffset).toBeUndefined();
+
+		expect(nudgeMeasureNumberCommand(proj, sel, 6, 6, 'anchor')).toBe(true);
+		history.record(proj);
+		expect(resetAllMeasureNumberOffsetsCommand(proj, 0)).toBe(true);
+		expect(proj.parts[0]!.measures.some((m) => Boolean(m.measureNoOffset))).toBe(false);
+		expect(proj.layout.measureNoOffset?.lineStart).toBeUndefined();
+		expect(proj.layout.measureNoOffset?.lineEnd).toEqual({ dx: 15, dy: 4 });
+		expect(proj.parts[1]!.measures[0]!.measureNoOffset).toEqual({ dx: 9, dy: 9 });
+		expect(resetAllMeasureNumberOffsetsCommand(proj, 0)).toBe(false);
+
+		const undoneReset = history.undo(proj)!;
+		expect(undoneReset.parts[0]!.measures[1]!.measureNoOffset).toEqual({ dx: 6, dy: 6 });
+		expect(undoneReset.layout.measureNoOffset?.lineStart).toEqual({ dx: -3, dy: 1 });
+
+		// 隱藏模式下不允許靜默修改或清除小節號錨點
+		proj.layout.measureNoPosition = 'none';
+		expect(
+			nudgeMeasureNumberCommand(proj, { kind: 'measureNo', partIdx: 0, measureNo: 1 }, 1, 1, 'anchor'),
+		).toBe(false);
+		expect(deleteSelectionCommand(proj, { kind: 'measureNo', partIdx: 0, measureNo: 1 })).toBe(false);
 	});
 });

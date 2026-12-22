@@ -1,4 +1,5 @@
 import { measureBeats } from './jianpu';
+import { clampFinite, resolveLayout } from './styles';
 import {
 	jianpuToCanonicalPitch,
 	pitchToJianpu,
@@ -15,6 +16,7 @@ import type {
 	LyricEntry,
 	MetaField,
 	NoteEvent,
+	Offset2D,
 	Part,
 	PartMeasure,
 } from './types';
@@ -59,6 +61,7 @@ export type EditorSelection =
 			verse: number;
 	  }
 	| { kind: 'barline'; partIdx: number; measureNo: number; side: 'left' | 'right' }
+	| { kind: 'measureNo'; partIdx: number; measureNo: number }
 	| { kind: 'meta'; partIdx: number; field: MetaField; measureNo?: number }
 	| {
 			kind: 'text';
@@ -644,6 +647,11 @@ export function toggleArticulationCommand(
 
 /** 依目前選取目標種類執行獨立刪除，不影響所在音符或鄰近元素。 */
 export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelection): boolean {
+	if (sel.kind === 'measureNo') {
+		if (resolveLayout(project.layout).measureNoPosition === 'none') return false;
+		return resetMeasureNumberOffsetCommand(project, sel.partIdx, sel.measureNo);
+	}
+
 	if (sel.kind === 'barline') {
 		return setMeasureSkeletonCommand(
 			project,
@@ -1256,6 +1264,109 @@ export function moveAnchoredTextCommand(
 		const ny = Math.max(0.02, Math.min(0.98, Number(pos.y.toFixed(4))));
 		if (item.y !== ny) {
 			item.y = ny;
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+/** 將偏移向量夾限並四捨五入至小數一位；全為 0 時回傳 null。 */
+function normalizeOffset2D(pos: Offset2D): Offset2D | null {
+	const dx = Number(clampFinite(pos.dx, -400, 400, 0).toFixed(1));
+	const dy = Number(clampFinite(pos.dy, -400, 400, 0).toFixed(1));
+	return dx === 0 && dy === 0 ? null : { dx, dy };
+}
+
+/** 調整指定分部與小節的小節號錨點偏移（數值皆為 0 時清除欄位）。 */
+export function moveMeasureNumberAnchorCommand(
+	project: JianpuProject,
+	partIdx: number,
+	measureNo: number,
+	pos: Offset2D,
+): boolean {
+	const ctx = getMeasureContext(project, partIdx, measureNo);
+	if (!ctx) return false;
+	const next = normalizeOffset2D(pos);
+	const prev = ctx.pm.measureNoOffset;
+	if (!next) {
+		if (!prev) return false;
+		delete ctx.pm.measureNoOffset;
+		return true;
+	}
+	if (prev && prev.dx === next.dx && prev.dy === next.dy) return false;
+	ctx.pm.measureNoOffset = next;
+	return true;
+}
+
+/** 調整目前小節號顯示模式（行首或行尾）的全曲小節號基準向量，不更動個別小節錨點。 */
+export function moveMeasureNumberBaseOffsetCommand(project: JianpuProject, pos: Offset2D): boolean {
+	const ly = resolveLayout(project.layout);
+	if (ly.measureNoPosition === 'none') return false;
+	const modeKey = ly.measureNoPosition;
+	const next = normalizeOffset2D(pos);
+	const prev = project.layout.measureNoOffset?.[modeKey];
+	if (!next) {
+		if (!prev) return false;
+		if (project.layout.measureNoOffset) {
+			delete project.layout.measureNoOffset[modeKey];
+			if (!project.layout.measureNoOffset.lineStart && !project.layout.measureNoOffset.lineEnd) {
+				delete project.layout.measureNoOffset;
+			}
+		}
+		return true;
+	}
+	if (prev && prev.dx === next.dx && prev.dy === next.dy) return false;
+	project.layout.measureNoOffset = {
+		...project.layout.measureNoOffset,
+		[modeKey]: next,
+	};
+	return true;
+}
+
+/** 依相對步距微調單一小節號錨點或目前模式的小節號基準向量。 */
+export function nudgeMeasureNumberCommand(
+	project: JianpuProject,
+	sel: EditorSelection,
+	dx: number,
+	dy: number,
+	mode: 'anchor' | 'base',
+): boolean {
+	if (sel.kind !== 'measureNo') return false;
+	const ly = resolveLayout(project.layout);
+	if (ly.measureNoPosition === 'none') return false;
+	if (mode === 'base') {
+		const cur = ly.measureNoOffset[ly.measureNoPosition];
+		return moveMeasureNumberBaseOffsetCommand(project, {
+			dx: cur.dx + dx,
+			dy: cur.dy + dy,
+		});
+	}
+	const ctx = getMeasureContext(project, sel.partIdx, sel.measureNo);
+	if (!ctx) return false;
+	const cur = ctx.pm.measureNoOffset ?? { dx: 0, dy: 0 };
+	return moveMeasureNumberAnchorCommand(project, sel.partIdx, sel.measureNo, {
+		dx: cur.dx + dx,
+		dy: cur.dy + dy,
+	});
+}
+
+/** 清除指定分部與小節的小節號錨點偏移，恢復至基準位置。 */
+export function resetMeasureNumberOffsetCommand(
+	project: JianpuProject,
+	partIdx: number,
+	measureNo: number,
+): boolean {
+	return moveMeasureNumberAnchorCommand(project, partIdx, measureNo, { dx: 0, dy: 0 });
+}
+
+/** 將目前顯示模式的小節號基準向量與指定分部所有小節號錨點偏移歸零。 */
+export function resetAllMeasureNumberOffsetsCommand(project: JianpuProject, partIdx: number): boolean {
+	const part = project.parts[partIdx];
+	if (!part) return false;
+	let changed = moveMeasureNumberBaseOffsetCommand(project, { dx: 0, dy: 0 });
+	for (const pm of part.measures) {
+		if (pm.measureNoOffset) {
+			delete pm.measureNoOffset;
 			changed = true;
 		}
 	}

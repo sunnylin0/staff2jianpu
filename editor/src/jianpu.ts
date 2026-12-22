@@ -470,6 +470,9 @@ function isSelectionActive(sel: EditorSelection | null | undefined, check: Edito
 	if (sel.kind === 'barline' && check.kind === 'barline') {
 		return sel.measureNo === check.measureNo && sel.side === check.side;
 	}
+	if (sel.kind === 'measureNo' && check.kind === 'measureNo') {
+		return sel.measureNo === check.measureNo;
+	}
 	if (sel.kind === 'lyric' && check.kind === 'lyric') {
 		return (
 			sel.measureNo === check.measureNo &&
@@ -1105,6 +1108,78 @@ function computeVoiceTokenLayout(
 	return solvePass();
 }
 
+/** 依版面設定、兩層偏移向量與外框樣式繪製每行行首或行尾之小節號 SVG 群組（含透明互動熱區）。 */
+function renderMeasureNumberSvg(params: {
+	layout: ResolvedLayout;
+	firstSlot: MeasureSlot | undefined;
+	lastSlot: MeasureSlot | undefined;
+	leftBarX: number;
+	rightBarX: number;
+	barTop: number;
+	baselineY: number;
+	noteSize: number;
+	style: ElementStyle;
+	partIdx: number;
+	selected: EditorSelection | null;
+}): string {
+	const {
+		layout,
+		firstSlot,
+		lastSlot,
+		leftBarX,
+		rightBarX,
+		barTop,
+		baselineY,
+		noteSize,
+		style,
+		partIdx,
+		selected,
+	} = params;
+	const position = layout.measureNoPosition;
+	if (position === 'none') return '';
+	const slot = position === 'lineStart' ? firstSlot : lastSlot;
+	if (!slot) return '';
+
+	const anchorMeasureNo = slot.globalMeasure.no;
+	const multiSpan =
+		position === 'lineEnd' && slot.partMeasure.multiRest && slot.partMeasure.multiRest > 1
+			? slot.partMeasure.multiRest - 1
+			: 0;
+	const displayNo = anchorMeasureNo + multiSpan;
+	const enclosure = layout.measureNoEnclosure;
+	const label = enclosure === 'paren' ? `(${displayNo})` : String(displayNo);
+
+	const baseOffset =
+		position === 'lineStart' ? layout.measureNoOffset.lineStart : layout.measureNoOffset.lineEnd;
+	const anchorOffset = slot.partMeasure.measureNoOffset;
+	const defaultY = slot.globalMeasure.volta ? Math.min(barTop - 4, baselineY - noteSize - 18) : barTop - 4;
+	const x = (position === 'lineStart' ? leftBarX : rightBarX) + baseOffset.dx + (anchorOffset?.dx ?? 0);
+	const y = defaultY + baseOffset.dy + (anchorOffset?.dy ?? 0);
+
+	const textW = estimateTextWidth(label, style.size);
+	const padX = Math.max(2.2, style.size * 0.35);
+	const padY = Math.max(1.4, style.size * 0.2);
+	const boxW = textW + padX * 2;
+	const boxH = style.size * 1.15 + padY * 2;
+	const boxX = x - boxW / 2;
+	const boxY = y - style.size * 0.85 - padY;
+
+	const hitRect = `<rect x="${boxX.toFixed(1)}" y="${boxY.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" fill="transparent" />`;
+	const textSvg = `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" ${styleAttrs(style)}>${escapeXml(label)}</text>`;
+	let borderSvg = '';
+	if (enclosure === 'box') {
+		const strokeW = Math.max(0.5, style.size * 0.08).toFixed(2);
+		borderSvg = `<rect x="${boxX.toFixed(1)}" y="${boxY.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" fill="none" stroke="${svgColor(style.color)}" stroke-width="${strokeW}" />`;
+	}
+	const inner = `${hitRect}${borderSvg}${textSvg}`;
+	const active = isSelectionActive(selected, {
+		kind: 'measureNo',
+		partIdx,
+		measureNo: anchorMeasureNo,
+	});
+	return wrapSelectable(inner, `data-select-type="measureNo" data-measure-no="${anchorMeasureNo}"`, active);
+}
+
 export function renderPartPagesSvg(
 	project: JianpuProject,
 	partIndex = 0,
@@ -1284,11 +1359,6 @@ export function renderPartPagesSvg(
 			const totalWeight = line.slots.reduce((acc, slot) => acc + slot.weight, 0);
 			const unit = usableWidth / Math.max(totalWeight, 1);
 
-			if (line.slots[0]) {
-				els.push(
-					`<text x="${marginLeft}" y="${baselineY.toFixed(1)}" ${styleAttrs(st.measureNo)}>${line.slots[0].globalMeasure.no}</text>`,
-				);
-			}
 			const firstMeasureNo = line.slots[0]?.globalMeasure.no ?? 1;
 			const firstBarLeft = line.slots[0]?.globalMeasure.barLeft ?? 'normal';
 			els.push(
@@ -1883,6 +1953,21 @@ export function renderPartPagesSvg(
 				els.push('</g>');
 				cursorX += measureWidth;
 			}
+
+			const measureNoSvg = renderMeasureNumberSvg({
+				layout: lyCfg,
+				firstSlot: line.slots[0],
+				lastSlot: line.slots[line.slots.length - 1],
+				leftBarX: staffStartX - 4,
+				rightBarX: cursorX,
+				barTop,
+				baselineY,
+				noteSize: fontSize,
+				style: st.measureNo,
+				partIdx: partIndex,
+				selected,
+			});
+			if (measureNoSvg) els.push(measureNoSvg);
 
 			lineY += line.lineHeight;
 		});

@@ -9,7 +9,7 @@ import {
 	resolveJianpuKey,
 	setPartJianpuKeySegment,
 } from './jianpu';
-import type { JianpuProject } from './types';
+import type { JianpuProject, NoteEvent } from './types';
 
 describe('pitchToJianpu', () => {
 	it('converts canonical pitches in C major relative to C4 base', () => {
@@ -1149,5 +1149,148 @@ describe('renderPartPagesSvg', () => {
 		expect(subSvg).toContain('fill="#334455"');
 		expect(subSvg).toContain('font-size="10.5"');
 		expect(subSvg).toContain('fill="#662200"');
+	});
+
+	it('renders measure numbers centered above left/right barlines, handles multiRest end, and supports enclosures', () => {
+		const mkQuarter = (step: 'C' | 'D' | 'E' | 'G' = 'C'): NoteEvent => ({
+			type: 'note',
+			pitches: [{ step, octave: 4, alter: 0 }],
+			duration: '4',
+			dots: 0,
+			tuplet: null,
+			tieStart: false,
+			slurStart: [],
+			slurEnd: [],
+			articulations: [],
+			ornaments: [],
+			tremolo: 0,
+			techniques: [],
+			lyrics: [],
+			grace: false,
+		});
+		const mkMeasure = (no: number, multiRest: number | null = null) => ({
+			no,
+			multiRest,
+			voices: [{ events: [mkQuarter('C'), mkQuarter('D'), mkQuarter('E'), mkQuarter('G')] }],
+			dynamics: [],
+			texts: [],
+			sysBreak: no === 3,
+		});
+		const proj: JianpuProject = {
+			format: 'jianpu-project',
+			version: 1,
+			meta: { title: '小節號測試', composer: '', source: 't.pdf', sourceApp: 'Encore' },
+			global: {
+				measures: [1, 2, 3, 4, 5, 6].map((no) => ({
+					no,
+					time: [4, 4] as [number, number],
+					key: 0,
+					tempo: null,
+					barLeft: 'normal' as const,
+					barRight: no === 6 ? ('final' as const) : ('normal' as const),
+					volta: null,
+					section: null,
+				})),
+			},
+			parts: [
+				{
+					id: 'p1',
+					name: '主旋律',
+					octaveBase: 'C4',
+					octaveShift: 0,
+					jianpuKey: [{ from: 1, mode: 'follow' }],
+					measures: [
+						mkMeasure(1),
+						mkMeasure(2),
+						mkMeasure(3, 4),
+						{ no: 4, multiRest: null, voices: [{ events: [] }], dynamics: [], texts: [] },
+						{ no: 5, multiRest: null, voices: [{ events: [] }], dynamics: [], texts: [] },
+						{ no: 6, multiRest: null, voices: [{ events: [] }], dynamics: [], texts: [] },
+					],
+				},
+			],
+			texts: [],
+			styles: { measureNo: { size: 7.5, color: '#666666' } },
+			layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+		};
+
+		// 預設 lineStart：置中於左小節線 (marginLeft 42 + 18 - 4 = 56) 上方，第 2 行起為 multiRest 起始號 3
+		const startSvg = renderPartPagesSvg(proj, 0)[0]!;
+		expect(startSvg).toMatch(
+			/data-select-type="measureNo" data-measure-no="1"[^>]*>.*?<text x="56(?:\.0)?" y="[\d.]+" text-anchor="middle"[^>]*>1<\/text>/,
+		);
+		expect(startSvg).toMatch(
+			/data-select-type="measureNo" data-measure-no="3"[^>]*>.*?<text x="56(?:\.0)?" y="[\d.]+" text-anchor="middle"[^>]*>3<\/text>/,
+		);
+
+		// lineEnd：置中於右小節線 (595 - 42 = 553) 上方，第 1 行結尾為 2，第 2 行 multiRest 槽位錨點為 3、顯示結束號 6
+		proj.layout.measureNoPosition = 'lineEnd';
+		proj.layout.measureNoEnclosure = 'box';
+		const endBoxSvg = renderPartPagesSvg(proj, 0)[0]!;
+		expect(endBoxSvg).toMatch(
+			/data-select-type="measureNo" data-measure-no="2"[^>]*>.*?<rect [^>]*fill="none" stroke="#666666"[^>]*\/>.*?<text x="553(?:\.0)?" y="[\d.]+" text-anchor="middle"[^>]*>2<\/text>/,
+		);
+		expect(endBoxSvg).toMatch(
+			/data-select-type="measureNo" data-measure-no="3"[^>]*>.*?<text x="553(?:\.0)?" y="[\d.]+" text-anchor="middle"[^>]*>6<\/text>/,
+		);
+
+		// paren：半形緊貼括弧
+		proj.layout.measureNoEnclosure = 'paren';
+		const parenSvg = renderPartPagesSvg(proj, 0)[0]!;
+		expect(parenSvg).toContain('>(2)<');
+		expect(parenSvg).toContain('>(6)<');
+
+		// none：隱藏不輸出
+		proj.layout.measureNoPosition = 'none';
+		const hiddenSvg = renderPartPagesSvg(proj, 0)[0]!;
+		expect(hiddenSvg).not.toContain('data-select-type="measureNo"');
+
+		// 兩層向量疊加（基準向量 + 分部小節錨點偏移）與選取狀態 class
+		proj.layout.measureNoPosition = 'lineStart';
+		proj.layout.measureNoEnclosure = 'none';
+		proj.layout.measureNoOffset = { lineStart: { dx: 5, dy: -3 }, lineEnd: { dx: 20, dy: 10 } };
+		proj.parts[0]!.measures[2]!.measureNoOffset = { dx: 4, dy: 2 };
+		const offsetSvg = renderPartPagesSvg(proj, 0, {
+			selected: { kind: 'measureNo', partIdx: 0, measureNo: 3 },
+		})[0]!;
+		// m.1: base 56 + baseOffset 5 = 61，並含透明互動熱區
+		expect(offsetSvg).toMatch(
+			/data-select-type="measureNo" data-measure-no="1"[^>]*><rect [^>]*fill="transparent" \/><text x="61\.0" /,
+		);
+		// m.3: base 56 + baseOffset 5 + anchorOffset 4 = 65，且具備 is-selected
+		expect(offsetSvg).toMatch(
+			/class="selectable is-selected" data-select-type="measureNo" data-measure-no="3"[^>]*><rect [^>]*fill="transparent" \/><text x="65\.0" /,
+		);
+
+		// 跳房（volta）閃避：行首小節有 volta 時小節號 y 座標須高於跳房線上方
+		proj.layout.measureNoOffset = undefined;
+		proj.parts[0]!.measures[2]!.measureNoOffset = undefined;
+		proj.global.measures[0]!.volta = '1';
+		const voltaSvg = renderPartPagesSvg(proj, 0)[0]!;
+		const m1NoY = Number(
+			/data-select-type="measureNo" data-measure-no="1"[^>]*>.*?<text x="56\.0" y="([\d.]+)"/.exec(
+				voltaSvg,
+			)![1],
+		);
+		const m3NoY = Number(
+			/data-select-type="measureNo" data-measure-no="3"[^>]*>.*?<text x="56\.0" y="([\d.]+)"/.exec(
+				voltaSvg,
+			)![1],
+		);
+		expect(m1NoY).toBeLessThan(m3NoY - 10);
+
+		// 窄邊距縮排：行尾小節號應精準對齊該行右小節線 x 座標
+		proj.layout.measureNoPosition = 'lineEnd';
+		proj.layout.margins = { top: 44, bottom: 44, left: 140, right: 140 };
+		const narrowSvg = renderPartPagesSvg(proj, 0)[0]!;
+		const rightBarX =
+			/data-select-type="barline" data-measure-no="2" data-barline-side="right"[^>]*>.*?<line x1="([\d.]+)"/.exec(
+				narrowSvg,
+			)?.[1];
+		const measNoX = /data-select-type="measureNo" data-measure-no="2"[^>]*>.*?<text x="([\d.]+)"/.exec(
+			narrowSvg,
+		)?.[1];
+		expect(rightBarX).toBeTruthy();
+		expect(measNoX).toBe(rightBarX);
 	});
 });

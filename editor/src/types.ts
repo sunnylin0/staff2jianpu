@@ -3,6 +3,18 @@ export type DurationValue = '1' | '2' | '4' | '8' | '16' | '32' | '64';
 export type BarLineLeft = 'normal' | 'repeatStart';
 export type BarLineRight = 'normal' | 'double' | 'repeatEnd' | 'final';
 export type MetaField = 'title' | 'subtitle' | 'composer' | 'partName' | 'footerNote' | 'section' | 'tempo';
+export type MeasureNoPosition = 'lineStart' | 'lineEnd' | 'none';
+export type MeasureNoEnclosure = 'none' | 'box' | 'paren';
+
+export interface Offset2D {
+	dx: number;
+	dy: number;
+}
+
+export interface MeasureNoBaseOffsets {
+	lineStart?: Offset2D;
+	lineEnd?: Offset2D;
+}
 
 export interface CanonicalPitch {
 	step: PitchStep;
@@ -61,6 +73,7 @@ export interface PartMeasure {
 	sysBreak?: boolean;
 	manualBreak?: boolean;
 	pageBreak?: boolean;
+	measureNoOffset?: Offset2D;
 }
 
 export interface Part {
@@ -113,6 +126,9 @@ export interface ProjectLayout {
 	lyricSpacing?: number;
 	showHeader?: boolean;
 	showFooter?: boolean;
+	measureNoPosition?: MeasureNoPosition;
+	measureNoEnclosure?: MeasureNoEnclosure;
+	measureNoOffset?: MeasureNoBaseOffsets;
 }
 
 export interface StyleTemplate {
