@@ -118,6 +118,25 @@ describe('buildExportPayload', () => {
 		expect(payload.items[1]!.staffSvgs).toEqual(['<svg><text>staff-1</text></svg>']);
 	});
 
+	it('collects combined aligned score SVG when scope=score', () => {
+		const proj = makeMultiPartProject();
+		proj.layout.paper = 'A3';
+		proj.layout.orientation = 'landscape';
+		const payload = buildExportPayload(proj, 0, {
+			format: 'pdf',
+			dpi: 300,
+			svgOutline: false,
+			scope: 'score',
+			includeStaff: false,
+		});
+		expect(payload.items).toHaveLength(1);
+		expect(payload.items[0]!.name).toContain('總譜');
+		const svg = payload.items[0]!.svgs[0]!;
+		expect(svg).toContain('梆笛');
+		expect(svg).toContain('琵琶');
+		expect(svg).toContain('viewBox="0 0 1191 842"');
+	});
+
 	it('parses UTF-8 and ASCII filenames from Content-Disposition', () => {
 		expect(
 			parseDownloadFilename(

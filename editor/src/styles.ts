@@ -280,12 +280,44 @@ function cloneResolvedLayout(rl: ResolvedLayout): ResolvedLayout {
 	};
 }
 
+export type PaperSize = 'A4' | 'A3';
+export type PaperOrientation = 'portrait' | 'landscape';
+
+export interface PaperDimensions {
+	width: number;
+	height: number;
+}
+
+/** 正規化紙張規格為 `'A4'` 或 `'A3'`。 */
+export function normalizePaperSize(paper?: string): PaperSize {
+	return typeof paper === 'string' && paper.trim().toUpperCase() === 'A3' ? 'A3' : 'A4';
+}
+
+/** 正規化頁面方向為 `'portrait'`（直式）或 `'landscape'`（橫式）。 */
+export function normalizePaperOrientation(orientation?: string): PaperOrientation {
+	return typeof orientation === 'string' && orientation.trim().toLowerCase() === 'landscape'
+		? 'landscape'
+		: 'portrait';
+}
+
+/** 依紙張規格（`A4`／`A3`）與方向（`portrait`／`landscape`）回傳 SVG／PDF 點數寬高。 */
+export function resolvePaperDimensions(
+	paper?: PaperSize | string,
+	orientation?: PaperOrientation | string,
+): PaperDimensions {
+	const isA3 = normalizePaperSize(paper) === 'A3';
+	const isLandscape = normalizePaperOrientation(orientation) === 'landscape';
+	const baseW = isA3 ? 842 : 595;
+	const baseH = isA3 ? 1191 : 842;
+	return isLandscape ? { width: baseH, height: baseW } : { width: baseW, height: baseH };
+}
+
 export function resolveLayout(raw?: Partial<ProjectLayout>): ResolvedLayout {
 	const mode = raw?.lineBreakMode;
 	const lineBreakMode: 'source' | 'fixed' | 'auto' = mode === 'fixed' || mode === 'auto' ? mode : 'source';
 	return {
-		paper: raw?.paper || 'A4',
-		orientation: raw?.orientation || 'portrait',
+		paper: normalizePaperSize(raw?.paper),
+		orientation: normalizePaperOrientation(raw?.orientation),
 		lineBreakMode,
 		barsPerLine: Math.trunc(clampFinite(raw?.barsPerLine, 1, 16, 4)),
 		margins: {

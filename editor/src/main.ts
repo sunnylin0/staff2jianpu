@@ -49,9 +49,18 @@ import {
 	keySignatureLabel,
 	removePartJianpuKeySegment,
 	renderPartPagesSvg,
+	renderScorePagesSvg,
 	setPartJianpuKeySegment,
 } from './jianpu';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
+import {
+	compareProjectSkeletons,
+	createBlankPart,
+	deletePart,
+	mergeIncomingPartsIntoProject,
+	reorderPart,
+	type SkeletonDiffReport,
+} from './multipart';
 import { buildPlaybackTimeline, ScorePlayer, type PlaybackCursorSlice, type PlayerState } from './playback';
 import { detectScoreFileKind, isBackendProjectsPayload, parseJianpuProjectJson } from './project-io';
 import {
@@ -95,7 +104,9 @@ const backendProjectControls = document.getElementById('backend-project-controls
 const projectSelect = document.getElementById('project-select') as HTMLSelectElement;
 const pathInput = document.getElementById('path-input') as HTMLInputElement;
 const openPathBtn = document.getElementById('open-path-btn') as HTMLButtonElement;
+const viewModeSelect = document.getElementById('view-mode-select') as HTMLSelectElement;
 const partSelect = document.getElementById('part-select') as HTMLSelectElement;
+const managePartsBtn = document.getElementById('manage-parts-btn') as HTMLButtonElement;
 const reloadBtn = document.getElementById('reload-btn') as HTMLButtonElement;
 const importEncBtn = document.getElementById('import-enc-btn') as HTMLButtonElement;
 const encFileInput = document.getElementById('enc-file-input') as HTMLInputElement;
@@ -135,6 +146,8 @@ const clearSingleSizeBtn = document.getElementById('clear-single-size-btn') as H
 const showHeaderChk = document.getElementById('show-header-chk') as HTMLInputElement;
 const showFooterChk = document.getElementById('show-footer-chk') as HTMLInputElement;
 const lineBreakModeSelect = document.getElementById('linebreak-mode-select') as HTMLSelectElement;
+const paperSizeSelect = document.getElementById('paper-size-select') as HTMLSelectElement;
+const paperOrientationSelect = document.getElementById('paper-orientation-select') as HTMLSelectElement;
 const barsPerLineRow = document.getElementById('bars-per-line-row') as HTMLElement;
 const barsPerLineNum = document.getElementById('bars-per-line-num') as HTMLInputElement;
 const marginTopNum = document.getElementById('margin-top-num') as HTMLInputElement;
@@ -166,6 +179,16 @@ const midiKeyHint = document.getElementById('midi-key-hint') as HTMLElement;
 const midiQuantizeSelect = document.getElementById('midi-quantize-select') as HTMLSelectElement;
 const midiKeySelect = document.getElementById('midi-key-select') as HTMLSelectElement;
 const midiCancelBtn = document.getElementById('midi-cancel-btn') as HTMLButtonElement;
+const partsManagerSection = document.getElementById('parts-manager-section') as HTMLElement;
+const addBlankPartBtn = document.getElementById('add-blank-part-btn') as HTMLButtonElement;
+const importPartBtn = document.getElementById('import-part-btn') as HTMLButtonElement;
+const importPartFileInput = document.getElementById('import-part-file-input') as HTMLInputElement;
+const partManagerList = document.getElementById('part-manager-list') as HTMLElement;
+const skeletonDiffDialog = document.getElementById('skeleton-diff-dialog') as HTMLDialogElement;
+const skeletonDiffForm = document.getElementById('skeleton-diff-form') as HTMLFormElement;
+const skeletonDiffSummary = document.getElementById('skeleton-diff-summary') as HTMLElement;
+const skeletonDiffList = document.getElementById('skeleton-diff-list') as HTMLUListElement;
+const skeletonDiffCancelBtn = document.getElementById('skeleton-diff-cancel-btn') as HTMLButtonElement;
 
 const templateNameInput = document.getElementById('template-name-input') as HTMLInputElement;
 const saveTemplateBtn = document.getElementById('save-template-btn') as HTMLButtonElement;
@@ -203,6 +226,7 @@ let currentDiskPath = '';
 let loadSeq = 0;
 let staffRenderSeq = 0;
 let contextMeasureNo: number | null = null;
+let contextPartIdx = 0;
 let currentSelection: EditorSelection | null = null;
 let insertTextMode = false;
 let suppressNextCanvasClick = false;
@@ -400,8 +424,24 @@ function parseFiniteInt(el: Element, attr: string): number | null {
 	return Number.isFinite(n) ? Math.trunc(n) : null;
 }
 
-/** 解析 SVG 互動元素的 data-* 屬性，還原對應之 EditorSelection 目標。 */
-function selectionFromElement(el: Element, partIdx: number): EditorSelection | null {
+/** 解析元素所屬之分部索引（優先讀取最近祖先 `[data-part-idx]`，否則退回 `fallbackPartIdx`）。 */
+function resolveTargetPartIndex(el: Element | null, fallbackPartIdx = activePartIndex()): number {
+	const rawPartEl = el ? (el.hasAttribute('data-part-idx') ? el : el.closest('[data-part-idx]')) : null;
+	const explicitPart = rawPartEl ? parseFiniteInt(rawPartEl, 'data-part-idx') : null;
+	return explicitPart !== null ? explicitPart : fallbackPartIdx;
+}
+
+/** 切換作用中分部索引並同步更新分部設定、文字列表與畫布。 */
+function selectActivePartAndRefresh(nextPartIdx: number): void {
+	if (!currentProject || currentProject.parts.length === 0) return;
+	const clamped = Math.max(0, Math.min(currentProject.parts.length - 1, nextPartIdx));
+	partSelect.value = String(clamped);
+	refreshAllControls();
+}
+
+/** 解析 SVG 互動元素的 data-* 屬性，還原對應之 EditorSelection 目標（總譜檢視時自動讀取祖先 data-part-idx）。 */
+function selectionFromElement(el: Element, fallbackPartIdx: number): EditorSelection | null {
+	const partIdx = resolveTargetPartIndex(el, fallbackPartIdx);
 	const type = el.getAttribute('data-select-type');
 	const measureNo = parseFiniteInt(el, 'data-measure-no');
 	if (type === 'pitch') {
@@ -504,7 +544,8 @@ function updateStatusBarSummary(pageCount?: number): void {
 			? `｜第 ${currentSelection.measureNo} 小節`
 			: '';
 	metaBadge.textContent = `${currentProject.meta.title || '未命名'}｜${currentProject.parts.length} 個分部`;
-	statusInfo.textContent = `已開啟：${currentPath}｜分部：${part?.name ?? '—'}${selMeasureLabel}｜共 ${measureCount} 小節｜${pages} 頁`;
+	const viewLabel = viewModeSelect.value === 'score' ? '總譜檢視' : `分部：${part?.name ?? '—'}`;
+	statusInfo.textContent = `已開啟：${currentPath}｜${viewLabel}${selMeasureLabel}｜共 ${measureCount} 小節｜${pages} 頁`;
 }
 
 /** 依 currentSelection 就地切換 SVG 元素之 .is-selected 類別，避免重建 DOM 中斷雙擊與焦點。 */
@@ -513,6 +554,7 @@ function updateSelectionHighlightOnly(): void {
 	const sel = currentSelection;
 	if (sel && currentProject) {
 		const esc = (v: string): string => v.replaceAll('"', '\\"');
+		const matchesSelPart = (el: Element): boolean => resolveTargetPartIndex(el) === sel.partIdx;
 		let selector = '';
 		if (sel.kind === 'pitch') {
 			const indices = sel.range && sel.range.length > 1 ? sel.range : [sel.eventIdx];
@@ -521,7 +563,9 @@ function updateSelectionHighlightOnly(): void {
 					sel.wholeEvent || (sel.range && sel.range.length > 1)
 						? `[data-select-type="pitch"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${idx}"]`
 						: `[data-select-type="pitch"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${idx}"][data-pitch-idx="${sel.pitchIdx}"]`;
-				canvas.querySelectorAll(q).forEach((el) => el.classList.add('is-selected'));
+				canvas.querySelectorAll(q).forEach((el) => {
+					if (matchesSelPart(el)) el.classList.add('is-selected');
+				});
 			}
 		} else if (sel.kind === 'key') {
 			selector = `[data-select-type="key"][data-measure-no="${sel.measureNo}"]`;
@@ -546,7 +590,9 @@ function updateSelectionHighlightOnly(): void {
 			selector = `[data-select-type="text"][data-measure-no="${sel.measureNo}"][data-text-source="${sel.source}"][data-index="${sel.index}"]`;
 		}
 		if (selector) {
-			canvas.querySelectorAll(selector).forEach((el) => el.classList.add('is-selected'));
+			canvas.querySelectorAll(selector).forEach((el) => {
+				if (matchesSelPart(el)) el.classList.add('is-selected');
+			});
 		}
 		if (
 			scorePlayer.getState() === 'stopped' &&
@@ -562,14 +608,41 @@ function updateSelectionHighlightOnly(): void {
 
 function renderCurrentPart(): void {
 	if (!currentProject) return;
+	const isScoreMode = viewModeSelect.value === 'score';
 	const partIndex = activePartIndex();
 	const part = currentProject.parts[partIndex];
-	const beatIssues = part ? validatePartBeats(currentProject.global.measures, part) : [];
-	const invalidMeasures = new Set(beatIssues.map((b) => b.measureNo));
-	const pages = renderPartPagesSvg(currentProject, partIndex, {
-		selected: currentSelection,
-		invalidMeasures,
-	});
+
+	let pages: string[];
+	const beatChipEntries: Array<{
+		partIdx: number;
+		partName: string;
+		issue: ReturnType<typeof validatePartBeats>[number];
+	}> = [];
+	if (isScoreMode) {
+		const invalidByPart = new Map<number, Set<number>>();
+		currentProject.parts.forEach((p, idx) => {
+			if (p.showInScore === false) return;
+			const issues = validatePartBeats(currentProject!.global.measures, p);
+			invalidByPart.set(idx, new Set(issues.map((b) => b.measureNo)));
+			for (const issue of issues) {
+				beatChipEntries.push({ partIdx: idx, partName: p.name, issue });
+			}
+		});
+		pages = renderScorePagesSvg(currentProject, {
+			selected: currentSelection,
+			invalidMeasuresByPart: invalidByPart,
+		});
+	} else {
+		const beatIssues = part ? validatePartBeats(currentProject.global.measures, part) : [];
+		const invalidMeasures = new Set(beatIssues.map((b) => b.measureNo));
+		for (const issue of beatIssues) {
+			beatChipEntries.push({ partIdx: partIndex, partName: part?.name ?? '', issue });
+		}
+		pages = renderPartPagesSvg(currentProject, partIndex, {
+			selected: currentSelection,
+			invalidMeasures,
+		});
+	}
 
 	canvas.replaceChildren();
 	for (const svg of pages) {
@@ -580,23 +653,29 @@ function renderCurrentPart(): void {
 	}
 
 	beatIssuesEl.replaceChildren();
-	for (const issue of beatIssues) {
+	for (const { partIdx: chipPartIdx, partName, issue } of beatChipEntries.slice(0, 24)) {
 		const chip = document.createElement('button');
 		chip.type = 'button';
 		chip.className = 'beat-chip';
-		chip.textContent = `⚠ 第 ${issue.measureNo} 小節（${issue.label}）`;
+		chip.textContent = isScoreMode
+			? `⚠ ${partName} m.${issue.measureNo}（${issue.label}）`
+			: `⚠ 第 ${issue.measureNo} 小節（${issue.label}）`;
 		chip.title = `應為 ${issue.expectedBeats} 拍，目前 ${issue.actualBeats} 拍 — 點擊跳轉`;
 		chip.addEventListener('click', () => {
 			currentSelection = {
 				kind: 'pitch',
-				partIdx: partIndex,
+				partIdx: chipPartIdx,
 				measureNo: issue.measureNo,
 				voiceIdx: 0,
 				eventIdx: 0,
 				pitchIdx: 0,
 			};
 			renderCurrentPart();
-			const group = canvas.querySelector(`[data-measure-no="${issue.measureNo}"]`);
+			const group = isScoreMode
+				? canvas.querySelector(
+						`.score-part-row[data-part-idx="${chipPartIdx}"] [data-measure-no="${issue.measureNo}"]`,
+					)
+				: canvas.querySelector(`[data-measure-no="${issue.measureNo}"]`);
 			group?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 		});
 		beatIssuesEl.appendChild(chip);
@@ -607,13 +686,155 @@ function renderCurrentPart(): void {
 	void syncStaffView();
 }
 
+function syncPartManagerUi(): void {
+	if (!currentProject) {
+		partSelect.replaceChildren();
+		partManagerList.replaceChildren();
+		return;
+	}
+	const clampedPartIdx = Math.max(
+		0,
+		Math.min(currentProject.parts.length - 1, Number(partSelect.value) || 0),
+	);
+	partSelect.replaceChildren();
+	currentProject.parts.forEach((p, idx) => {
+		const opt = document.createElement('option');
+		opt.value = String(idx);
+		opt.textContent = p.name;
+		partSelect.appendChild(opt);
+	});
+	partSelect.value = String(clampedPartIdx);
+	partSelect.disabled = currentProject.parts.length <= 1;
+
+	const movePartOrder = (fromIdx: number, toIdx: number): void => {
+		if (runProjectEdit((proj) => reorderPart(proj, fromIdx, toIdx))) {
+			selectActivePartAndRefresh(toIdx);
+		}
+	};
+
+	partManagerList.replaceChildren();
+	let dragFromIdx = -1;
+	currentProject.parts.forEach((part, idx) => {
+		const row = document.createElement('div');
+		row.className = `part-row-item${idx === clampedPartIdx ? ' is-active' : ''}`;
+		row.draggable = currentProject!.parts.length > 1;
+		row.addEventListener('dragstart', () => {
+			dragFromIdx = idx;
+		});
+		row.addEventListener('dragover', (e) => {
+			if (dragFromIdx >= 0 && dragFromIdx !== idx) e.preventDefault();
+		});
+		row.addEventListener('drop', (e) => {
+			e.preventDefault();
+			if (dragFromIdx < 0 || dragFromIdx === idx) return;
+			const from = dragFromIdx;
+			dragFromIdx = -1;
+			movePartOrder(from, idx);
+		});
+
+		const handle = document.createElement('span');
+		handle.className = 'part-drag-handle';
+		handle.textContent = '☰';
+		handle.title = '拖曳調整分部順序';
+		row.appendChild(handle);
+
+		const nameInput = document.createElement('input');
+		nameInput.type = 'text';
+		nameInput.className = 'part-name-input';
+		nameInput.value = part.name;
+		nameInput.title = '修改分部名稱（Enter 或失焦套用）';
+		nameInput.addEventListener('change', () => {
+			const nextName = nameInput.value.trim();
+			if (!nextName) {
+				nameInput.value = part.name;
+				return;
+			}
+			runProjectEdit((proj) => {
+				const target = proj.parts[idx];
+				if (!target || target.name === nextName) return false;
+				target.name = nextName;
+				return true;
+			});
+		});
+		row.appendChild(nameInput);
+
+		const showLabel = document.createElement('label');
+		showLabel.className = 'part-row-chk';
+		showLabel.title = '是否顯示於總譜檢視與合併輸出';
+		const showChk = document.createElement('input');
+		showChk.type = 'checkbox';
+		showChk.checked = part.showInScore !== false;
+		showChk.addEventListener('change', () => {
+			runProjectEdit((proj) => {
+				const target = proj.parts[idx];
+				if (!target) return false;
+				target.showInScore = showChk.checked;
+				return true;
+			});
+		});
+		showLabel.append(showChk, '總譜');
+		row.appendChild(showLabel);
+
+		const lyricLabel = document.createElement('label');
+		lyricLabel.className = 'part-row-chk';
+		lyricLabel.title = '是否在總譜檢視顯示該分部歌詞';
+		const lyricChk = document.createElement('input');
+		lyricChk.type = 'checkbox';
+		lyricChk.checked = part.showLyricsInScore !== false;
+		lyricChk.addEventListener('change', () => {
+			runProjectEdit((proj) => {
+				const target = proj.parts[idx];
+				if (!target) return false;
+				target.showLyricsInScore = lyricChk.checked;
+				return true;
+			});
+		});
+		lyricLabel.append(lyricChk, '詞');
+		row.appendChild(lyricLabel);
+
+		const upBtn = document.createElement('button');
+		upBtn.type = 'button';
+		upBtn.className = 'part-row-btn';
+		upBtn.textContent = '▲';
+		upBtn.disabled = idx === 0;
+		upBtn.title = '上移分部';
+		upBtn.addEventListener('click', () => {
+			movePartOrder(idx, idx - 1);
+		});
+		row.appendChild(upBtn);
+
+		const downBtn = document.createElement('button');
+		downBtn.type = 'button';
+		downBtn.className = 'part-row-btn';
+		downBtn.textContent = '▼';
+		downBtn.disabled = idx >= currentProject!.parts.length - 1;
+		downBtn.title = '下移分部';
+		downBtn.addEventListener('click', () => {
+			movePartOrder(idx, idx + 1);
+		});
+		row.appendChild(downBtn);
+
+		const delBtn = document.createElement('button');
+		delBtn.type = 'button';
+		delBtn.className = 'part-row-btn';
+		delBtn.textContent = '✕';
+		delBtn.disabled = currentProject!.parts.length <= 1;
+		delBtn.title = '刪除此分部';
+		delBtn.addEventListener('click', () => {
+			if (runProjectEdit((proj) => deletePart(proj, idx))) {
+				currentSelection = null;
+				selectActivePartAndRefresh(idx);
+			}
+		});
+		row.appendChild(delBtn);
+
+		partManagerList.appendChild(row);
+	});
+}
+
 function refreshAllControls(): void {
 	if (currentProject) {
-		const pIdx = activePartIndex();
-		const activeOpt = partSelect.options[pIdx];
-		if (activeOpt && currentProject.parts[pIdx]) {
-			activeOpt.textContent = currentProject.parts[pIdx]!.name;
-		}
+		syncPartManagerUi();
 	}
 	syncPartControls(activePart());
 	syncStyleControls();
@@ -736,6 +957,8 @@ function syncSingleTextSelect(): void {
 function syncLayoutControls(): void {
 	if (!currentProject) return;
 	const ly = resolveLayout(currentProject.layout);
+	paperSizeSelect.value = ly.paper;
+	paperOrientationSelect.value = ly.orientation;
 	showHeaderChk.checked = ly.showHeader;
 	showFooterChk.checked = ly.showFooter;
 	lineBreakModeSelect.value = ly.lineBreakMode;
@@ -780,19 +1003,13 @@ function applyLoadedProject(project: JianpuProject, displayLabel: string, diskPa
 	currentDiskPath = diskPath;
 	pathInput.value = diskPath;
 
-	partSelect.replaceChildren();
-	project.parts.forEach((p, idx) => {
-		const opt = document.createElement('option');
-		opt.value = String(idx);
-		opt.textContent = p.name;
-		partSelect.appendChild(opt);
-	});
-	partSelect.disabled = project.parts.length <= 1;
+	partSelect.value = '0';
 	contextMenu.hidden = true;
 	currentSelection = null;
 	history.clear();
 	syncUndoRedoButtons();
 
+	syncPartManagerUi();
 	syncPartControls(activePart());
 	syncStyleControls();
 	syncLayoutControls();
@@ -875,13 +1092,12 @@ function promptMidiImportDialog(
 	});
 }
 
-async function importLocalScoreFile(file: File): Promise<void> {
+async function parseScoreFileToProject(file: File): Promise<JianpuProject | null> {
 	const kind = detectScoreFileKind(file.name);
 	if (!kind) {
 		statusInfo.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc、.pdf、.json、.musicxml、.mxl、.abc 或 .mid 檔案）`;
-		return;
+		return null;
 	}
-	const token = ++loadSeq;
 	const statusMessages: Record<typeof kind, string> = {
 		enc: `解析 Encore 5 樂譜：${file.name}…`,
 		pdf: `解析 Encore PDF 樂譜：${file.name}…`,
@@ -891,69 +1107,130 @@ async function importLocalScoreFile(file: File): Promise<void> {
 		midi: `解析 MIDI 樂譜：${file.name}…`,
 	};
 	statusInfo.textContent = statusMessages[kind];
+
+	if (kind === 'enc') {
+		return parseEncToProject(await file.arrayBuffer(), file.name);
+	}
+	if (kind === 'pdf') {
+		return runBrowserPdfImport(new Uint8Array(await file.arrayBuffer()), file.name);
+	}
+	if (kind === 'abc') {
+		const { abcToProject } = await import('./abc-import');
+		return abcToProject(await file.text(), file.name);
+	}
+	if (kind === 'musicxml') {
+		const { musicXmlBytesToProject } = await import('./musicxml');
+		return musicXmlBytesToProject(new Uint8Array(await file.arrayBuffer()), file.name);
+	}
+	if (kind === 'midi') {
+		const bytes = new Uint8Array(await file.arrayBuffer());
+		const { midiBytesToProject } = await import('./midi');
+		const preview = midiBytesToProject(bytes, { quantize: '16' }, file.name);
+		const choice = await promptMidiImportDialog(file.name, preview);
+		if (!choice) {
+			statusInfo.textContent = `已取消匯入 ${file.name}`;
+			return null;
+		}
+		const finalRes =
+			choice.quantize === '16' && choice.keyOverride === preview.inferredKey
+				? preview
+				: midiBytesToProject(
+						bytes,
+						{ quantize: choice.quantize, keyOverride: choice.keyOverride },
+						file.name,
+					);
+		return finalRes.project;
+	}
+	return parseJianpuProjectJson(await file.text());
+}
+
+function promptSkeletonDiffDialog(filename: string, report: SkeletonDiffReport): Promise<boolean> {
+	skeletonDiffSummary.textContent = `待匯入分部「${filename}」與目前全曲小節骨架（${report.baseMeasureCount} 小節）共有 ${report.differences.length} 項結構差異：`;
+	skeletonDiffList.replaceChildren();
+	for (const diff of report.differences.slice(0, 60)) {
+		const li = document.createElement('li');
+		li.textContent = diff.description;
+		skeletonDiffList.appendChild(li);
+	}
+	if (report.differences.length > 60) {
+		const li = document.createElement('li');
+		li.textContent = `…另有 ${report.differences.length - 60} 項差異`;
+		skeletonDiffList.appendChild(li);
+	}
+
+	return new Promise((resolve) => {
+		let settled = false;
+		const cleanup = (): void => {
+			skeletonDiffForm.removeEventListener('submit', onSubmit);
+			skeletonDiffCancelBtn.removeEventListener('click', onCancel);
+			skeletonDiffDialog.removeEventListener('cancel', onCancel);
+		};
+		const onSubmit = (e: SubmitEvent): void => {
+			e.preventDefault();
+			if (settled) return;
+			settled = true;
+			cleanup();
+			skeletonDiffDialog.close();
+			resolve(true);
+		};
+		const onCancel = (): void => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			if (skeletonDiffDialog.open) skeletonDiffDialog.close();
+			resolve(false);
+		};
+		skeletonDiffForm.addEventListener('submit', onSubmit);
+		skeletonDiffCancelBtn.addEventListener('click', onCancel);
+		skeletonDiffDialog.addEventListener('cancel', onCancel);
+		skeletonDiffDialog.showModal();
+	});
+}
+
+async function importLocalScoreFile(file: File): Promise<void> {
+	const token = ++loadSeq;
 	try {
-		if (kind === 'enc') {
-			const buf = await file.arrayBuffer();
-			if (token !== loadSeq) return;
-			const project = parseEncToProject(buf, file.name);
-			applyLoadedProject(project, `本機 .enc（${file.name}）`, '');
-			return;
-		}
-		if (kind === 'pdf') {
-			const buf = await file.arrayBuffer();
-			if (token !== loadSeq) return;
-			const project = await runBrowserPdfImport(new Uint8Array(buf), file.name);
-			if (token !== loadSeq) return;
-			applyLoadedProject(project, `本機 PDF（${file.name}）`, '');
-			return;
-		}
-		if (kind === 'abc') {
-			const text = await file.text();
-			if (token !== loadSeq) return;
-			const { abcToProject } = await import('./abc-import');
-			const project = await abcToProject(text, file.name);
-			if (token !== loadSeq) return;
-			applyLoadedProject(project, `本機 ABC（${file.name}）`, '');
-			return;
-		}
-		if (kind === 'musicxml') {
-			const buf = await file.arrayBuffer();
-			if (token !== loadSeq) return;
-			const { musicXmlBytesToProject } = await import('./musicxml');
-			const project = musicXmlBytesToProject(new Uint8Array(buf), file.name);
-			applyLoadedProject(project, `本機 MusicXML（${file.name}）`, '');
-			return;
-		}
-		if (kind === 'midi') {
-			const buf = await file.arrayBuffer();
-			if (token !== loadSeq) return;
-			const bytes = new Uint8Array(buf);
-			const { midiBytesToProject } = await import('./midi');
-			const preview = midiBytesToProject(bytes, { quantize: '16' }, file.name);
-			const choice = await promptMidiImportDialog(file.name, preview);
-			if (!choice || token !== loadSeq) {
-				statusInfo.textContent = `已取消匯入 ${file.name}`;
-				return;
-			}
-			const finalRes =
-				choice.quantize === '16' && choice.keyOverride === preview.inferredKey
-					? preview
-					: midiBytesToProject(
-							bytes,
-							{ quantize: choice.quantize, keyOverride: choice.keyOverride },
-							file.name,
-						);
-			applyLoadedProject(finalRes.project, `本機 MIDI（${file.name}）`, '');
-			return;
-		}
-		const text = await file.text();
-		if (token !== loadSeq) return;
-		const project = parseJianpuProjectJson(text);
-		applyLoadedProject(project, `本機專案（${file.name}）`, '');
+		const project = await parseScoreFileToProject(file);
+		if (!project || token !== loadSeq) return;
+		applyLoadedProject(project, `本機匯入（${file.name}）`, '');
 	} catch (err) {
 		if (token !== loadSeq) return;
 		const msg = err instanceof Error ? err.message : String(err);
 		statusInfo.textContent = `匯入 ${file.name} 失敗：${msg}`;
+	}
+}
+
+async function importFileAsNewPart(file: File): Promise<void> {
+	if (!currentProject) {
+		await importLocalScoreFile(file);
+		return;
+	}
+	const targetProj = currentProject;
+	try {
+		const incoming = await parseScoreFileToProject(file);
+		if (!incoming || currentProject !== targetProj) return;
+		const report = compareProjectSkeletons(currentProject, incoming);
+		if (!report.matches) {
+			const confirmed = await promptSkeletonDiffDialog(file.name, report);
+			if (!confirmed || currentProject !== targetProj) {
+				statusInfo.textContent = `已取消合併分部：${file.name}`;
+				return;
+			}
+		}
+		let added: number[] = [];
+		const ok = runProjectEdit((proj) => {
+			added = mergeIncomingPartsIntoProject(proj, incoming);
+			return added.length > 0;
+		});
+		if (ok && added.length > 0) {
+			selectActivePartAndRefresh(added[0]!);
+			statusInfo.textContent = report.matches
+				? `已合併 ${added.length} 個對齊分部：${file.name}`
+				: `已帶警示合併 ${added.length} 個分部（${file.name}），可使用右鍵「插入小節／刪除此小節」手動對齊`;
+		}
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		statusInfo.textContent = `匯入新分部失敗（${file.name}）：${msg}`;
 	}
 }
 
@@ -1032,6 +1309,8 @@ function commitLayoutChange(): void {
 	const mode = lineBreakModeSelect.value;
 	currentProject.layout = resolveLayout({
 		...prev,
+		paper: paperSizeSelect.value === 'A3' ? 'A3' : 'A4',
+		orientation: paperOrientationSelect.value === 'landscape' ? 'landscape' : 'portrait',
 		showHeader: showHeaderChk.checked,
 		showFooter: showFooterChk.checked,
 		lineBreakMode: mode === 'fixed' || mode === 'auto' ? mode : 'source',
@@ -1124,7 +1403,8 @@ async function exportCurrentScore(): Promise<void> {
 	const rawDpi = Number(exportDpiSelect.value);
 	const dpi: ExportDpi = rawDpi === 150 || rawDpi === 600 ? rawDpi : 300;
 	const svgOutline = exportSvgOutlineChk.checked;
-	const scope = (exportScopeSelect.value === 'all' ? 'all' : 'current') as ExportScope;
+	const rawScope = exportScopeSelect.value;
+	const scope: ExportScope = rawScope === 'all' || rawScope === 'score' ? rawScope : 'current';
 	const payload = buildExportPayload(currentProject, activePartIndex(), {
 		format: fmt,
 		dpi,
@@ -1166,13 +1446,48 @@ openPathBtn.addEventListener('click', () => {
 	if (custom) void openProject(custom);
 });
 
+viewModeSelect.addEventListener('change', () => {
+	stopPlayback();
+	closeInlineEditor();
+	currentSelection = null;
+	renderCurrentPart();
+});
+
 partSelect.addEventListener('change', () => {
 	stopPlayback();
 	closeInlineEditor();
 	currentSelection = null;
+	syncPartManagerUi();
 	syncPartControls(activePart());
 	syncSingleTextSelect();
 	renderCurrentPart();
+});
+
+managePartsBtn.addEventListener('click', () => {
+	stylePanel.hidden = false;
+	partsManagerSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+});
+
+addBlankPartBtn.addEventListener('click', () => {
+	if (!currentProject) return;
+	const addedIdx = currentProject.parts.length;
+	const ok = runProjectEdit((proj) => {
+		proj.parts.push(createBlankPart(proj));
+		return true;
+	});
+	if (ok) {
+		selectActivePartAndRefresh(addedIdx);
+	}
+});
+
+importPartBtn.addEventListener('click', () => {
+	importPartFileInput.value = '';
+	importPartFileInput.click();
+});
+
+importPartFileInput.addEventListener('change', () => {
+	const file = importPartFileInput.files?.[0];
+	if (file) void importFileAsNewPart(file);
 });
 
 undoBtn.addEventListener('click', () => applyHistoryStep('undo'));
@@ -1296,6 +1611,8 @@ clearSingleSizeBtn.addEventListener('click', () => {
 });
 
 [
+	paperSizeSelect,
+	paperOrientationSelect,
 	showHeaderChk,
 	showFooterChk,
 	lineBreakModeSelect,
@@ -1437,7 +1754,9 @@ function openLyricEditor(
 	inlineEditLabel.textContent = `第 ${verse} 段歌詞`;
 	inlineEditInput.value = getCurrentLyricDisplayInput(currentProject!, sel, verse);
 	const selector = `[data-select-type="pitch"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${sel.eventIdx}"]`;
-	const anchorEl = canvas.querySelector(selector);
+	const anchorEl =
+		Array.from(canvas.querySelectorAll(selector)).find((el) => resolveTargetPartIndex(el) === sel.partIdx) ??
+		null;
 	positionInlineBox(anchorEl?.getBoundingClientRect() ?? null);
 }
 
@@ -1566,7 +1885,7 @@ canvas.addEventListener('pointerdown', (e) => {
 	if (measureNoGroup instanceof SVGGElement) {
 		const measureNo = parseFiniteInt(measureNoGroup, 'data-measure-no');
 		const svgEl = measureNoGroup.ownerSVGElement;
-		const partIdx = activePartIndex();
+		const partIdx = resolveTargetPartIndex(measureNoGroup);
 		const part = currentProject.parts[partIdx];
 		if (measureNo === null || !svgEl || !part) return;
 		const ly = resolveLayout(currentProject.layout);
@@ -1602,7 +1921,7 @@ canvas.addEventListener('pointerdown', (e) => {
 		const eventIdx = parseFiniteInt(lyricGroup, 'data-event-idx');
 		const verse = parseFiniteInt(lyricGroup, 'data-verse');
 		const svgEl = lyricGroup.ownerSVGElement;
-		const partIdx = activePartIndex();
+		const partIdx = resolveTargetPartIndex(lyricGroup);
 		const part = currentProject.parts[partIdx];
 		if (measureNo === null || voiceIdx === null || eventIdx === null || verse === null || !svgEl || !part) {
 			return;
@@ -1795,7 +2114,8 @@ canvas.addEventListener('click', (e) => {
 		insertTextMode = false;
 		insertTextBtn.classList.remove('is-active');
 		if (!txt?.trim()) return;
-		const part = currentProject.parts[partIdx];
+		const resolvedPartIdx = resolveTargetPartIndex(target, partIdx);
+		const part = currentProject.parts[resolvedPartIdx];
 		const sheet = target?.closest('.page-sheet');
 		const svgEl = sheet?.querySelector('svg');
 		const metrics = svgEl ? getSvgMetrics(svgEl) : null;
@@ -1847,6 +2167,7 @@ canvas.addEventListener('click', (e) => {
 		e.shiftKey &&
 		currentSelection?.kind === 'pitch' &&
 		nextSel.kind === 'pitch' &&
+		currentSelection.partIdx === nextSel.partIdx &&
 		currentSelection.measureNo === nextSel.measureNo &&
 		currentSelection.voiceIdx === nextSel.voiceIdx
 	) {
@@ -1902,12 +2223,17 @@ function syncContextMenuAvailability(hasMeasure: boolean): void {
 canvas.addEventListener('contextmenu', (e) => {
 	closeInlineEditor();
 	const target = e.target as Element | null;
-	const part = activePart();
-	if (!part || !currentProject) {
+	if (!currentProject) {
 		contextMenu.hidden = true;
 		return;
 	}
-	const partIdx = activePartIndex();
+	const partIdx = resolveTargetPartIndex(target);
+	const part = currentProject.parts[partIdx];
+	if (!part) {
+		contextMenu.hidden = true;
+		return;
+	}
+	contextPartIdx = partIdx;
 	const selectableEl = target?.closest('.selectable');
 	const parsedSel = selectableEl ? selectionFromElement(selectableEl, partIdx) : null;
 	const group = target?.closest('[data-measure-no]');
@@ -2039,7 +2365,7 @@ function handleContextAction(action: string, arg: string | null): void {
 		return;
 	}
 	if (action === 'measureNoOp') {
-		const partIdx = activePartIndex();
+		const partIdx = contextPartIdx;
 		if (arg === 'resetOne' && contextMeasureNo !== null) {
 			const mNo = contextMeasureNo;
 			runProjectEdit((proj) => resetMeasureNumberOffsetCommand(proj, partIdx, mNo));
@@ -2049,7 +2375,7 @@ function handleContextAction(action: string, arg: string | null): void {
 		return;
 	}
 	if (action === 'lyricOp') {
-		const partIdx = activePartIndex();
+		const partIdx = contextPartIdx;
 		if (arg === 'resetOne' && currentSelection?.kind === 'lyric') {
 			const sel = currentSelection;
 			runProjectEdit((proj) => resetLyricOffsetCommand(proj, sel));
@@ -2086,8 +2412,9 @@ contextMenu.addEventListener('click', (e) => {
 	if (btn === ctxSysBreakBtn || btn === ctxPageBreakBtn) {
 		if (contextMeasureNo !== null) {
 			const kind = btn === ctxSysBreakBtn ? 'sysBreak' : 'pageBreak';
+			const pIdx = contextPartIdx;
 			runProjectEdit((proj) => {
-				const p = proj.parts[Math.max(0, Number(partSelect.value) || 0)];
+				const p = proj.parts[pIdx];
 				const m = p?.measures.find((x) => x.no === contextMeasureNo);
 				if (!p || !m) return false;
 				const enabled = kind === 'sysBreak' ? !hasActiveLineBreak(m) : !m.pageBreak;
@@ -2371,13 +2698,15 @@ function applyPlaybackHighlights(activeCursors: PlaybackCursorSlice[]): void {
 	clearPlayingHighlights(false);
 	if (activeCursors.length === 0) return;
 
+	const isScoreMode = viewModeSelect.value === 'score';
 	const currentPartIdx = activePartIndex();
 
 	let scrollKey = '';
 
 	for (const cur of activeCursors) {
-		if (cur.partIdx !== currentPartIdx) continue;
-		const q = `.selectable[data-select-type="pitch"][data-measure-no="${cur.measureNo}"][data-voice-idx="${cur.voiceIdx}"][data-event-idx="${cur.eventIdx}"]`;
+		if (!isScoreMode && cur.partIdx !== currentPartIdx) continue;
+		const rootSelector = isScoreMode ? `.score-part-row[data-part-idx="${cur.partIdx}"] ` : '';
+		const q = `${rootSelector}.selectable[data-select-type="pitch"][data-measure-no="${cur.measureNo}"][data-voice-idx="${cur.voiceIdx}"][data-event-idx="${cur.eventIdx}"]`;
 		canvas.querySelectorAll(q).forEach((el) => {
 			el.classList.add('is-playing');
 			activePlayingJianpuEls.push(el);
@@ -2386,13 +2715,15 @@ function applyPlaybackHighlights(activeCursors: PlaybackCursorSlice[]): void {
 			scrollKey = `${cur.measureNo}:${cur.voiceIdx}:${cur.eventIdx}`;
 		}
 
-		const rawKey = `${cur.measureNo}:${cur.voiceIdx}:${cur.eventIdx}`;
-		const resolvedKey = staffGraceAliases[rawKey] ?? rawKey;
-		const staffNodes = staffElemsByKey.get(resolvedKey);
-		if (staffNodes) {
-			for (const node of staffNodes) {
-				node.classList.add('is-playing');
-				activePlayingStaffEls.push(node);
+		if (cur.partIdx === currentPartIdx) {
+			const rawKey = `${cur.measureNo}:${cur.voiceIdx}:${cur.eventIdx}`;
+			const resolvedKey = staffGraceAliases[rawKey] ?? rawKey;
+			const staffNodes = staffElemsByKey.get(resolvedKey);
+			if (staffNodes) {
+				for (const node of staffNodes) {
+					node.classList.add('is-playing');
+					activePlayingStaffEls.push(node);
+				}
 			}
 		}
 	}

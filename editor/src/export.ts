@@ -1,9 +1,9 @@
-import { renderPartPagesSvg } from './jianpu';
+import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import type { JianpuProject } from './types';
 
 export type ExportFormat = 'pdf' | 'png' | 'jpg' | 'svg';
 export type ExportDpi = 150 | 300 | 600;
-export type ExportScope = 'current' | 'all';
+export type ExportScope = 'current' | 'all' | 'score';
 
 export interface ExportOptions {
 	format: ExportFormat;
@@ -27,13 +27,37 @@ export interface ExportRequestPayload {
 	items: ExportRequestItem[];
 }
 
-/** 依輸出選項為目前分部或全部分部產生無選取外框、無拍數紅底之乾淨印刷 SVG 頁面。 */
+/** 依輸出選項為目前分部、全部分部或合併總譜產生無選取外框、無拍數紅底之乾淨印刷 SVG 頁面。 */
 export function buildExportPayload(
 	project: JianpuProject,
 	currentPartIdx: number,
 	options: ExportOptions,
 	staffSvgsProvider?: (partIdx: number) => string[],
 ): ExportRequestPayload {
+	const archiveName = project.meta.title?.trim() || 'jianpu_export';
+	if (options.scope === 'score') {
+		const svgs = renderScorePagesSvg(project);
+		const items: ExportRequestItem[] =
+			svgs.length > 0
+				? [
+						{
+							name: `${archiveName}_總譜`,
+							svgs,
+							...(options.includeStaff && staffSvgsProvider
+								? { staffSvgs: staffSvgsProvider(currentPartIdx) }
+								: {}),
+						},
+					]
+				: [];
+		return {
+			format: options.format,
+			dpi: options.dpi,
+			svgOutline: options.svgOutline,
+			archiveName,
+			items,
+		};
+	}
+
 	const indices =
 		options.scope === 'all'
 			? project.parts.map((_, idx) => idx)
@@ -54,7 +78,7 @@ export function buildExportPayload(
 		format: options.format,
 		dpi: options.dpi,
 		svgOutline: options.svgOutline,
-		archiveName: project.meta.title?.trim() || 'jianpu_export',
+		archiveName,
 		items,
 	};
 }

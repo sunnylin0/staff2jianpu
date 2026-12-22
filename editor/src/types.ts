@@ -84,6 +84,8 @@ export interface Part {
 	octaveShift: number;
 	jianpuKey: JianpuKeySegment[];
 	measures: PartMeasure[];
+	showInScore?: boolean;
+	showLyricsInScore?: boolean;
 }
 
 export type StyleCategoryKey =

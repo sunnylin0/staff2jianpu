@@ -24,9 +24,17 @@
       <button id="redo-btn" type="button" disabled title="重做 (Ctrl+Y)">重做</button>
       <button id="insert-text-btn" type="button" title="點擊譜面插入小節或頁面文字">插入文字</button>
       <label class="control">
+        檢視：
+        <select id="view-mode-select">
+          <option value="part">分譜檢視</option>
+          <option value="score">總譜檢視</option>
+        </select>
+      </label>
+      <label class="control">
         分部：
         <select id="part-select"></select>
       </label>
+      <button id="manage-parts-btn" type="button" title="在右側面板管理分部清單、合併或排序">分部管理</button>
       <button id="toggle-staff-btn" type="button" title="顯示或隱藏同步唯讀五線譜檢視">五線譜</button>
       <select id="staff-layout-select" hidden title="五線譜顯示位置">
         <option value="bottom">五線譜：下方</option>
@@ -127,6 +135,20 @@
 
         <section class="panel-section">
           <h3>版面設定</h3>
+          <div class="panel-grid">
+            <label>紙張
+              <select id="paper-size-select">
+                <option value="A4">A4</option>
+                <option value="A3">A3</option>
+              </select>
+            </label>
+            <label>方向
+              <select id="paper-orientation-select">
+                <option value="portrait">直式</option>
+                <option value="landscape">橫式</option>
+              </select>
+            </label>
+          </div>
           <div class="panel-row inline-checks">
             <label><input id="show-header-chk" type="checkbox" checked /> 顯示頁首</label>
             <label><input id="show-footer-chk" type="checkbox" checked /> 顯示頁尾</label>
@@ -198,6 +220,7 @@
             <span>範圍</span>
             <select id="export-scope-select">
               <option value="current">目前分部</option>
+              <option value="score">合併總譜（上下對齊）</option>
               <option value="all">所有分部各自一份（.zip）</option>
             </select>
           </label>
@@ -222,6 +245,17 @@
             <button id="export-abc-btn" type="button">匯出 .abc</button>
             <button id="export-midi-btn" type="button">匯出 .mid</button>
           </div>
+        </section>
+
+        <section id="parts-manager-section" class="panel-section">
+          <h3>分部管理</h3>
+          <div class="inline-pair">
+            <button id="add-blank-part-btn" type="button">＋空白分部</button>
+            <button id="import-part-btn" type="button" title="從 .enc / .pdf / .musicxml / .abc / .mid 匯入並合併為新分部">＋從檔案匯入分部</button>
+            <input id="import-part-file-input" type="file" accept=".enc,.pdf,.abc,.musicxml,.xml,.mxl,.mid,.midi" hidden />
+          </div>
+          <div id="part-manager-list" class="part-manager-list"></div>
+          <p class="panel-tip">提示：可拖曳排序（或使用 ▲▼ 按鈕）、改名及設定總譜顯示／歌詞開關。</p>
         </section>
 
         <section class="panel-section">
@@ -347,6 +381,18 @@
         <div class="midi-dialog-actions">
           <button id="midi-cancel-btn" type="button">取消</button>
           <button id="midi-confirm-btn" type="submit">確認匯入</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="skeleton-diff-dialog" class="midi-dialog">
+      <form id="skeleton-diff-form" method="dialog">
+        <h3 id="skeleton-diff-title">匯入分部骨架差異</h3>
+        <p id="skeleton-diff-summary" class="midi-hint"></p>
+        <ul id="skeleton-diff-list" class="diff-list"></ul>
+        <p class="panel-tip">若確認帶警示匯入，之後可在樂譜上右鍵使用「後方插入小節／刪除此小節」與調拍速設定完成手動對齊。</p>
+        <div class="midi-dialog-actions">
+          <button id="skeleton-diff-cancel-btn" type="button">取消</button>
+          <button id="skeleton-diff-confirm-btn" type="submit">帶警示匯入分部</button>
         </div>
       </form>
     </dialog>

@@ -1,8 +1,11 @@
 import { unzipSync } from 'fflate';
 import mupdf from 'mupdf';
 import { describe, expect, it } from 'vitest';
+import { parseEncorePdfBytesWithMupdf } from './encore-pdf-mupdf';
 import { buildExportPayload } from './export';
 import { exportBundleWithMupdf } from './export-mupdf';
+import { compareProjectSkeletons, mergeIncomingPartsIntoProject } from './multipart';
+import { parseJianpuProjectJson } from './project-io';
 import type { JianpuProject } from './types';
 
 function makeSampleProject(): JianpuProject {
@@ -226,5 +229,70 @@ describe('exportBundleWithMupdf', () => {
 		const text = doc.loadPage(0).toStructuredText('').asText();
 		expect(text).toContain('繁花測試');
 		doc.destroy();
+	});
+
+	it('exports A3 landscape score PDF and merges 繁花 multi-instrument parts into 347-measure PDF with subset font', async () => {
+		const a3Proj = makeSampleProject();
+		a3Proj.layout.paper = 'A3';
+		a3Proj.layout.orientation = 'landscape';
+		const a3Payload = buildExportPayload(a3Proj, 0, {
+			format: 'pdf',
+			dpi: 300,
+			svgOutline: false,
+			scope: 'score',
+			includeStaff: false,
+		});
+		const a3Res = exportBundleWithMupdf(a3Payload);
+		const a3Doc = mupdf.Document.openDocument(a3Res.data, 'application/pdf');
+		const bounds = a3Doc.loadPage(0).getBounds();
+		expect(Math.round(bounds[2] - bounds[0])).toBe(1191);
+		expect(Math.round(bounds[3] - bounds[1])).toBe(842);
+		a3Doc.destroy();
+
+		// @ts-expect-error Vitest 在 Node 環境讀取 musicnote/ 與字型測試檔
+		const fs = (await import('node:fs')) as {
+			existsSync(p: string | URL): boolean;
+			readFileSync(p: string | URL): Uint8Array;
+			readFileSync(p: string | URL, enc: 'utf-8'): string;
+		};
+		const pipaJsonUrl = new URL('../../musicnote/12.繁花琵琶.jianpu.json', import.meta.url);
+		const bangdiPdfUrl = new URL('../../musicnote/01.繁花梆笛.pdf', import.meta.url);
+		const qudiPdfUrl = new URL('../../musicnote/02.繁花曲笛.pdf', import.meta.url);
+		const erhuPdfUrl = new URL('../../musicnote/17.繁花二胡.pdf', import.meta.url);
+		const kaiUrl = new URL('../public/fonts/Iansui-Regular.ttf', import.meta.url);
+		if (!fs.existsSync(pipaJsonUrl) || !fs.existsSync(bangdiPdfUrl)) return;
+
+		const baseProj = parseJianpuProjectJson(fs.readFileSync(pipaJsonUrl, 'utf-8'));
+		baseProj.parts[0]!.name = '琵琶';
+		for (const [label, url] of [
+			['梆笛', bangdiPdfUrl],
+			['曲笛', qudiPdfUrl],
+			['二胡', erhuPdfUrl],
+		] as const) {
+			if (!fs.existsSync(url)) continue;
+			const incProj = parseEncorePdfBytesWithMupdf(fs.readFileSync(url), `${label}.pdf`);
+			incProj.parts[0]!.name = label;
+			expect(compareProjectSkeletons(baseProj, incProj).matches).toBe(true);
+			mergeIncomingPartsIntoProject(baseProj, incProj);
+		}
+		expect(baseProj.global.measures).toHaveLength(347);
+		expect(baseProj.parts.length).toBeGreaterThanOrEqual(4);
+
+		const kaiBytes = fs.existsSync(kaiUrl) ? fs.readFileSync(kaiUrl) : undefined;
+		const fullPayload = buildExportPayload(baseProj, 0, {
+			format: 'pdf',
+			dpi: 300,
+			svgOutline: false,
+			scope: 'score',
+			includeStaff: false,
+		});
+		const fullPdf = exportBundleWithMupdf(fullPayload, kaiBytes ? { kai: kaiBytes } : undefined);
+		const fullDoc = mupdf.Document.openDocument(fullPdf.data, 'application/pdf');
+		expect(fullDoc.countPages()).toBeGreaterThan(10);
+		const firstPageText = fullDoc.loadPage(0).toStructuredText('').asText();
+		expect(firstPageText).toContain('琵琶');
+		expect(firstPageText).toContain('梆笛');
+		expect(firstPageText).toContain('總譜');
+		fullDoc.destroy();
 	});
 });
