@@ -1407,4 +1407,73 @@ describe('renderPartPagesSvg', () => {
 		expect(v1Event0X - v2Event0X).toBeCloseTo(14, 1);
 		expect(v1Event1X).toBeGreaterThan(v1Event0X);
 	});
+
+	it('keeps equal-duration notes uniformly spaced when non-overlapping lyrics are present', () => {
+		const mkQ = (step: 'C' | 'G', lyric: string) => ({
+			type: 'note' as const,
+			pitches: [{ step, octave: 4, alter: 0 }],
+			duration: '4' as const,
+			dots: 0,
+			tuplet: null,
+			tieStart: false,
+			slurStart: [],
+			slurEnd: [],
+			articulations: [],
+			ornaments: [],
+			tremolo: 0,
+			techniques: [],
+			lyrics: [{ verse: 1, text: lyric, syllabic: 'single' as const }],
+			grace: false,
+		});
+		const proj: JianpuProject = {
+			format: 'jianpu-project',
+			version: 1,
+			meta: { title: '等距歌詞測試', composer: '', source: '', sourceApp: 'Encore' },
+			global: {
+				measures: [
+					{
+						no: 1,
+						time: [4, 4],
+						key: 0,
+						tempo: null,
+						barLeft: 'normal',
+						barRight: 'final',
+						volta: null,
+						section: null,
+					},
+				],
+			},
+			parts: [
+				{
+					id: 'p1',
+					name: '人聲',
+					octaveBase: 'C4',
+					octaveShift: 0,
+					jianpuKey: [{ from: 1, mode: 'follow' }],
+					measures: [
+						{
+							no: 1,
+							multiRest: null,
+							voices: [{ events: [mkQ('C', '一'), mkQ('C', '閃'), mkQ('G', '一'), mkQ('G', '閃')] }],
+							dynamics: [],
+							texts: [],
+						},
+					],
+				},
+			],
+			texts: [],
+			styles: {},
+			layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+		};
+
+		const svg = renderPartPagesSvg(proj, 0)[0]!;
+		const xs = [
+			...svg.matchAll(
+				/data-select-type="pitch"[^>]*data-measure-no="1"[^>]*data-voice-idx="0"[^>]*data-pitch-idx="0"[\s\S]*?<text[^>]*x="([\d.]+)"/g,
+			),
+		].map((m) => Number(m[1]));
+		expect(xs).toHaveLength(4);
+		const gaps = xs.slice(1).map((x, idx) => Number((x - xs[idx]!).toFixed(1)));
+		expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(0.5);
+	});
 });

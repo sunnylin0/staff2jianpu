@@ -322,6 +322,25 @@ export function moveNoteSelection(
 	return sel;
 }
 
+function createBlankEvent(partial: Partial<NoteEvent> & { type: NoteEvent['type'] }): NoteEvent {
+	return {
+		type: partial.type,
+		pitches: partial.pitches ?? [],
+		duration: partial.duration ?? '4',
+		dots: partial.dots ?? 0,
+		tuplet: null,
+		tieStart: false,
+		slurStart: [],
+		slurEnd: [],
+		articulations: [],
+		ornaments: [],
+		tremolo: 0,
+		techniques: [],
+		lyrics: [],
+		grace: false,
+	};
+}
+
 /** 改寫選取音符（或單一和弦單音）簡譜級數 1–7，或傳入 0 轉為休止符；空小節可填入新音符。 */
 export function setPitchDegreeCommand(project: JianpuProject, sel: EditorSelection, degree: number): boolean {
 	if (sel.kind !== 'pitch') return false;
@@ -330,22 +349,7 @@ export function setPitchDegreeCommand(project: JianpuProject, sel: EditorSelecti
 	if (vCtx.events.length === 0 && sel.eventIdx === 0 && degree >= 1 && degree <= 7) {
 		const key = resolveJianpuKey(vCtx.part, vCtx.gm.no, vCtx.gm.key);
 		const nextPitch = jianpuToCanonicalPitch(degree, 0, key, 0, vCtx.part.octaveBase, vCtx.part.octaveShift);
-		vCtx.events.push({
-			type: 'note',
-			pitches: [nextPitch],
-			duration: '4',
-			dots: 0,
-			tuplet: null,
-			tieStart: false,
-			slurStart: [],
-			slurEnd: [],
-			articulations: [],
-			ornaments: [],
-			tremolo: 0,
-			techniques: [],
-			lyrics: [],
-			grace: false,
-		});
+		vCtx.events.push(createBlankEvent({ type: 'note', pitches: [nextPitch], duration: '4' }));
 		return true;
 	}
 	const ev = vCtx.events[sel.eventIdx];
@@ -428,15 +432,21 @@ export function shiftOctaveCommand(
 	return changed;
 }
 
-/** 增減選取音符（或範圍內所有音符）時值（dir=+1 加長、-1 縮短）。 */
+/** 增減選取音符（或範圍內所有音符）時值（dir=+1 加長、-1 縮短）；空小節佔位 0 會自動具象化為休止符。 */
 export function stepDurationCommand(project: JianpuProject, sel: EditorSelection, dir: 1 | -1): boolean {
 	if (sel.kind !== 'pitch') return false;
-	const ctx = getTargetEvent(project, sel);
-	if (!ctx) return false;
+	const vCtx = getTargetVoice(project, sel);
+	if (!vCtx) return false;
+	if (vCtx.events.length === 0 && sel.eventIdx === 0) {
+		const baseIdx = DURATION_ORDER.indexOf('4');
+		const nextIdx = Math.max(0, Math.min(DURATION_ORDER.length - 1, baseIdx + dir));
+		vCtx.events.push(createBlankEvent({ type: 'rest', duration: DURATION_ORDER[nextIdx]! }));
+		return true;
+	}
 	const indices = sel.range && sel.range.length > 0 ? sel.range : [sel.eventIdx];
 	let changed = false;
 	for (const i of indices) {
-		const ev = ctx.events[i];
+		const ev = vCtx.events[i];
 		if (!ev) continue;
 		const idx = DURATION_ORDER.indexOf(ev.duration);
 		if (idx < 0) continue;
@@ -449,12 +459,18 @@ export function stepDurationCommand(project: JianpuProject, sel: EditorSelection
 	return changed;
 }
 
-/** 切換選取音符的附點（0 ↔ 1）。 */
+/** 切換選取音符的附點（0 ↔ 1）；空小節佔位 0 會自動具象化為附點四分休止符。 */
 export function toggleDotCommand(project: JianpuProject, sel: EditorSelection): boolean {
 	if (sel.kind !== 'pitch') return false;
-	const ctx = getTargetEvent(project, sel);
-	if (!ctx) return false;
-	ctx.ev.dots = ctx.ev.dots > 0 ? 0 : 1;
+	const vCtx = getTargetVoice(project, sel);
+	if (!vCtx) return false;
+	if (vCtx.events.length === 0 && sel.eventIdx === 0) {
+		vCtx.events.push(createBlankEvent({ type: 'rest', duration: '4', dots: 1 }));
+		return true;
+	}
+	const ev = vCtx.events[sel.eventIdx];
+	if (!ev) return false;
+	ev.dots = ev.dots > 0 ? 0 : 1;
 	return true;
 }
 

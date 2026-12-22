@@ -1010,3 +1010,44 @@ describe('Ticket 05 — 錨定文字管理、原地改字與全元素 SVG 外框
 		expect(deleteSelectionCommand(proj, { kind: 'measureNo', partIdx: 0, measureNo: 1 })).toBe(false);
 	});
 });
+
+describe('空小節佔位 0 時值與附點編輯', () => {
+	it('選取空小節佔位 0 增減時值或切換附點時，會自動具象化為實體休止符', () => {
+		const proj = makeEditProject();
+		expect(insertMeasureCommand(proj, 1)).toBe(true);
+		const emptySel: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 2,
+			voiceIdx: 0,
+			eventIdx: 0,
+			pitchIdx: 0,
+		};
+		expect(proj.parts[0]!.measures[1]!.voices[0]!.events).toHaveLength(0);
+
+		expect(stepDurationCommand(proj, emptySel, -1)).toBe(true);
+		expect(proj.parts[0]!.measures[1]!.voices[0]!.events).toHaveLength(1);
+		expect(proj.parts[0]!.measures[1]!.voices[0]!.events[0]).toMatchObject({
+			type: 'rest',
+			duration: '8',
+			dots: 0,
+		});
+
+		// 清空後測試加長時值 (+1 -> '2') 與附點
+		proj.parts[0]!.measures[1]!.voices[0]!.events = [];
+		expect(stepDurationCommand(proj, emptySel, 1)).toBe(true);
+		expect(proj.parts[0]!.measures[1]!.voices[0]!.events[0]).toMatchObject({
+			type: 'rest',
+			duration: '2',
+			dots: 0,
+		});
+
+		proj.parts[0]!.measures[1]!.voices[0]!.events = [];
+		expect(toggleDotCommand(proj, emptySel)).toBe(true);
+		expect(proj.parts[0]!.measures[1]!.voices[0]!.events[0]).toMatchObject({
+			type: 'rest',
+			duration: '4',
+			dots: 1,
+		});
+	});
+});

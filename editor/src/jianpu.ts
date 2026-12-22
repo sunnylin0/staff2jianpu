@@ -998,7 +998,6 @@ function computeVoiceTokenLayout(
 	voiceToks: Token[],
 	tokenX: number,
 	availVoiceWidth: number,
-	voiceUnit: number,
 	fontSize: number,
 	chordSize: number,
 	lyricSize: number,
@@ -1024,18 +1023,6 @@ function computeVoiceTokenLayout(
 			rightRods.reduce((a, b) => a + b, 0) +
 			opticalPads.reduce((a, b) => a + b, 0) +
 			rightBarPad;
-		if (fixedSum === 0) {
-			const centers: number[] = [];
-			const widths: number[] = [];
-			let simX = tokenX;
-			for (const tk of voiceToks) {
-				const w = tk.weight * voiceUnit;
-				widths.push(w);
-				centers.push(simX + w / 2);
-				simX += w;
-			}
-			return { centers, widths };
-		}
 		const maxRods = availVoiceWidth * 0.94;
 		const rodScale = fixedSum > maxRods && fixedSum > 0 ? maxRods / fixedSum : 1;
 		const bodyUnit = Math.max(0, availVoiceWidth - fixedSum * rodScale) / Math.max(totalBodyWeight, 1);
@@ -1477,8 +1464,6 @@ export function renderPartPagesSvg(
 
 				slot.voiceTokens.forEach((voiceToks, voiceIdx) => {
 					const rowBaselineY = baselineY + voiceIdx * voiceGap;
-					const voiceWeight = voiceToks.reduce((acc, t) => acc + t.weight, 0);
-					const voiceUnit = slot.voiceTokens.length > 1 ? availVoiceWidth / Math.max(voiceWeight, 1) : unit;
 					let tokenX = measureX0 + tokenOffset;
 					const prevAccByPitch = new Map<string, number>();
 					let onsetTicks = 0;
@@ -1490,7 +1475,6 @@ export function renderPartPagesSvg(
 						voiceToks,
 						tokenX,
 						availVoiceWidth,
-						voiceUnit,
 						fontSize,
 						chordSize,
 						lyricSize,

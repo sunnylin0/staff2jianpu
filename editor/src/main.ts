@@ -2062,12 +2062,20 @@ function handleEditorKeydown(e: KeyboardEvent, sel: EditorSelection): void {
 		}
 		return;
 	}
-	if (e.key === '+' || e.key === '=') {
+	if (
+		e.key === '+' ||
+		e.key === '=' ||
+		e.code === 'NumpadAdd' ||
+		(e.key === 'Process' && e.code === 'Equal')
+	) {
 		e.preventDefault();
 		runProjectEdit((proj) => stepDurationCommand(proj, sel, 1));
 		return;
 	}
-	if (e.key === '-' && !e.shiftKey) {
+	if (
+		(e.key === '-' || e.code === 'NumpadSubtract' || (e.key === 'Process' && e.code === 'Minus')) &&
+		!e.shiftKey
+	) {
 		e.preventDefault();
 		runProjectEdit((proj) => stepDurationCommand(proj, sel, -1));
 		return;
