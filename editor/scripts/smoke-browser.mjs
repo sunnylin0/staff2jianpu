@@ -93,7 +93,11 @@ class CdpClient {
 			returnByValue: true,
 		});
 		if (res.exceptionDetails) {
-			throw new Error(res.exceptionDetails.text || JSON.stringify(res.exceptionDetails));
+			throw new Error(
+				res.exceptionDetails.exception?.description ||
+					res.exceptionDetails.text ||
+					JSON.stringify(res.exceptionDetails),
+			);
 		}
 		return res.result?.value;
 	}
@@ -266,7 +270,7 @@ async function main() {
 											],
 										},
 									],
-									dynamics: [],
+									dynamics: [{ at: 0, text: 'mf' }],
 									texts: [],
 								},
 							],
@@ -303,6 +307,34 @@ async function main() {
 			15000,
 			'staff view abcjs dynamic render',
 		);
+
+		// 3b. 驗證清空樣式／單一文字字級輸入框不會將字級靜默改寫為最小值 4
+		const inputGuardErr = await client.eval(`(() => {
+			document.getElementById('toggle-panel-btn').click();
+			const styleNum = document.getElementById('style-size-num');
+			const origStyle = styleNum.value;
+			styleNum.value = '';
+			styleNum.dispatchEvent(new Event('change'));
+			if (styleNum.value !== origStyle) {
+				return '清空 style-size-num 後誤變為 ' + styleNum.value;
+			}
+			const sel = document.getElementById('single-text-select');
+			if (sel.options.length > 0 && !sel.options[0].disabled && sel.options[0].value !== '') {
+				sel.selectedIndex = 0;
+				sel.dispatchEvent(new Event('change'));
+				const singleInput = document.getElementById('single-text-size');
+				const beforeSingle = singleInput.value;
+				singleInput.value = '';
+				document.getElementById('apply-single-size-btn').click();
+				if (singleInput.value !== beforeSingle) {
+					return '清空 single-text-size 套用後誤寫入 ' + singleInput.value;
+				}
+			}
+			return '';
+		})()`);
+		if (inputGuardErr) {
+			throw new Error(inputGuardErr);
+		}
 
 		// 4. 驗證 Worker 輸出 SVG 與 PDF（含 MuPDF WASM 與 Iansui 字型）
 		for (const fmt of ['svg', 'pdf']) {

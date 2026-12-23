@@ -849,6 +849,17 @@ describe('Ticket 05 — 錨定文字管理、原地改字與全元素 SVG 外框
 		expect(moveAnchoredTextCommand(proj, mTextIdx, { dx: 12, dy: -22 })).toBe(true);
 		expect(setAnchoredTextSizeCommand(proj, mTextIdx, 14)).toBe(true);
 		expect(proj.texts[mTextIdx]!.size).toBe(14);
+		expect(setAnchoredTextSizeCommand(proj, mTextIdx, Number.NaN)).toBe(false);
+		expect(setAnchoredTextSizeCommand(proj, mTextIdx, Number.POSITIVE_INFINITY)).toBe(false);
+		expect(setAnchoredTextSizeCommand(proj, mTextIdx, Number.NEGATIVE_INFINITY)).toBe(false);
+		expect(proj.texts[mTextIdx]!.size).toBe(14);
+		expect(setAnchoredTextSizeCommand(proj, mTextIdx, 0)).toBe(true);
+		expect(proj.texts[mTextIdx]!.size).toBe(6);
+		expect(setAnchoredTextSizeCommand(proj, mTextIdx, 13.44)).toBe(true);
+		expect(proj.texts[mTextIdx]!.size).toBe(13.4);
+		expect(setAnchoredTextSizeCommand(proj, mTextIdx, 100)).toBe(true);
+		expect(proj.texts[mTextIdx]!.size).toBe(48);
+		expect(setAnchoredTextSizeCommand(proj, mTextIdx, 14)).toBe(true);
 		expect(insertMeasureCommand(proj, 1)).toBe(true);
 		expect(proj.texts[mTextIdx]!.measure).toBe(3);
 		expect(deleteMeasureCommand(proj, 2)).toBe(true);

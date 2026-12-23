@@ -1,6 +1,6 @@
 import './style.css';
 import type { AbcConversionResult } from './abc';
-import type { EditorSelection } from './editor';
+import { setAnchoredTextSizeCommand, type EditorSelection } from './editor';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import {
 	getSortedJianpuKeySegments,
@@ -47,6 +47,7 @@ import {
 	listStyleTemplates,
 	normalizeMeasureNoEnclosure,
 	normalizeMeasureNoPosition,
+	parseFiniteNumber,
 	resolveLayout,
 	resolveStyles,
 	saveStyleTemplateToStorage,
@@ -298,9 +299,14 @@ function getCurrentProject(): JianpuProject | null {
 interface SingleTextRef {
 	label: string;
 	getSize: () => number | null | undefined;
-	setSize: (size: number | null) => void;
+	setSize: (project: JianpuProject, size: number | null) => boolean;
 }
 let singleTextRefs: SingleTextRef[] = [];
+
+function syncSingleTextSizeInput(ref: SingleTextRef | undefined): void {
+	const sz = ref?.getSize();
+	singleTextSizeInput.value = sz != null ? String(sz) : '';
+}
 
 STYLE_CATEGORIES.forEach((cat) => {
 	const opt = document.createElement('option');
@@ -657,15 +663,19 @@ function syncSingleTextSelect(): void {
 	singleTextRefs = [];
 	singleTextSelect.replaceChildren();
 	const currentProject = getCurrentProject();
+	const partIdx = activePartIndex();
 	const part = activePart();
 	if (currentProject && part) {
-		part.measures.forEach((pm) => {
+		part.measures.forEach((pm, mIdx) => {
 			pm.texts.forEach((tx, idx) => {
 				singleTextRefs.push({
 					label: `m.${pm.no} 表情#${idx + 1}「${tx.text}」`,
 					getSize: () => tx.size,
-					setSize: (sz) => {
-						tx.size = sz;
+					setSize: (proj, sz) => {
+						const target = proj.parts[partIdx]?.measures[mIdx]?.texts[idx];
+						if (!target) return false;
+						target.size = sz === null ? null : clampFinite(sz, 4, 72, 12);
+						return true;
 					},
 				});
 			});
@@ -673,8 +683,11 @@ function syncSingleTextSelect(): void {
 				singleTextRefs.push({
 					label: `m.${pm.no} 力度#${idx + 1}「${dy.text}」`,
 					getSize: () => dy.size,
-					setSize: (sz) => {
-						dy.size = sz;
+					setSize: (proj, sz) => {
+						const target = proj.parts[partIdx]?.measures[mIdx]?.dynamics[idx];
+						if (!target) return false;
+						target.size = sz === null ? null : clampFinite(sz, 4, 72, 12);
+						return true;
 					},
 				});
 			});
@@ -684,9 +697,7 @@ function syncSingleTextSelect(): void {
 			singleTextRefs.push({
 				label: `插入文字#${idx + 1}「${it.text}」`,
 				getSize: () => it.size,
-				setSize: (sz) => {
-					it.size = sz;
-				},
+				setSize: (proj, sz) => setAnchoredTextSizeCommand(proj, idx, sz),
 			});
 		});
 	}
@@ -1001,10 +1012,7 @@ async function refreshProjectList(): Promise<void> {
 }
 
 function parseFiniteInput(el: HTMLInputElement, fallback: number): number {
-	const raw = el.value.trim();
-	if (!raw) return fallback;
-	const val = Number(raw);
-	return Number.isFinite(val) ? val : fallback;
+	return parseFiniteNumber(el.value) ?? fallback;
 }
 
 function commitLayoutChange(): void {
@@ -1272,10 +1280,16 @@ const applySelectedStyle = (patch: Partial<ElementStyle>): void => {
 };
 
 styleSizeRange.addEventListener('input', () => {
-	applySelectedStyle({ size: Number(styleSizeRange.value) });
+	const parsed = parseFiniteNumber(styleSizeRange.value);
+	if (parsed !== null) applySelectedStyle({ size: parsed });
 });
 styleSizeNum.addEventListener('change', () => {
-	applySelectedStyle({ size: Number(styleSizeNum.value) });
+	const parsed = parseFiniteNumber(styleSizeNum.value);
+	if (parsed === null) {
+		syncStyleControls();
+		return;
+	}
+	applySelectedStyle({ size: parsed });
 });
 styleFontSelect.addEventListener('change', () => {
 	applySelectedStyle({ font: styleFontSelect.value });
@@ -1291,30 +1305,25 @@ styleItalicChk.addEventListener('change', () => {
 });
 
 singleTextSelect.addEventListener('change', () => {
-	const ref = singleTextRefs[Number(singleTextSelect.value)];
-	const sz = ref?.getSize();
-	singleTextSizeInput.value = sz != null ? String(sz) : '';
+	syncSingleTextSizeInput(singleTextRefs[Number(singleTextSelect.value)]);
 });
 
 applySingleSizeBtn.addEventListener('click', () => {
-	const ref = singleTextRefs[Number(singleTextSelect.value)];
-	const rawVal = Number(singleTextSizeInput.value);
-	if (!ref || !Number.isFinite(rawVal)) return;
-	const clamped = clampFinite(rawVal, 4, 72, 12);
-	singleTextSizeInput.value = String(clamped);
-	runProjectEdit(() => {
-		ref.setSize(clamped);
-		return true;
-	});
+	const refIdx = Number(singleTextSelect.value);
+	const ref = singleTextRefs[refIdx];
+	const rawVal = parseFiniteNumber(singleTextSizeInput.value);
+	if (!ref || rawVal === null) {
+		if (ref) syncSingleTextSizeInput(ref);
+		return;
+	}
+	runProjectEdit((proj) => ref.setSize(proj, rawVal));
+	syncSingleTextSizeInput(singleTextRefs[refIdx]);
 });
 
 clearSingleSizeBtn.addEventListener('click', () => {
 	const ref = singleTextRefs[Number(singleTextSelect.value)];
 	if (!ref) return;
-	runProjectEdit(() => {
-		ref.setSize(null);
-		return true;
-	});
+	runProjectEdit((proj) => ref.setSize(proj, null));
 	singleTextSizeInput.value = '';
 });
 

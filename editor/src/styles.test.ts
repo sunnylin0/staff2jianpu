@@ -7,6 +7,7 @@ import {
 	createStyleTemplate,
 	deleteStyleTemplateFromStorage,
 	listStyleTemplates,
+	parseFiniteNumber,
 	resolveLayout,
 	resolveStyles,
 	saveStyleTemplateToStorage,
@@ -394,5 +395,27 @@ describe('Ticket 03 styles and layout domain', () => {
 		});
 		srcProj.layout.lyricOffsets['1']!.dy = -99;
 		expect(resolveLayout(targetProj.layout).lyricOffsets['1']?.dy).toBe(-4);
+	});
+
+	it('parseFiniteNumber rejects empty or non-finite values while preserving explicit zero', () => {
+		expect(parseFiniteNumber('')).toBeNull();
+		expect(parseFiniteNumber('   ')).toBeNull();
+		expect(parseFiniteNumber('abc')).toBeNull();
+		expect(parseFiniteNumber(null)).toBeNull();
+		expect(parseFiniteNumber(undefined)).toBeNull();
+		expect(parseFiniteNumber(Number.NaN)).toBeNull();
+		expect(parseFiniteNumber(Number.POSITIVE_INFINITY)).toBeNull();
+		expect(parseFiniteNumber('0')).toBe(0);
+		expect(parseFiniteNumber(0)).toBe(0);
+		expect(parseFiniteNumber('-4')).toBe(-4);
+		expect(parseFiniteNumber(' 14.5 ')).toBe(14.5);
+		expect(resolveLayout({ lineGap: 0, lyricSpacing: 0 })).toMatchObject({
+			lineGap: 0,
+			lyricSpacing: 0,
+		});
+		expect(resolveLayout({ lineGap: -3.5, lyricSpacing: 2.25 })).toMatchObject({
+			lineGap: -3.5,
+			lyricSpacing: 2.25,
+		});
 	});
 });

@@ -1473,7 +1473,8 @@ export function setAnchoredTextSizeCommand(
 ): boolean {
 	const item = project.texts?.[index];
 	if (!item) return false;
-	const normalized = size === null ? null : Math.max(6, Math.min(48, Number(size.toFixed(1))));
+	if (size !== null && !Number.isFinite(size)) return false;
+	const normalized = size === null ? null : clampFinite(Number(size.toFixed(1)), 6, 48, 12);
 	if ((item.size ?? null) === normalized) return false;
 	item.size = normalized;
 	return true;

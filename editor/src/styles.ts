@@ -25,6 +25,20 @@ const DEFAULT_KAI = "'DFKai-SB', 'KaiTi', serif";
 const DEFAULT_NUM = 'Arial, sans-serif';
 const DEFAULT_SERIF = "'Times New Roman', serif";
 
+/** 解析輸入值為有限數值；空字串、空白或非有限值（NaN/Infinity）回傳 `null`，顯式 `0` 原樣保留。 */
+export function parseFiniteNumber(raw: unknown): number | null {
+	if (typeof raw === 'number') {
+		return Number.isFinite(raw) ? raw : null;
+	}
+	if (typeof raw === 'string') {
+		const trimmed = raw.trim();
+		if (!trimmed) return null;
+		const parsed = Number(trimmed);
+		return Number.isFinite(parsed) ? parsed : null;
+	}
+	return null;
+}
+
 export function clampFinite(val: unknown, min: number, max: number, fallback: number): number {
 	if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
 	return Math.max(min, Math.min(max, val));
