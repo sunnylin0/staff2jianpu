@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const DIST_DIR = path.join(ROOT, 'dist');
+const MOUNT_PREFIX = '/staff2jianpu/';
 
 const MIME_MAP = {
 	'.html': 'text/html; charset=utf-8',
@@ -35,25 +36,51 @@ function findBrowserExecutable() {
 	return candidates.find((p) => existsSync(p)) ?? null;
 }
 
-function startStaticServer(distDir) {
+/**
+ * 啟動掛載於指定子路徑（預設 `/staff2jianpu/`）的本機純靜態伺服器，模擬 GitHub Pages 環境並記錄資產請求狀態。
+ *
+ * @param distDir `dist/` 建置產物絕對路徑
+ * @param mountPrefix 模擬的 URL 子路徑前綴（須以 `/` 起訖）
+ */
+function startStaticServer(distDir, mountPrefix = MOUNT_PREFIX) {
+	const prefix = mountPrefix.endsWith('/') ? mountPrefix : `${mountPrefix}/`;
+	const requestedAssets = [];
+	const unexpectedErrors = [];
+
 	return new Promise((resolve, reject) => {
 		const srv = http.createServer((req, res) => {
 			const rawPath = (req.url || '/').split('?')[0];
-			const rel = rawPath === '/' ? 'index.html' : decodeURIComponent(rawPath).replace(/^\/+/, '');
+			if (!rawPath.startsWith(prefix)) {
+				if (rawPath !== '/api/projects' && rawPath !== '/favicon.ico') {
+					unexpectedErrors.push({ path: rawPath, status: 404 });
+				}
+				res.writeHead(404);
+				res.end('Not found');
+				return;
+			}
+			const subPath = rawPath.slice(prefix.length);
+			const rel = subPath === '' ? 'index.html' : decodeURIComponent(subPath).replace(/^\/+/, '');
 			const full = path.resolve(distDir, rel);
 			if (!full.startsWith(distDir) || !existsSync(full)) {
+				unexpectedErrors.push({ path: rawPath, status: 404 });
 				res.writeHead(404);
 				res.end('Not found');
 				return;
 			}
 			const ext = path.extname(full).toLowerCase();
+			requestedAssets.push({ path: rawPath, status: 200 });
 			res.writeHead(200, { 'Content-Type': MIME_MAP[ext] || 'application/octet-stream' });
 			res.end(readFileSync(full));
 		});
 		srv.on('error', reject);
 		srv.listen(0, '127.0.0.1', () => {
 			const addr = srv.address();
-			resolve({ server: srv, url: `http://127.0.0.1:${addr.port}/` });
+			resolve({
+				server: srv,
+				url: `http://127.0.0.1:${addr.port}${prefix}`,
+				requestedAssets,
+				unexpectedErrors,
+			});
 		});
 	});
 }
@@ -190,7 +217,10 @@ async function main() {
 		throw new Error('找不到 Chrome 或 Edge 執行檔（可設定環境變數 BROWSER_PATH）');
 	}
 
-	const { server, url } = await startStaticServer(DIST_DIR);
+	const { server, url, requestedAssets, unexpectedErrors } = await startStaticServer(
+		DIST_DIR,
+		MOUNT_PREFIX,
+	);
 	const tempDir = mkdtempSync(path.join(os.tmpdir(), 'jianpu-e2e-'));
 	let cleanupBrowser = () => {};
 
@@ -393,13 +423,32 @@ async function main() {
 			}
 		}
 
-		// 5. 檢查執行期未拋出未攔截例外
+		// 5. 檢查子路徑靜態資源（含 Iansui 字型與 WASM）皆回傳 200 且執行期無未攔截例外
+		if (!existsSync(path.join(DIST_DIR, '.nojekyll'))) {
+			throw new Error('dist/.nojekyll 不存在，可能導致 GitHub Pages 略過底線開頭資源');
+		}
+		if (unexpectedErrors.length > 0) {
+			throw new Error(`子路徑靜態請求發生預期外失敗：${JSON.stringify(unexpectedErrors)}`);
+		}
+		const loadedFont = requestedAssets.some(
+			(r) => r.path === `${MOUNT_PREFIX}fonts/Iansui-Regular.ttf` && r.status === 200,
+		);
+		const loadedWasm = requestedAssets.some(
+			(r) => r.path.startsWith(`${MOUNT_PREFIX}assets/`) && r.path.endsWith('.wasm') && r.status === 200,
+		);
+		if (!loadedFont || !loadedWasm) {
+			throw new Error(
+				`缺少子路徑字型或 WASM 200 載入紀錄（font=${loadedFont}, wasm=${loadedWasm}）`,
+			);
+		}
 		const exceptions = client.events.filter((e) => e.method === 'Runtime.exceptionThrown');
 		if (exceptions.length > 0) {
 			throw new Error(`瀏覽器發生執行期例外：${JSON.stringify(exceptions[0])}`);
 		}
 
-		console.log(`瀏覽器 E2E 煙霧測試通過（SVG 頁數：${svgCount}，五線譜／總譜／SVG & PDF Worker 輸出均正常）`);
+		console.log(
+			`瀏覽器 E2E 煙霧測試通過（子路徑 ${MOUNT_PREFIX}、SVG 頁數：${svgCount}、字型／WASM／五線譜／總譜／SVG & PDF Worker 輸出均正常）`,
+		);
 	} finally {
 		cleanupBrowser();
 		server.close();
