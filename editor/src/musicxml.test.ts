@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { projectToFullAbc } from './abc';
 import { abcToProject } from './abc-import';
 import { musicXmlBytesToProject, projectToMusicXml } from './musicxml';
-import { parseJianpuProjectJson } from './project-io';
+import { parseJianpuProjectJson } from './score-import';
 import type { GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 
 interface NodeFsSubset {

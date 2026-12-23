@@ -1,5 +1,5 @@
-import type { ExportRequestPayload } from './export';
-import type { ExportWorkerRequest, ExportWorkerResponse } from './export-worker';
+import type { MupdfWorkerRequest, MupdfWorkerResponse } from './mupdf-worker';
+import type { ExportRequestPayload } from './score-export';
 import type { JianpuProject } from './types';
 
 export interface BrowserExportResult {
@@ -37,7 +37,7 @@ function rejectAllPending(reason: string): void {
 
 function getMupdfWorkerRuntime(): WorkerRuntime {
 	if (workerRuntime) return workerRuntime;
-	const worker = new Worker(new URL('./export-worker.ts', import.meta.url), { type: 'module' });
+	const worker = new Worker(new URL('./mupdf-worker.ts', import.meta.url), { type: 'module' });
 
 	let resolveReady!: () => void;
 	let rejectReady!: (err: Error) => void;
@@ -46,7 +46,7 @@ function getMupdfWorkerRuntime(): WorkerRuntime {
 		rejectReady = reject;
 	});
 
-	worker.onmessage = (ev: MessageEvent<ExportWorkerResponse>) => {
+	worker.onmessage = (ev: MessageEvent<MupdfWorkerResponse>) => {
 		const msg = ev.data;
 		if (msg.type === 'ready') {
 			resolveReady();
@@ -89,15 +89,15 @@ function getMupdfWorkerRuntime(): WorkerRuntime {
 	return workerRuntime;
 }
 
-/** 透過 Web Worker 內的 MuPDF WASM 將簡譜頁面轉為可下載之 PDF／PNG／JPG／SVG 檔案。 */
-export async function runBrowserExport(payload: ExportRequestPayload): Promise<BrowserExportResult> {
+/** 透過共用的 MuPDF WASM Worker 將簡譜頁面轉為可下載之 PDF／PNG／JPG／SVG 檔案。 */
+export async function runMupdfExport(payload: ExportRequestPayload): Promise<BrowserExportResult> {
 	const runtime = getMupdfWorkerRuntime();
 	await runtime.readyPromise;
 	const id = nextJobId++;
 	const fontBaseUrl = new URL('./fonts/', window.location.href).href;
 	return new Promise<BrowserExportResult>((resolve, reject) => {
 		pendingJobs.set(id, { kind: 'export', resolve, reject });
-		const req: ExportWorkerRequest = { kind: 'export', id, payload, fontBaseUrl };
+		const req: MupdfWorkerRequest = { kind: 'export', id, payload, fontBaseUrl };
 		runtime.worker.postMessage(req);
 	});
 }
@@ -114,7 +114,7 @@ async function runPdfWorkerParse(
 	copy.set(pdfBytes);
 	return new Promise<JianpuProject | null>((resolve, reject) => {
 		pendingJobs.set(id, { kind: 'parsePdf', resolve, reject });
-		const req: ExportWorkerRequest = {
+		const req: MupdfWorkerRequest = {
 			kind: 'parsePdf',
 			id,
 			buffer: copy.buffer,
@@ -126,7 +126,7 @@ async function runPdfWorkerParse(
 }
 
 /** 透過共用的 MuPDF WASM Worker 解析 PDF（優先讀取內嵌專案資料，否則回退 Encore PDF 解析）。 */
-export async function runBrowserPdfImport(pdfBytes: Uint8Array, filename: string): Promise<JianpuProject> {
+export async function runMupdfPdfImport(pdfBytes: Uint8Array, filename: string): Promise<JianpuProject> {
 	const project = await runPdfWorkerParse(pdfBytes, filename, false);
 	if (!project) {
 		throw new Error(`無法從 PDF 解析專案資料（${filename}）`);
@@ -135,7 +135,7 @@ export async function runBrowserPdfImport(pdfBytes: Uint8Array, filename: string
 }
 
 /** 僅讀取 PDF 內的本專案內嵌附件（供 `.zip` 還原管線使用，未含附件時回傳 `null`）。 */
-export function runBrowserEmbeddedPdfImport(
+export function runMupdfEmbeddedPdfImport(
 	pdfBytes: Uint8Array,
 	filename: string,
 ): Promise<JianpuProject | null> {

@@ -1,10 +1,6 @@
 import './style.css';
 import type { AbcConversionResult } from './abc';
 import type { EditorSelection } from './editor';
-import { extractProjectsFromZipBytes, parseEmbeddedProjectFromSvg } from './embedded-project';
-import { parseEncToProject } from './enc';
-import { buildExportPayload, type ExportDpi, type ExportFormat, type ExportScope } from './export';
-import { runBrowserEmbeddedPdfImport, runBrowserExport, runBrowserPdfImport } from './export-client';
 import {
 	getSortedJianpuKeySegments,
 	keySignatureLabel,
@@ -21,7 +17,21 @@ import {
 	type SkeletonDiffReport,
 } from './multipart';
 import { ScorePlayer } from './playback';
-import { detectScoreFileKind, isBackendProjectsPayload, parseJianpuProjectJson } from './project-io';
+import {
+	exportExchangeScore,
+	exportGraphicBundle,
+	type ExchangeFormat,
+	type ExportDpi,
+	type ExportFormat,
+	type ExportScope,
+} from './score-export';
+import {
+	fetchBackendProject,
+	importScoreFile,
+	isBackendProjectsPayload,
+	type ParsedScoreImport,
+	type ScoreImportHost,
+} from './score-import';
 import {
 	decodeSelectionFromElement,
 	resolvePartIndex,
@@ -752,18 +762,13 @@ async function openProject(path: string): Promise<void> {
 	const token = ++loadSeq;
 	statusInfo.textContent = `載入中：${path}…`;
 	try {
-		const resp = await fetch(`/api/project?path=${encodeURIComponent(path)}`);
-		if (!resp.ok) {
-			if (token === loadSeq) statusInfo.textContent = `開啟失敗（HTTP ${resp.status}）：${path}`;
-			return;
-		}
-		const project = (await resp.json()) as JianpuProject;
+		const project = await fetchBackendProject(path);
 		if (token !== loadSeq) return;
 		applyLoadedProject(project, path, path);
 	} catch (err) {
 		if (token !== loadSeq) return;
 		const msg = err instanceof Error ? err.message : String(err);
-		statusInfo.textContent = `開啟失敗：${msg}`;
+		statusInfo.textContent = msg.startsWith('開啟失敗') ? msg : `開啟失敗：${msg}`;
 	}
 }
 
@@ -822,78 +827,21 @@ function promptMidiImportDialog(
 	});
 }
 
-interface ParsedScoreFileResult {
-	project: JianpuProject;
-	warning?: string;
-}
+const scoreImportHost: ScoreImportHost = {
+	onStatus: (message) => {
+		statusInfo.textContent = message;
+	},
+	promptMidiOptions: promptMidiImportDialog,
+};
 
-async function parseScoreFileToProject(file: File): Promise<ParsedScoreFileResult | null> {
-	const kind = detectScoreFileKind(file.name);
-	if (!kind) {
-		statusInfo.textContent = `不支援的檔案格式：${file.name}（請選擇 .enc、.pdf、.svg、.zip、.json、.musicxml、.mxl、.abc 或 .mid 檔案）`;
-		return null;
+async function parseScoreFileToProject(file: File): Promise<ParsedScoreImport | null> {
+	try {
+		return await importScoreFile(file, scoreImportHost);
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		statusInfo.textContent = msg;
+		throw err;
 	}
-	const statusMessages: Record<typeof kind, string> = {
-		enc: `解析 Encore 5 樂譜：${file.name}…`,
-		pdf: `解析 PDF 樂譜：${file.name}…`,
-		svg: `讀取簡譜 SVG 專案資料：${file.name}…`,
-		zip: `解壓並還原簡譜 ZIP 匯出包：${file.name}…`,
-		json: `讀取簡譜專案檔：${file.name}…`,
-		abc: `解析 ABC 樂譜：${file.name}…`,
-		musicxml: `解析 MusicXML 樂譜：${file.name}…`,
-		midi: `解析 MIDI 樂譜：${file.name}…`,
-	};
-	statusInfo.textContent = statusMessages[kind];
-
-	if (kind === 'enc') {
-		return { project: parseEncToProject(await file.arrayBuffer(), file.name) };
-	}
-	if (kind === 'pdf') {
-		return { project: await runBrowserPdfImport(new Uint8Array(await file.arrayBuffer()), file.name) };
-	}
-	if (kind === 'svg') {
-		return { project: parseEmbeddedProjectFromSvg(await file.text(), file.name) };
-	}
-	if (kind === 'zip') {
-		const merged = await extractProjectsFromZipBytes(
-			new Uint8Array(await file.arrayBuffer()),
-			runBrowserEmbeddedPdfImport,
-			file.name,
-		);
-		const warning =
-			merged.skipped.length > 0
-				? `已略過 ${merged.skipped.length} 個不相容項目（${merged.skipped[0]!.filename}：${merged.skipped[0]!.reason}）`
-				: undefined;
-		return warning ? { project: merged.project, warning } : { project: merged.project };
-	}
-	if (kind === 'abc') {
-		const { abcToProject } = await import('./abc-import');
-		return { project: await abcToProject(await file.text(), file.name) };
-	}
-	if (kind === 'musicxml') {
-		const { musicXmlBytesToProject } = await import('./musicxml');
-		return { project: await musicXmlBytesToProject(new Uint8Array(await file.arrayBuffer()), file.name) };
-	}
-	if (kind === 'midi') {
-		const bytes = new Uint8Array(await file.arrayBuffer());
-		const { midiBytesToProject } = await import('./midi');
-		const preview = midiBytesToProject(bytes, { quantize: '16' }, file.name);
-		const choice = await promptMidiImportDialog(file.name, preview);
-		if (!choice) {
-			statusInfo.textContent = `已取消匯入 ${file.name}`;
-			return null;
-		}
-		const finalRes =
-			choice.quantize === '16' && choice.keyOverride === preview.inferredKey
-				? preview
-				: midiBytesToProject(
-						bytes,
-						{ quantize: choice.quantize, keyOverride: choice.keyOverride },
-						file.name,
-					);
-		return { project: finalRes.project };
-	}
-	return { project: parseJianpuProjectJson(await file.text()) };
 }
 
 function promptSkeletonDiffDialog(filename: string, report: SkeletonDiffReport): Promise<boolean> {
@@ -1168,31 +1116,26 @@ async function exportCurrentScore(): Promise<void> {
 	const embedProject = exportEmbedProjectChk.checked;
 	const rawScope = exportScopeSelect.value;
 	const scope: ExportScope = rawScope === 'all' || rawScope === 'score' ? rawScope : 'current';
-	const payload = buildExportPayload(currentProject, activePartIndex(), {
-		format: fmt,
-		dpi,
-		svgOutline,
-		scope,
-		includeStaff: exportIncludeStaffChk.checked && !exportIncludeStaffChk.disabled,
-		embedProject,
-	});
-	if (payload.items.length === 0) {
-		statusInfo.textContent = '目前沒有可輸出的分部頁面';
-		return;
-	}
 
 	exportDownloadBtn.disabled = true;
 	exportDownloadBtn.textContent = '產出中…';
 	exportStatusEl.textContent = `正在產出 ${fmt.toUpperCase()}…`;
 	statusInfo.textContent = `正在產出 ${fmt.toUpperCase()}…`;
 	try {
-		const { blob, filename } = await runBrowserExport(payload);
+		const { blob, filename } = await exportGraphicBundle(currentProject, activePartIndex(), {
+			format: fmt,
+			dpi,
+			svgOutline,
+			scope,
+			includeStaff: exportIncludeStaffChk.checked && !exportIncludeStaffChk.disabled,
+			embedProject,
+		});
 		triggerBlobDownload(blob, filename);
 		exportStatusEl.textContent = `已下載：${filename}`;
 		statusInfo.textContent = `已輸出下載：${filename}`;
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
-		const errMsg = `輸出失敗：${msg}`;
+		const errMsg = msg === '目前沒有可輸出的分部頁面' ? msg : `輸出失敗：${msg}`;
 		exportStatusEl.textContent = errMsg;
 		statusInfo.textContent = errMsg;
 	} finally {
@@ -1400,38 +1343,18 @@ exportDownloadBtn.addEventListener('click', () => {
 });
 syncExportOptionVisibility();
 
-async function exportExchangeFormat(fmt: 'musicxml' | 'abc' | 'mid'): Promise<void> {
+async function exportExchangeFormat(fmt: ExchangeFormat): Promise<void> {
 	const currentProject = getCurrentProject();
 	if (!currentProject) {
 		statusInfo.textContent = '目前沒有可匯出的樂譜專案';
 		return;
 	}
-	const baseName = currentProject.meta.title?.trim() || 'score';
 	try {
-		if (fmt === 'musicxml') {
-			const { projectToMusicXml } = await import('./musicxml');
-			const xml = projectToMusicXml(currentProject);
-			const fname = `${baseName}.musicxml`;
-			triggerBlobDownload(
-				new Blob([xml], { type: 'application/vnd.recordare.musicxml+xml;charset=utf-8' }),
-				fname,
-			);
-			statusInfo.textContent = `已匯出 MusicXML：${fname}`;
-			return;
-		}
-		if (fmt === 'abc') {
-			const { projectToFullAbc } = await import('./abc');
-			const abcText = projectToFullAbc(currentProject, { jianpuDirective: exportAbcJianpuChk.checked });
-			const fname = `${baseName}.abc`;
-			triggerBlobDownload(new Blob([abcText], { type: 'text/plain;charset=utf-8' }), fname);
-			statusInfo.textContent = `已匯出 ABC：${fname}`;
-			return;
-		}
-		const { projectToMidiBytes } = await import('./midi');
-		const bytes = projectToMidiBytes(currentProject);
-		const fname = `${baseName}.mid`;
-		triggerBlobDownload(new Blob([new Uint8Array(bytes)], { type: 'audio/midi' }), fname);
-		statusInfo.textContent = `已匯出 MIDI：${fname}`;
+		const { blob, filename, formatLabel } = await exportExchangeScore(currentProject, fmt, {
+			abcJianpuDirective: exportAbcJianpuChk.checked,
+		});
+		triggerBlobDownload(blob, filename);
+		statusInfo.textContent = `已匯出 ${formatLabel}：${filename}`;
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
 		statusInfo.textContent = `匯出失敗：${msg}`;

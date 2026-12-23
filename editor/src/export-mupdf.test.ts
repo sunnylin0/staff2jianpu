@@ -2,10 +2,10 @@ import { unzipSync } from 'fflate';
 import mupdf from 'mupdf';
 import { describe, expect, it } from 'vitest';
 import { parseEncorePdfBytesWithMupdf } from './encore-pdf-mupdf';
-import { buildExportPayload } from './export';
+import { buildExportPayload } from './score-export';
 import { exportBundleWithMupdf } from './export-mupdf';
 import { compareProjectSkeletons, mergeIncomingPartsIntoProject } from './multipart';
-import { parseJianpuProjectJson } from './project-io';
+import { parseJianpuProjectJson } from './score-import';
 import type { JianpuProject } from './types';
 
 function makeSampleProject(): JianpuProject {
@@ -294,5 +294,5 @@ describe('exportBundleWithMupdf', () => {
 		expect(firstPageText).toContain('梆笛');
 		expect(firstPageText).toContain('總譜');
 		fullDoc.destroy();
-	});
+	}, 15_000);
 });

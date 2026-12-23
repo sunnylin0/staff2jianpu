@@ -1,6 +1,6 @@
 import { unzlibSync, unzipSync, zlibSync } from 'fflate';
 import { compareProjectSkeletons, mergeIncomingPartsIntoProject } from './multipart';
-import { parseJianpuProjectJson } from './project-io';
+import { parseJianpuProjectJson } from './score-import';
 import { parseSvgXml, type SvgNode } from './svg-xml';
 import type { JianpuProject, Part } from './types';
 

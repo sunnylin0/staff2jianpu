@@ -1,8 +1,8 @@
-import type { ExportRequestPayload } from './export';
 import type { FontAssets } from './export-mupdf';
+import type { ExportRequestPayload } from './score-export';
 import type { JianpuProject } from './types';
 
-export type ExportWorkerRequest =
+export type MupdfWorkerRequest =
 	| {
 			kind?: 'export';
 			id: number;
@@ -17,7 +17,7 @@ export type ExportWorkerRequest =
 			embeddedOnly?: boolean;
 	  };
 
-export type ExportWorkerResponse =
+export type MupdfWorkerResponse =
 	| { type: 'ready' }
 	| {
 			type: 'result';
@@ -41,8 +41,8 @@ export type ExportWorkerResponse =
 	  };
 
 interface WorkerScopeLike {
-	onmessage: ((ev: MessageEvent<ExportWorkerRequest>) => void) | null;
-	postMessage(message: ExportWorkerResponse, transfer?: Transferable[]): void;
+	onmessage: ((ev: MessageEvent<MupdfWorkerRequest>) => void) | null;
+	postMessage(message: MupdfWorkerResponse, transfer?: Transferable[]): void;
 }
 
 const workerScope = globalThis as unknown as WorkerScopeLike;
@@ -105,7 +105,7 @@ async function fetchOptionalKaiFont(fontBaseUrl: string): Promise<Uint8Array | u
 }
 
 // 必須於模組頂層同步註冊 onmessage，避免動態載入 WASM 時錯過主執行緒傳入的訊息
-workerScope.onmessage = (ev: MessageEvent<ExportWorkerRequest>) => {
+workerScope.onmessage = (ev: MessageEvent<MupdfWorkerRequest>) => {
 	const msg = ev.data;
 	if (msg.kind === 'parsePdf') {
 		void (async () => {

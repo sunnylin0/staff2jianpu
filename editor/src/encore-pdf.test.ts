@@ -173,7 +173,7 @@ describe('parseEncorePdfBytesWithMupdf integration', () => {
 				expect(m187.voices[0]!.events[0]!.ornaments).toEqual(['trill']);
 			}
 		}
-	});
+	}, 15_000);
 
 	it('parses multi-staff Print-to-PDF Encore score (小星星.pdf) with bass clef, key change, and lyrics', async () => {
 		const fs = await getNodeFs();

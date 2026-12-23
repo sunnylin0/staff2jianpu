@@ -8,7 +8,7 @@ import {
 	type PdfDrawingExtract,
 	type PdfPageExtract,
 } from './encore-pdf';
-import { parseJianpuProjectJson } from './project-io';
+import { parseJianpuProjectJson } from './score-import';
 import type { JianpuProject } from './types';
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });

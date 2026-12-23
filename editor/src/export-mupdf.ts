@@ -7,7 +7,7 @@ import mupdf, {
 	type StrokeState,
 } from 'mupdf';
 import { EMBEDDED_PDF_FILENAME, injectProjectMetadataIntoSvg } from './embedded-project';
-import type { ExportFormat, ExportRequestItem, ExportRequestPayload } from './export';
+import type { ExportFormat, ExportRequestItem, ExportRequestPayload } from './score-export';
 import {
 	IDENTITY_AFFINE,
 	affineAvgScale,

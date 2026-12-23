@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildExportPayload, parseDownloadFilename } from './export';
+import { buildExportPayload, exportExchangeScore } from './score-export';
 import type { JianpuProject } from './types';
 
 function makeMultiPartProject(): JianpuProject {
@@ -77,7 +77,7 @@ function makeMultiPartProject(): JianpuProject {
 	};
 }
 
-describe('buildExportPayload', () => {
+describe('score-export', () => {
 	it('builds clean print SVGs for current part without selection or beat-error highlights', () => {
 		const proj = makeMultiPartProject();
 		const payload = buildExportPayload(proj, 1, {
@@ -137,14 +137,18 @@ describe('buildExportPayload', () => {
 		expect(svg).toContain('viewBox="0 0 1191 842"');
 	});
 
-	it('parses UTF-8 and ASCII filenames from Content-Disposition', () => {
-		expect(
-			parseDownloadFilename(
-				'attachment; filename="____.pdf"; filename*=UTF-8\'\'%E7%B9%81%E8%8A%B1.pdf',
-				'fallback.pdf',
-			),
-		).toBe('繁花.pdf');
-		expect(parseDownloadFilename('attachment; filename="score.zip"', 'fallback.zip')).toBe('score.zip');
-		expect(parseDownloadFilename(null, 'fallback.png')).toBe('fallback.png');
-	});
+	it('exports MusicXML, ABC (with optional %%jianpu 1), and MIDI exchange blobs', async () => {
+		const proj = makeMultiPartProject();
+		const xmlRes = await exportExchangeScore(proj, 'musicxml');
+		expect(xmlRes.filename).toBe('繁花.musicxml');
+		expect(await xmlRes.blob.text()).toContain('<score-partwise');
+
+		const abcRes = await exportExchangeScore(proj, 'abc', { abcJianpuDirective: true });
+		expect(abcRes.filename).toBe('繁花.abc');
+		expect(await abcRes.blob.text()).toContain('%%jianpu 1');
+
+		const midiRes = await exportExchangeScore(proj, 'mid');
+		expect(midiRes.filename).toBe('繁花.mid');
+		expect(midiRes.blob.size).toBeGreaterThan(20);
+	}, 15_000);
 });

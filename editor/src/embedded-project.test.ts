@@ -11,7 +11,7 @@ import {
 	extractEmbeddedProjectFromPdfBytesWithMupdf,
 	parseEncorePdfBytesWithMupdf,
 } from './encore-pdf-mupdf';
-import { buildExportPayload } from './export';
+import { buildExportPayload } from './score-export';
 import { exportBundleWithMupdf } from './export-mupdf';
 import type { JianpuProject } from './types';
 

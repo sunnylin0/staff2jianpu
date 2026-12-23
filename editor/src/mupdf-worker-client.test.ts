@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ExportRequestPayload } from './export';
+import type { ExportRequestPayload } from './score-export';
 
 function makeDummyPayload(): ExportRequestPayload {
 	return {
@@ -11,13 +11,13 @@ function makeDummyPayload(): ExportRequestPayload {
 	};
 }
 
-describe('runBrowserExport worker handshake', () => {
+describe('mupdf-worker-client handshake', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.resetModules();
 	});
 
-	it('waits for worker ready signal before sending export request so async module init never drops messages', async () => {
+	it('waits for worker ready signal before sending export and PDF import requests', async () => {
 		const postedBeforeReady: unknown[] = [];
 		const postedAfterReady: unknown[] = [];
 		let isReady = false;
@@ -34,12 +34,25 @@ describe('runBrowserExport worker handshake', () => {
 				}, 25);
 			}
 
-			postMessage(msg: { id: number }): void {
+			postMessage(msg: { id: number; kind?: string }): void {
 				if (!isReady) {
 					postedBeforeReady.push(msg);
 					return;
 				}
 				postedAfterReady.push(msg);
+				if (msg.kind === 'parsePdf') {
+					setTimeout(() => {
+						this.onmessage?.({
+							data: {
+								type: 'pdfResult',
+								id: msg.id,
+								ok: true,
+								project: null,
+							},
+						} as MessageEvent);
+					}, 5);
+					return;
+				}
 				const buf = new Uint8Array([37, 80, 68, 70]).buffer;
 				setTimeout(() => {
 					this.onmessage?.({
@@ -61,12 +74,14 @@ describe('runBrowserExport worker handshake', () => {
 		vi.stubGlobal('Worker', FakeWorker);
 		vi.stubGlobal('window', { location: { href: 'http://127.0.0.1:4173/' } });
 
-		const { runBrowserExport } = await import('./export-client');
-		const res = await runBrowserExport(makeDummyPayload());
+		const { runMupdfExport, runMupdfEmbeddedPdfImport } = await import('./mupdf-worker-client');
+		const res = await runMupdfExport(makeDummyPayload());
+		const pdfRes = await runMupdfEmbeddedPdfImport(new Uint8Array([1, 2, 3]), 'empty.pdf');
 
 		expect(postedBeforeReady).toHaveLength(0);
-		expect(postedAfterReady).toHaveLength(1);
+		expect(postedAfterReady).toHaveLength(2);
 		expect(res.filename).toBe('主旋律.pdf');
 		expect(res.blob.type).toBe('application/pdf');
+		expect(pdfRes).toBeNull();
 	});
 });

@@ -1,10 +1,12 @@
 import { sliceProjectForParts } from './embedded-project';
 import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
+import { runMupdfExport, type BrowserExportResult } from './mupdf-worker-client';
 import type { JianpuProject } from './types';
 
 export type ExportFormat = 'pdf' | 'png' | 'jpg' | 'svg';
 export type ExportDpi = 150 | 300 | 600;
 export type ExportScope = 'current' | 'all' | 'score';
+export type ExchangeFormat = 'musicxml' | 'abc' | 'mid';
 
 export interface ExportOptions {
 	format: ExportFormat;
@@ -28,6 +30,12 @@ export interface ExportRequestPayload {
 	svgOutline: boolean;
 	archiveName: string;
 	items: ExportRequestItem[];
+}
+
+export interface ExchangeExportResult {
+	blob: Blob;
+	filename: string;
+	formatLabel: string;
 }
 
 /** 依輸出選項為目前分部、全部分部或合併總譜產生無選取外框、無拍數紅底之乾淨印刷 SVG 頁面。 */
@@ -100,17 +108,50 @@ export function buildExportPayload(
 	};
 }
 
-/** 從 HTTP Content-Disposition 標頭解析 UTF-8 檔名，若缺漏則使用備援檔名。 */
-export function parseDownloadFilename(disposition: string | null, fallback: string): string {
-	if (!disposition) return fallback;
-	const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
-	if (utf8Match?.[1]) {
-		try {
-			return decodeURIComponent(utf8Match[1].trim());
-		} catch {
-			// 若解碼失敗則續試 ASCII filename
-		}
+/** 建立乾淨印刷 SVG 並透過共用 MuPDF WASM Worker 輸出 PDF／PNG／JPG／SVG（或 `.zip`）。 */
+export async function exportGraphicBundle(
+	project: JianpuProject,
+	currentPartIdx: number,
+	options: ExportOptions,
+	staffSvgsProvider?: (partIdx: number) => string[],
+): Promise<BrowserExportResult> {
+	const payload = buildExportPayload(project, currentPartIdx, options, staffSvgsProvider);
+	if (payload.items.length === 0) {
+		throw new Error('目前沒有可輸出的分部頁面');
 	}
-	const asciiMatch = /filename="([^"]+)"/i.exec(disposition);
-	return asciiMatch?.[1]?.trim() || fallback;
+	return runMupdfExport(payload);
+}
+
+/** 動態載入對應交換格式模組（不將 abcjs 拉入主程式），將 `JianpuProject` 轉為 MusicXML、ABC 或 MIDI 位元組。 */
+export async function exportExchangeScore(
+	project: JianpuProject,
+	fmt: ExchangeFormat,
+	options?: { abcJianpuDirective?: boolean },
+): Promise<ExchangeExportResult> {
+	const baseName = project.meta.title?.trim() || 'score';
+	if (fmt === 'musicxml') {
+		const { projectToMusicXml } = await import('./musicxml');
+		const xml = projectToMusicXml(project);
+		return {
+			blob: new Blob([xml], { type: 'application/vnd.recordare.musicxml+xml;charset=utf-8' }),
+			filename: `${baseName}.musicxml`,
+			formatLabel: 'MusicXML',
+		};
+	}
+	if (fmt === 'abc') {
+		const { projectToFullAbc } = await import('./abc');
+		const abcText = projectToFullAbc(project, { jianpuDirective: Boolean(options?.abcJianpuDirective) });
+		return {
+			blob: new Blob([abcText], { type: 'text/plain;charset=utf-8' }),
+			filename: `${baseName}.abc`,
+			formatLabel: 'ABC',
+		};
+	}
+	const { projectToMidiBytes } = await import('./midi');
+	const bytes = projectToMidiBytes(project);
+	return {
+		blob: new Blob([new Uint8Array(bytes)], { type: 'audio/midi' }),
+		filename: `${baseName}.mid`,
+		formatLabel: 'MIDI',
+	};
 }
