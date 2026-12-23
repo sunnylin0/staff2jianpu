@@ -1,5 +1,7 @@
 # 0003. Encore 原生 `.enc` 直接於瀏覽器端解析並與 Encore PDF 雙軌共存
 
+> Status: accepted（現況補充：Encore PDF 已於前端透過 `editor/src/encore-pdf.ts`／`encore-pdf-mupdf.ts` 在 Web Worker 內完成瀏覽器端原生解析；Python 端 `staff2jianpu/parse.py` 與 `project.py` 繼續保留供 `轉簡譜.py` CLI 與跨語言對齊測試基準 `tests/test_encore_parity.py` 使用）
+
 Encore 原生 `.enc` 檔直接於瀏覽器端以 TypeScript 解析為 **專案檔**，而 Encore PDF 第一階段仍維持由本機 Python 解析；`.enc` 匯入保留多 **聲部**、顫音與 **倚音**，並依 **全曲小節骨架** 自動補齊 **隱藏譜表** 休止。
 
 ## Considered Options
