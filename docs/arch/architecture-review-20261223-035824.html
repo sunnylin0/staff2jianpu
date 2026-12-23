@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Architecture review for staff2jianpu</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+      mermaid.initialize({ startOnLoad: true, theme: 'neutral', securityLevel: 'loose' });
+    </script>
+    <style>
+      .seam-dashed {
+        border-style: dashed;
+      }
+      .leak-border {
+        border-color: #dc2626;
+      }
+      .deep-module {
+        background: linear-gradient(135deg, #0f172a, #1e293b);
+        color: #f8fafc;
+      }
+      .mod-label {
+        font-size: 0.7rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-slate-900 font-sans antialiased">
+    <main class="max-w-5xl mx-auto px-6 py-12 space-y-10">
+      <header class="border-b border-slate-200 pb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p class="mod-label text-slate-500">Architecture Review</p>
+          <h1 class="text-3xl font-serif font-bold tracking-tight text-slate-900">staff2jianpu</h1>
+          <p class="text-sm text-slate-500 mt-1">2026-12-23 · HEAD 89f6d45</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-4 py-2.5">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-4 h-3 border border-slate-400 bg-white inline-block rounded-sm"></span>
+            Module
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-4 h-0 border-t-2 border-dashed border-slate-500 inline-block"></span>
+            Seam
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-4 h-0 border-t-2 border-red-600 inline-block"></span>
+            Leakage
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-4 h-3 bg-slate-900 border-2 border-slate-700 inline-block rounded-sm"></span>
+            Deep module
+          </span>
+        </div>
+      </header>
+
+      <section id="candidates" class="space-y-10">
+        <!-- Candidate 1: Hand-built boxes-and-arrows -->
+        <article id="c1" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="text-xl font-serif font-bold text-slate-900">
+              1. 深化編輯器互動核心：消除 main.ts 狀態機與 SVG 屬性雙邊洩漏
+            </h2>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800">Strong</span>
+              <span class="px-2.5 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-700">local-substitutable</span>
+            </div>
+          </div>
+
+          <p class="font-mono text-xs text-slate-600">
+            editor/src/main.ts (2,948 行) · editor/src/jianpu.ts (2,703 行) · editor/src/editor.ts (1,499 行)
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4 h-[320px] flex flex-col justify-between relative">
+              <div class="mod-label text-slate-500">Before · Shallow &amp; Leaky</div>
+              <div class="relative flex-1 flex flex-col justify-around py-2">
+                <div class="flex justify-between items-center gap-3">
+                  <div class="border border-slate-400 bg-white rounded px-3 py-2 w-44">
+                    <div class="mod-label text-slate-500">Module</div>
+                    <div class="font-semibold text-sm">jianpu.ts</div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">手寫 data-select-* / at0-x</div>
+                  </div>
+                  <div class="flex-1 flex flex-col items-center">
+                    <svg viewBox="0 0 120 36" class="w-full h-9">
+                      <line x1="2" y1="12" x2="114" y2="12" stroke="#dc2626" stroke-width="2" />
+                      <polygon points="118,12 110,8 110,16" fill="#dc2626" />
+                      <line x1="118" y1="26" x2="6" y2="26" stroke="#dc2626" stroke-width="2" stroke-dasharray="3 2" />
+                      <polygon points="2,26 10,22 10,30" fill="#dc2626" />
+                    </svg>
+                    <span class="text-[10px] font-mono text-red-700">DOM attr leakage</span>
+                  </div>
+                  <div class="border-2 border-red-500 bg-red-50/40 rounded px-3 py-2 w-48">
+                    <div class="mod-label text-red-700">God Module</div>
+                    <div class="font-semibold text-sm">main.ts</div>
+                    <div class="text-[11px] text-slate-600 mt-0.5">pointer drag / inline / menu / keys / play</div>
+                  </div>
+                </div>
+                <div class="border border-slate-300 bg-white rounded px-3 py-2 text-xs text-slate-600 flex justify-between">
+                  <span><strong class="text-slate-800">editor.ts</strong>：純指令（可測）</span>
+                  <span class="text-red-600 font-medium">互動邏輯無 locality、無法單測</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4 h-[320px] flex flex-col justify-between">
+              <div class="mod-label text-emerald-700">After · Deep Module Behind Slim Seam</div>
+              <div class="flex-1 flex flex-col justify-between py-2 gap-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="border border-slate-400 bg-white rounded px-3 py-2 flex-1">
+                    <div class="mod-label text-slate-500">Thin Adapter</div>
+                    <div class="font-semibold text-sm">main.ts + CanvasHost</div>
+                    <div class="text-[11px] text-slate-500">僅轉接 DOM 事件與對話框</div>
+                  </div>
+                  <div class="border border-slate-400 bg-white rounded px-3 py-2 flex-1">
+                    <div class="mod-label text-slate-500">Shared Codec</div>
+                    <div class="font-semibold text-sm">SelectionCodec</div>
+                    <div class="text-[11px] text-slate-500">統一 data-select-* 契約</div>
+                  </div>
+                </div>
+                <div class="border-t-2 seam-dashed border-slate-500 text-center -my-1">
+                  <span class="bg-stone-50 px-2 text-[10px] font-mono text-slate-600">Seam: WorkspaceController Interface</span>
+                </div>
+                <div class="deep-module border-2 border-slate-700 rounded-lg p-3.5 shadow">
+                  <div class="mod-label text-emerald-300">Deep Module</div>
+                  <div class="font-semibold text-base">WorkspaceController + editor.ts</div>
+                  <div class="grid grid-cols-2 gap-1.5 mt-2 text-[11px] text-slate-300">
+                    <div class="bg-slate-800/80 rounded px-2 py-1">選取與 Shift 多選狀態</div>
+                    <div class="bg-slate-800/80 rounded px-2 py-1">拖曳座標換算 (Alt/單點)</div>
+                    <div class="bg-slate-800/80 rounded px-2 py-1">右鍵可用性／快捷鍵派發</div>
+                    <div class="bg-slate-800/80 rounded px-2 py-1">歌詞跳格／播放游標同步</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-sm space-y-1.5">
+            <p><strong class="text-slate-800">Problem：</strong><span class="font-mono text-xs">editor.ts</span> 只承載純命令，真正的拖曳換算、行內歌詞跳格、右鍵條件與 <span class="font-mono text-xs">jianpu.ts</span> 屬性反解析全散落在 <span class="font-mono text-xs">main.ts</span>，缺乏 locality 且無法單測。</p>
+            <p><strong class="text-slate-800">Solution：</strong>將互動狀態機與選取屬性編解碼深化為單一深層 <span class="font-mono text-xs">module</span>，透過窄 <span class="font-mono text-xs">CanvasHost</span> <span class="font-mono text-xs">seam</span> 接回 <span class="font-mono text-xs">main.ts</span>。</p>
+            <ul class="list-disc list-inside text-slate-700 space-y-0.5 pt-1">
+              <li>Locality：互動與座標 bug 收斂一處</li>
+              <li>Tests cross the controller seam directly</li>
+              <li>Eliminate data-select-* string leakage</li>
+            </ul>
+          </div>
+        </article>
+
+        <!-- Candidate 2: Cross-section -->
+        <article id="c2" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="text-xl font-serif font-bold text-slate-900">
+              2. 折疊碎裂的 MuPDF Worker 與專案匯入／匯出淺層管線
+            </h2>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800">Strong</span>
+              <span class="px-2.5 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-700">in-process</span>
+            </div>
+          </div>
+
+          <p class="font-mono text-xs text-slate-600">
+            editor/src/export.ts (117 行) · export-client.ts (144 行) · export-worker.ts (158 行) · project-io.ts (99 行) · main.ts
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4 h-[320px] flex flex-col justify-between">
+              <div class="mod-label text-slate-500">Before · 6 Thin Pass-through Bands</div>
+              <div class="space-y-1.5 my-auto">
+                <div class="h-9 border-l-4 border-red-500 bg-white rounded-r px-3 flex items-center justify-between text-xs shadow-sm">
+                  <span class="font-semibold">main.ts · parseScoreFileToProject</span>
+                  <span class="text-red-600">format switch leaks here</span>
+                </div>
+                <div class="h-9 border-l-4 border-amber-400 bg-white rounded-r px-3 flex items-center justify-between text-xs shadow-sm">
+                  <span class="font-semibold">project-io.ts</span>
+                  <span class="text-slate-500">3 shallow helpers (/api/project 漏驗證)</span>
+                </div>
+                <div class="h-9 border-l-4 border-red-500 bg-white rounded-r px-3 flex items-center justify-between text-xs shadow-sm">
+                  <span class="font-semibold">export.ts</span>
+                  <span class="text-red-600">1 live fn + dead parseDownloadFilename</span>
+                </div>
+                <div class="h-9 border-l-4 border-amber-400 bg-white rounded-r px-3 flex items-center justify-between text-xs shadow-sm">
+                  <span class="font-semibold">export-client.ts</span>
+                  <span class="text-slate-500">named export, also imports PDF</span>
+                </div>
+                <div class="h-9 border-l-4 border-slate-400 bg-white rounded-r px-3 flex items-center justify-between text-xs shadow-sm">
+                  <span class="font-semibold">export-worker.ts</span>
+                  <span class="text-slate-500">dispatches export &amp; parsePdf</span>
+                </div>
+                <div class="h-9 border-l-4 border-slate-600 bg-white rounded-r px-3 flex items-center justify-between text-xs shadow-sm">
+                  <span class="font-semibold">export-mupdf.ts / encore-pdf-mupdf.ts</span>
+                  <span class="text-slate-500">actual implementation</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4 h-[320px] flex flex-col justify-between">
+              <div class="mod-label text-emerald-700">After · 2 Deep Modules + Named Worker</div>
+              <div class="space-y-3 my-auto">
+                <div class="deep-module border-2 border-slate-700 rounded-lg p-3.5 shadow">
+                  <div class="mod-label text-emerald-300">Deep Module · Import</div>
+                  <div class="font-semibold text-sm">score-import.ts</div>
+                  <div class="text-[11px] text-slate-300 mt-1">
+                    統一格式辨識、JSON Schema 驗證（含 /api/project）、.enc/.pdf/.svg/.zip/MusicXML/ABC/MIDI 匯入
+                  </div>
+                </div>
+                <div class="border-t-2 seam-dashed border-slate-400 text-center">
+                  <span class="bg-stone-50 px-2 text-[10px] font-mono text-slate-600">Seam: mupdf-worker (renamed)</span>
+                </div>
+                <div class="deep-module border-2 border-slate-700 rounded-lg p-3.5 shadow">
+                  <div class="mod-label text-emerald-300">Deep Module · Export</div>
+                  <div class="font-semibold text-sm">export-mupdf.ts (absorbs export.ts)</div>
+                  <div class="text-[11px] text-slate-300 mt-1">
+                    收斂 payload 切片、圖檔輸出與內嵌資料寫入；刪除 export.ts 與死碼 parseDownloadFilename
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-sm space-y-1.5">
+            <p><strong class="text-slate-800">Problem：</strong><span class="font-mono text-xs">export.ts</span> 與 <span class="font-mono text-xs">project-io.ts</span> 過於 shallow（含死碼 <span class="font-mono text-xs">parseDownloadFilename</span>），而匯入分流與 Worker 命名又跨五個檔案來回滲漏。</p>
+            <p><strong class="text-slate-800">Solution：</strong>刪除淺層包裝，合併為職責對稱的匯入／匯出深層 <span class="font-mono text-xs">module</span>，並將共用 Worker 正名為 <span class="font-mono text-xs">mupdf-worker</span>。</p>
+            <ul class="list-disc list-inside text-slate-700 space-y-0.5 pt-1">
+              <li>Deletion test passes on export.ts</li>
+              <li>Interface shrinks to two clean seams</li>
+              <li>/api/project gains project-io schema validation</li>
+            </ul>
+          </div>
+        </article>
+
+        <!-- Candidate 3: Mermaid graph -->
+        <article id="c3" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="text-xl font-serif font-bold text-slate-900">
+              3. 下線零呼叫的 Python /api/export 鏡像輸出管線
+            </h2>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">Worth exploring</span>
+              <span class="px-2.5 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-700">ports &amp; adapters</span>
+            </div>
+          </div>
+
+          <p class="font-mono text-xs text-slate-600">
+            staff2jianpu/export.py (1,062 行) · server.py (L105–158) · editor/src/export-mupdf.ts (1,021 行)
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4 h-[320px] flex flex-col">
+              <div class="mod-label text-slate-500 mb-2">Before · 1,062-Line Dead Runtime Mirror</div>
+              <div class="flex-1 flex items-center justify-center bg-white rounded border border-slate-200 p-2 overflow-hidden">
+                <pre class="mermaid">
+flowchart TD
+  UI[Editor Export UI] --> WASM[export-mupdf.ts 1021 lines]
+  UI -.0 callers.-> API[server.py /api/export]
+  API --> PY[staff2jianpu/export.py 1062 lines]
+  TEST[test_export / test_server] --> API
+  WASM -.sync cost.-> PY
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class API,PY leak
+                </pre>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4 h-[320px] flex flex-col">
+              <div class="mod-label text-emerald-700 mb-2">After · Single Export Implementation</div>
+              <div class="flex-1 flex items-center justify-center bg-white rounded border border-slate-200 p-2 overflow-hidden">
+                <pre class="mermaid">
+flowchart TD
+  UI[Editor Export UI] --> WASM[export-mupdf.ts Deep Module]
+  SRV[server.py] --> DISK[dist/ + Disk .json API]
+  CLI[轉簡譜.py] --> PARSE[parse.py + render.py]
+  classDef deep fill:#0f172a,stroke:#334155,color:#f8fafc,stroke-width:2px;
+  class WASM deep
+                </pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-sm space-y-1.5">
+            <p><strong class="text-slate-800">Problem：</strong>自 <span class="font-mono text-xs">e0880df</span> 移除前端對 <span class="font-mono text-xs">/api/export</span> 的依賴後，<span class="font-mono text-xs">staff2jianpu/export.py</span> 僅剩測試呼叫，卻與 <span class="font-mono text-xs">export-mupdf.ts</span> 雙份鏡像維護 XML、字型降級與圓弧演算法。</p>
+            <p><strong class="text-slate-800">Solution：</strong>下線無人呼叫的 <span class="font-mono text-xs">/api/export</span> 與 <span class="font-mono text-xs">export.py</span>，讓圖檔輸出只保留單一深度 <span class="font-mono text-xs">module</span>（<span class="font-mono text-xs">export-mupdf.ts</span>）。</p>
+            <ul class="list-disc list-inside text-slate-700 space-y-0.5 pt-1">
+              <li>Leverage：SVG 轉 PDF/圖檔僅維護一處</li>
+              <li>刪除逾千行雙重實作</li>
+              <li>server.py 退回單純磁碟專案 adapter</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+            <strong>ADR 衝突警示：</strong>與 ADR-0001 及 ADR-0004 記載之「Python 雙軌輸出」衝突，但因 <span class="font-mono">e0880df</span> 後產品執行期已零呼叫 <span class="font-mono">/api/export</span>，值得重開 ADR 確認是否正式除役。
+          </div>
+        </article>
+
+        <!-- Candidate 4: Mass diagram -->
+        <article id="c4" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="text-xl font-serif font-bold text-slate-900">
+              4. 抽出共用 Encore 專案建構配接並對齊雙語解析規格夾具
+            </h2>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">Worth exploring</span>
+              <span class="px-2.5 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-700">ports &amp; adapters</span>
+            </div>
+          </div>
+
+          <p class="font-mono text-xs text-slate-600">
+            editor/src/encore-pdf.ts (1,777 行) · staff2jianpu/parse.py (814 行) · staff2jianpu/project.py (362 行)
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4 h-[320px] flex flex-col justify-between">
+              <div class="mod-label text-slate-500">Before · Wide Surface, Duplicated Semantics</div>
+              <div class="grid grid-cols-2 gap-3 my-auto items-end">
+                <div class="space-y-1">
+                  <div class="bg-red-100 border border-red-400 rounded-t px-2 py-2 text-[11px] font-semibold text-red-900">
+                    TS Interface + Project Build (Mixed)
+                  </div>
+                  <div class="bg-white border border-slate-400 rounded-b px-2 py-8 text-[11px] text-slate-700 text-center">
+                    encore-pdf.ts<br />(1,777 行混雜序列化)
+                  </div>
+                </div>
+                <div class="space-y-1">
+                  <div class="bg-red-100 border border-red-400 rounded-t px-2 py-2 text-[11px] font-semibold text-red-900">
+                    Py Interface (Mirror)
+                  </div>
+                  <div class="bg-white border border-slate-400 rounded-b px-2 py-6 text-[11px] text-slate-700 text-center">
+                    parse.py + project.py<br />(1,176 行對稱規則)
+                  </div>
+                </div>
+              </div>
+              <div class="text-[11px] text-red-700 text-center">兩份 Anastasia / MacRoman / 和弦規則無契約夾具鎖定</div>
+            </div>
+
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4 h-[320px] flex flex-col justify-between">
+              <div class="mod-label text-emerald-700">After · Parity Seam + Isolated Parser</div>
+              <div class="space-y-2.5 my-auto">
+                <div class="border-2 seam-dashed border-slate-500 bg-white rounded px-3 py-2 text-center">
+                  <div class="mod-label text-slate-600">Seam · Golden Parity Fixture</div>
+                  <div class="text-xs font-semibold">繁花 / 小星星 Py vs TS 輸出比對契約</div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="deep-module border-2 border-slate-700 rounded p-3 text-center">
+                    <div class="mod-label text-emerald-300">Deep Module</div>
+                    <div class="text-xs font-semibold mt-1">encore-pdf.ts</div>
+                    <div class="text-[10px] text-slate-300 mt-1">專注幾何重建，輸出純 measures</div>
+                  </div>
+                  <div class="deep-module border-2 border-slate-700 rounded p-3 text-center">
+                    <div class="mod-label text-emerald-300">Adapter</div>
+                    <div class="text-xs font-semibold mt-1">parse.py + project.py</div>
+                    <div class="text-[10px] text-slate-300 mt-1">CLI 保留軌（轉簡譜.py）</div>
+                  </div>
+                </div>
+              </div>
+              <div class="text-[11px] text-emerald-800 text-center">專案序列化移至共用建構器</div>
+            </div>
+          </div>
+
+          <div class="text-sm space-y-1.5">
+            <p><strong class="text-slate-800">Problem：</strong><span class="font-mono text-xs">encore-pdf.ts</span> 與 <span class="font-mono text-xs">parse.py/project.py</span> 雙語言並存且各自混雜專案檔組裝，缺少共用對齊夾具防範解析規則漂移。</p>
+            <p><strong class="text-slate-800">Solution：</strong>抽離 <span class="font-mono text-xs">measuresToProject</span> 至共用專案建構 <span class="font-mono text-xs">module</span>，並建立兩軌輸出一致性回歸測試 <span class="font-mono text-xs">seam</span>。</p>
+            <ul class="list-disc list-inside text-slate-700 space-y-0.5 pt-1">
+              <li>Two adapters justify the parity seam</li>
+              <li>Parser logic separates from project schema</li>
+              <li>Prevent silent Python/TS drift</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+            <strong>ADR 補充建議：</strong>ADR-0003 仍描述 Encore PDF 由 Python 解析；實作 <span class="font-mono">13a468c</span> 已完成瀏覽器端解析，建議更新 ADR-0003 狀態（CLI <span class="font-mono">轉簡譜.py</span> 保留）。
+          </div>
+        </article>
+
+        <!-- Candidate 5: Call-graph collapse -->
+        <article id="c5" class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="text-xl font-serif font-bold text-slate-900">
+              5. 統一純 XML 與專案建構預設，移除 jianpu.ts 轉匯 theory.ts 的淺層轉接
+            </h2>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">Worth exploring</span>
+              <span class="px-2.5 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-700">in-process</span>
+            </div>
+          </div>
+
+          <p class="font-mono text-xs text-slate-600">
+            editor/src/svg-xml.ts · musicxml.ts · jianpu.ts (L54–63) · enc.ts · encore-pdf.ts · abc-import.ts · midi.ts
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4 h-[320px] flex flex-col justify-between">
+              <div class="mod-label text-slate-500">Before · Duplicated Factories &amp; Pass-through</div>
+              <div class="space-y-2 my-auto text-xs">
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="border border-red-400 bg-white rounded p-2">
+                    <div class="font-semibold">svg-xml.ts</div>
+                    <div class="text-[11px] text-red-700">XML parser + geometry 混雜</div>
+                  </div>
+                  <div class="border border-red-400 bg-white rounded p-2">
+                    <div class="font-semibold">musicxml.ts</div>
+                    <div class="text-[11px] text-red-700">第二套 XML parser + decode</div>
+                  </div>
+                </div>
+                <div class="border border-amber-400 bg-white rounded p-2">
+                  <div class="font-semibold">5 個格式匯入器</div>
+                  <div class="text-[11px] text-slate-600">各寫一份 NoteEvent / Part / Ticks 預設</div>
+                </div>
+                <div class="border border-slate-400 bg-white rounded p-2 flex justify-between items-center">
+                  <span><strong>main.ts</strong> → <strong>jianpu.ts</strong> (L54–63 re-export)</span>
+                  <span class="text-red-600">→ theory.ts</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4 h-[320px] flex flex-col justify-between">
+              <div class="mod-label text-emerald-700">After · Collapsed Core Modules</div>
+              <div class="space-y-2.5 my-auto text-xs">
+                <div class="deep-module border-2 border-slate-700 rounded p-2.5">
+                  <div class="font-semibold">xml.ts（純無 DOM XML 核心）</div>
+                  <div class="text-[11px] text-slate-300">統一解析與實體解碼；svg-xml.ts 專注 SVG 幾何</div>
+                </div>
+                <div class="deep-module border-2 border-slate-700 rounded p-2.5">
+                  <div class="font-semibold">project-builder.ts</div>
+                  <div class="text-[11px] text-slate-300">統一 NoteEvent / EmptyMeasure / Part 預設與拍長換算</div>
+                </div>
+                <div class="border border-slate-400 bg-white rounded p-2 text-slate-700">
+                  <strong>main.ts</strong> 直接匯入 <strong>theory.ts</strong>（刪除 jianpu.ts 轉匯）
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-sm space-y-1.5">
+            <p><strong class="text-slate-800">Problem：</strong>前端同時存在兩套手寫 XML 解析器、五份重複的 <span class="font-mono text-xs">NoteEvent</span> 預設工廠，以及 <span class="font-mono text-xs">jianpu.ts</span> 純轉匯 <span class="font-mono text-xs">theory.ts</span> 造成的繞道。</p>
+            <p><strong class="text-slate-800">Solution：</strong>折疊出共用 <span class="font-mono text-xs">xml.ts</span> 與 <span class="font-mono text-xs">project-builder.ts</span> 深層 <span class="font-mono text-xs">module</span>，並讓呼叫端直連 <span class="font-mono text-xs">theory.ts</span>。</p>
+            <ul class="list-disc list-inside text-slate-700 space-y-0.5 pt-1">
+              <li>Leverage：新增 NoteEvent 欄位只改一處</li>
+              <li>Locality：XML 容錯與跳脫集中處理</li>
+              <li>Delete pass-through re-export in jianpu.ts</li>
+            </ul>
+          </div>
+        </article>
+      </section>
+
+      <section id="top-recommendation" class="rounded-xl border-2 border-emerald-700 bg-slate-900 text-slate-50 p-7 shadow-lg space-y-3">
+        <div class="mod-label text-emerald-400">Top Recommendation</div>
+        <h2 class="text-2xl font-serif font-bold">
+          優先處理：<a href="#c1" class="underline decoration-emerald-400 underline-offset-4 hover:text-emerald-300">候選 1 — 深化編輯器互動核心（WorkspaceController + SelectionCodec）</a>
+        </h2>
+        <p class="text-sm text-slate-300 leading-relaxed">
+          <span class="font-mono text-emerald-300">main.ts</span>（2,948 行）幾乎在每次功能與修補 commit 都承受高頻變動；先把互動狀態機與 SVG 選取契約深化為可測試的深層 <span class="font-mono text-emerald-300">module</span>（並順手搭配候選 2 清理碎裂匯出包裝），能立刻換取最大的 <span class="font-mono text-emerald-300">leverage</span> 與 <span class="font-mono text-emerald-300">locality</span>。
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

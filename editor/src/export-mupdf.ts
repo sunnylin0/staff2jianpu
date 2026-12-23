@@ -804,6 +804,10 @@ function buildSubsetPdfDocument(svgs: string[], resolver: MupdfFontResolver): PD
 	if (svgs.length === 0) {
 		throw new Error('至少需要一頁 SVG 才能輸出');
 	}
+	const parsedPages = svgs.map((svgText) => {
+		const root = parseSvgXml(svgText);
+		return { root, dimensions: parseSvgDimensions(root) };
+	});
 	const buf = new mupdf.Buffer();
 	const dw = new mupdf.DocumentWriter(buf, 'pdf', '');
 	let rawBytes: Uint8Array;
@@ -814,9 +818,8 @@ function buildSubsetPdfDocument(svgs: string[], resolver: MupdfFontResolver): PD
 			'font-family': 'Arial, sans-serif',
 			'font-size': '12',
 		};
-		for (const svgText of svgs) {
-			const root = parseSvgXml(svgText);
-			const [width, height] = parseSvgDimensions(root);
+		for (const { root, dimensions } of parsedPages) {
+			const [width, height] = dimensions;
 			const dev = dw.beginPage([0, 0, width, height]);
 			renderSvgNode(dev, root, baseStyle, IDENTITY_AFFINE, resolver);
 			dw.endPage();

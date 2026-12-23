@@ -15,7 +15,7 @@
 2. **UI 開關**：
    - 輸出圖檔面板提供預設勾選的 `#export-embed-project-chk`（`embedProject: boolean`，預設 `true`）；取消勾選時產出純圖檔，不寫入內嵌專案資料。
 3. **載體規格**：
-   - **PDF**：於 `mupdf` WASM（`export-mupdf.ts`）與 PyMuPDF（`staff2jianpu/export.py`）使用標準 PDF Embedded File，附件檔名固定為 `project.jianpu.json`（MIME `application/json`），內容為 UTF-8 JSON。
+   - **PDF**：於 `mupdf` WASM（`export-mupdf.ts`）使用標準 PDF Embedded File，附件檔名固定為 `project.jianpu.json`（MIME `application/json`），內容為 UTF-8 JSON。
    - **SVG**（一般 SVG 與 `svgOutline: true` 外框 SVG 皆同）：於根 `<svg>` 內插入 `<metadata><jianpu:project xmlns:jianpu="https://staff2jianpu.local/ns" encoding="deflate+base64" version="1">...</jianpu:project></metadata>`，內容為 UTF-8 JSON 經 `zlib` 壓縮後之 Base64 字串。
 4. **匯入與合併行為**：
    - **`.svg`**：解析 XML `<metadata>` 內的 `<jianpu:project>` 並解壓驗證為 `JianpuProject`；若無該中繼資料，明確拋錯提示「此 SVG 未包含本專案曲譜資料，無法匯入」。

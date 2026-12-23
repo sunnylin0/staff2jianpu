@@ -10,5 +10,5 @@
 ## Consequences
 
 - **所見即所得的資料邊界**：匯出「目前分部」或「合併總譜」時僅夾帶實際輸出的分部，不洩漏隱藏或未選出的分部；匯出「所有分部各自一份（`.zip`）」時，各檔夾帶各自的分部，重新匯入整個 `.zip` 則依相同骨架自動去重並合併回完整多分部 **專案檔**。
-- **雙端與匯出開關一致**：瀏覽器端 MuPDF WASM（`export-mupdf.ts`）與 Python 端 PyMuPDF（`staff2jianpu/export.py`）同步支援寫入內嵌資料，並於 UI 提供預設打勾的「內嵌可還原曲譜資料」開關以兼顧純印刷無中繼資料需求。
+- **單一匯出實作與匯出開關一致**：統一由瀏覽器端 MuPDF WASM（`export-mupdf.ts`）支援寫入內嵌資料（原同步維護之 Python `staff2jianpu/export.py` 已依 [ADR-0005](0005-browser-only-mupdf-export.md) 除役），並於 UI 提供預設打勾的「內嵌可還原曲譜資料」開關以兼顧純印刷無中繼資料需求。
 - **不涵蓋舊版 CLI 直出 PDF**：舊版 `轉簡譜.py`（未加 `--json`）透過 `render.py` 產生的簡譜 PDF 不寫入此結構，維持既有 CLI `--json` 雙軌分工。

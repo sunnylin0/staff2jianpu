@@ -13,8 +13,8 @@
 - `轉簡譜.py`：CLI 入口與批次轉換報告
 - `staff2jianpu/parse.py`：Encore PDF 解析（Distiller 與「列印成 PDF」兩種編碼、譜表大小換算、多行譜表系統、低／中音譜號）、`split_parts()`、`check()`、`UnsupportedScore`
 - `staff2jianpu/project.py`、`staff2jianpu/theory.py`：Encore 解析結果轉換為 `jianpu-project` `.json` 專案檔與共用調性計算
-- `staff2jianpu/export.py`、`staff2jianpu/render.py`：`export.py` 提供 Python 側 SVG → PDF/PNG/JPG/外框 SVG 轉換與專案內嵌（供 `server.py` `/api/export`）；`render.py` 僅供舊版 CLI 排版（見 ADR-0001）
-- `server.py`、`開啟簡譜編輯器.bat`：本機 HTTP 伺服器，提供 `dist/` 靜態網頁、磁碟 `.json` 讀寫 API（`/api/projects`、`/api/project`）與 `/api/export`；無後台時前端自動切入純靜態模式
+- `staff2jianpu/render.py`：僅供舊版 `轉簡譜.py` CLI 排版（見 ADR-0001、ADR-0005）
+- `server.py`、`開啟簡譜編輯器.bat`：本機 HTTP 伺服器，提供 `dist/` 靜態網頁與磁碟 `.json` 讀寫 API（`/api/projects`、`/api/project`）；無後台時前端自動切入純靜態模式
 - `editor/`：前端 TypeScript / Vite 簡譜編輯器（內含 MuPDF WASM 輸出與 Encore PDF 解析、`.enc`/MusicXML/ABC/MIDI/自產圖檔雙向轉換、總譜檢視；`editor/src/svg-xml.ts` 為共用無 DOM XML 解析器；`editor/scripts/inspect-layout.ts` 可跑 `pnpm run inspect:svg`）
 - `CODING_STANDARDS.md`：程式碼品質與領域排版不變量（執行 `/code-review` 時讀取）
 - `GLOSSARY.md`：領域詞彙，命名與文件用詞以此為準

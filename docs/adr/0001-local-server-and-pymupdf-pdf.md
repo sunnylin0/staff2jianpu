@@ -1,5 +1,7 @@
 # 0001. 第一階段採用本機 Python HTTP Server 與 PyMuPDF 處理檔案與圖檔輸出
 
+> Status: superseded on PDF/raster export by [ADR-0005](0005-browser-only-mupdf-export.md)（前端圖檔輸出已全面移轉至瀏覽器 MuPDF WASM；`server.py` 現專責本機磁碟 `.json` 專案檔讀寫與 `dist/` 服務，Python 側僅保留 `parse.py` 與舊版 CLI `render.py`）
+
 第一階段的 `簡譜編輯器.html` 由本機 Python 啟動微型 HTTP Server 開啟，透過本機 API 直接讀寫磁碟上的 `.json` 專案檔，並由後端 PyMuPDF 將前端排版好的 SVG 轉為內嵌子集化中文字型的 A4 PDF，以及一致的 PNG、JPG 與轉外框 SVG。
 
 ## Considered Options

@@ -152,29 +152,118 @@ describe('exportBundleWithMupdf', () => {
 		doc.destroy();
 	});
 
-	it('exports 300 dpi PNG and JPG rasters with expected dimensions', () => {
+	it('exports 150/300/600 dpi PNG and white-background JPG rasters with expected dimensions', () => {
 		const proj = makeSampleProject();
-		const pngPayload = buildExportPayload(proj, 0, {
-			format: 'png',
+		for (const [dpi, expectedW] of [
+			[150, 1240],
+			[300, 2480],
+			[600, 4959],
+		] as const) {
+			const pngRes = exportBundleWithMupdf(
+				buildExportPayload(proj, 0, {
+					format: 'png',
+					dpi,
+					svgOutline: false,
+					scope: 'current',
+					includeStaff: false,
+				}),
+			);
+			expect(pngRes.mime).toBe('image/png');
+			expect(Array.from(pngRes.data.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+			const pngImg = new mupdf.Image(pngRes.data);
+			expect(Math.abs(pngImg.getWidth() - expectedW)).toBeLessThanOrEqual(2);
+			pngImg.destroy();
+
+			const jpgRes = exportBundleWithMupdf(
+				buildExportPayload(proj, 0, {
+					format: 'jpg',
+					dpi,
+					svgOutline: false,
+					scope: 'current',
+					includeStaff: false,
+				}),
+			);
+			expect(jpgRes.mime).toBe('image/jpeg');
+			expect(Array.from(jpgRes.data.slice(0, 2))).toEqual([0xff, 0xd8]);
+			const jpgImg = new mupdf.Image(jpgRes.data);
+			expect(Math.abs(jpgImg.getWidth() - expectedW)).toBeLessThanOrEqual(2);
+			const jpgPix = jpgImg.toPixmap();
+			const jpgPixels = jpgPix.getPixels();
+			expect([jpgPixels[0], jpgPixels[1], jpgPixels[2]]).toEqual([255, 255, 255]);
+			jpgPix.destroy();
+			jpgImg.destroy();
+		}
+	}, 20_000);
+
+	it('renders compound paths, elliptical arcs, inline styles, and rgba opacity', () => {
+		const svgComplex = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+<rect x="0" y="0" width="200" height="200" style="fill:rgba(220,38,38,0.12);stroke:none" />
+<path d="M 10 10 L 40 10 L 40 40 Z M 60 60 A 20 20 0 0 1 100 60" style="fill:none;stroke:#111;stroke-width:1.2" />
+</svg>`;
+		const res = exportBundleWithMupdf({
+			format: 'pdf',
 			dpi: 300,
 			svgOutline: false,
-			scope: 'current',
-			includeStaff: false,
+			archiveName: 'complex',
+			items: [{ name: 'complex', svgs: [svgComplex] }],
 		});
-		const pngRes = exportBundleWithMupdf(pngPayload);
-		expect(pngRes.mime).toBe('image/png');
-		expect(Array.from(pngRes.data.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+		const doc = mupdf.Document.openDocument(res.data, 'application/pdf');
+		expect(doc.countPages()).toBe(1);
+		const pix = doc.loadPage(0).toPixmap(mupdf.Matrix.identity, mupdf.ColorSpace.DeviceRGB, false);
+		const pixels = pix.getPixels();
+		const off = 5 * pix.getStride() + 5 * pix.getNumberOfComponents();
+		expect(pixels[off]!).toBeGreaterThan(240);
+		expect(pixels[off + 1]!).toBeLessThan(240);
+		pix.destroy();
+		doc.destroy();
+	});
 
-		const jpgPayload = buildExportPayload(proj, 0, {
-			format: 'jpg',
-			dpi: 150,
-			svgOutline: false,
-			scope: 'current',
-			includeStaff: false,
-		});
-		const jpgRes = exportBundleWithMupdf(jpgPayload);
-		expect(jpgRes.mime).toBe('image/jpeg');
-		expect(Array.from(jpgRes.data.slice(0, 2))).toEqual([0xff, 0xd8]);
+	it('rejects empty items, empty svgs, invalid format/dpi, and malformed SVG', () => {
+		expect(() =>
+			exportBundleWithMupdf({
+				format: 'pdf',
+				dpi: 300,
+				svgOutline: false,
+				archiveName: 'empty',
+				items: [],
+			}),
+		).toThrow();
+		expect(() =>
+			exportBundleWithMupdf({
+				format: 'pdf',
+				dpi: 300,
+				svgOutline: false,
+				archiveName: 'empty-pages',
+				items: [{ name: 'p1', svgs: [] }],
+			}),
+		).toThrow();
+		expect(() =>
+			exportBundleWithMupdf({
+				format: 'webp' as 'pdf',
+				dpi: 300,
+				svgOutline: false,
+				archiveName: 'bad-fmt',
+				items: [{ name: 'p1', svgs: ['<svg viewBox="0 0 10 10"></svg>'] }],
+			}),
+		).toThrow();
+		expect(() =>
+			exportBundleWithMupdf({
+				format: 'png',
+				dpi: 96 as 300,
+				svgOutline: false,
+				archiveName: 'bad-dpi',
+				items: [{ name: 'p1', svgs: ['<svg viewBox="0 0 10 10"></svg>'] }],
+			}),
+		).toThrow();
+		expect(() =>
+			exportBundleWithMupdf({
+				format: 'pdf',
+				dpi: 300,
+				svgOutline: false,
+				archiveName: 'bad-svg',
+				items: [{ name: 'p1', svgs: ['<!DOCTYPE svg><not-svg></not-svg>'] }],
+			}),
+		).toThrow();
 	});
 
 	it('exports outlined SVG (no <text> elements) and plain SVG zip for scope=all', () => {
