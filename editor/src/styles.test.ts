@@ -7,6 +7,7 @@ import {
 	createStyleTemplate,
 	deleteStyleTemplateFromStorage,
 	listStyleTemplates,
+	parseFiniteInt,
 	parseFiniteNumber,
 	resolveLayout,
 	resolveStyles,
@@ -417,5 +418,14 @@ describe('Ticket 03 styles and layout domain', () => {
 			lineGap: -3.5,
 			lyricSpacing: 2.25,
 		});
+	});
+
+	it('parseFiniteInt 解析有限值並截斷小數，空值與非有限值回傳 null', () => {
+		expect(parseFiniteInt('0')).toBe(0);
+		expect(parseFiniteInt(' 14.9 ')).toBe(14);
+		expect(parseFiniteInt(-3.8)).toBe(-3);
+		expect(parseFiniteInt('')).toBeNull();
+		expect(parseFiniteInt('  ')).toBeNull();
+		expect(parseFiniteInt(Number.NaN)).toBeNull();
 	});
 });

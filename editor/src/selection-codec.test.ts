@@ -3,6 +3,7 @@ import type { EditorSelection } from './editor';
 import {
 	decodeSelectionFromElement,
 	isSelectionActive,
+	parseFiniteIntAttr,
 	selectionToDomSelectors,
 	wrapSelectableGroup,
 	type SelectableElementLike,
@@ -94,5 +95,17 @@ describe('selection-codec', () => {
 				range: [0, 1],
 			}),
 		).toHaveLength(2);
+	});
+
+	it('parseFiniteIntAttr 安全解析 DOM 屬性整數並拒絕無效字串', () => {
+		const root = parseSvgXml(
+			'<svg><g data-measure-no="12.7" data-zero="0" data-empty="" data-bad="x" /></svg>',
+		);
+		const adapter = makeElementAdapter(root.children[0]!);
+		expect(parseFiniteIntAttr(adapter, 'data-measure-no')).toBe(12);
+		expect(parseFiniteIntAttr(adapter, 'data-zero')).toBe(0);
+		expect(parseFiniteIntAttr(adapter, 'data-empty')).toBeNull();
+		expect(parseFiniteIntAttr(adapter, 'data-bad')).toBeNull();
+		expect(parseFiniteIntAttr(adapter, 'data-missing')).toBeNull();
 	});
 });

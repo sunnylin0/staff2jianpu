@@ -1,4 +1,5 @@
 import type { EditorSelection } from './editor';
+import { parseFiniteInt } from './styles';
 import type { MetaField } from './types';
 
 export interface SelectionEncodeOptions {
@@ -36,11 +37,18 @@ function escapeCssAttr(val: string): string {
 	return val.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
 }
 
-function parseFiniteIntAttr(el: Pick<SelectableElementLike, 'getAttribute'>, attr: string): number | null {
-	const raw = el.getAttribute(attr);
-	if (raw === null || raw === '') return null;
-	const n = Number(raw);
-	return Number.isFinite(n) ? Math.trunc(n) : null;
+/**
+ * 安全讀取 DOM 元素的指定整數屬性值；屬性缺失、空字串或非有限數值時回傳 `null`。
+ *
+ * @param el 目標可選取元素或類 DOM 介面
+ * @param attr 屬性名稱（如 `data-measure-no`）
+ * @returns 截斷後的整數或 `null`
+ */
+export function parseFiniteIntAttr(
+	el: Pick<SelectableElementLike, 'getAttribute'>,
+	attr: string,
+): number | null {
+	return parseFiniteInt(el.getAttribute(attr));
 }
 
 /** 解析元素所屬之分部索引（優先讀取自身或最近祖先 `[data-part-idx]`，否則退回 `fallbackPartIdx`）。 */

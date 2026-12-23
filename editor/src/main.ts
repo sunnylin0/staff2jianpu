@@ -34,6 +34,7 @@ import {
 } from './score-import';
 import {
 	decodeSelectionFromElement,
+	parseFiniteIntAttr,
 	resolvePartIndex,
 	selectionToDomSelectors,
 	syncSelectionHighlight,
@@ -421,13 +422,6 @@ function syncArticulationToolbarButtons(st: WorkspaceSnapshot): void {
 	artFermataBtn.classList.toggle('is-active', Boolean(ev?.articulations.includes('fermata')));
 }
 
-function parseFiniteInt(el: Element, attr: string): number | null {
-	const raw = el.getAttribute(attr);
-	if (raw === null || raw === '') return null;
-	const n = Number(raw);
-	return Number.isFinite(n) ? Math.trunc(n) : null;
-}
-
 function selectActivePartAndRefresh(nextPartIdx: number): void {
 	workspace.setActivePart(nextPartIdx);
 }
@@ -795,6 +789,50 @@ async function openProject(path: string): Promise<void> {
 	}
 }
 
+/**
+ * 統一管理確認型 `<dialog>` 的顯示、送出取值、取消／Esc 關閉與事件監聽器清理。
+ *
+ * @param dialog 目標 `<dialog>` 元素
+ * @param form 對話框內表單元素
+ * @param cancelBtn 取消按鈕
+ * @param onConfirm 送出時擷取回傳值的回呼函式
+ * @returns 確認回傳值，取消時回傳 `null`
+ */
+function runModalDialog<T>(
+	dialog: HTMLDialogElement,
+	form: HTMLFormElement,
+	cancelBtn: HTMLButtonElement,
+	onConfirm: () => T,
+): Promise<T | null> {
+	return new Promise((resolve) => {
+		let settled = false;
+		const cleanup = (): void => {
+			form.removeEventListener('submit', onSubmit);
+			cancelBtn.removeEventListener('click', onCancel);
+			dialog.removeEventListener('cancel', onCancel);
+		};
+		const onSubmit = (e: SubmitEvent): void => {
+			e.preventDefault();
+			if (settled) return;
+			settled = true;
+			cleanup();
+			dialog.close();
+			resolve(onConfirm());
+		};
+		const onCancel = (): void => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			if (dialog.open) dialog.close();
+			resolve(null);
+		};
+		form.addEventListener('submit', onSubmit);
+		cancelBtn.addEventListener('click', onCancel);
+		dialog.addEventListener('cancel', onCancel);
+		dialog.showModal();
+	});
+}
+
 function promptMidiImportDialog(
 	filename: string,
 	preview: MidiImportResult,
@@ -815,38 +853,14 @@ function promptMidiImportDialog(
 	midiKeySelect.value = String(preview.inferredKey);
 	midiQuantizeSelect.value = '16';
 
-	return new Promise((resolve) => {
-		let settled = false;
-		const cleanup = (): void => {
-			midiImportForm.removeEventListener('submit', onSubmit);
-			midiCancelBtn.removeEventListener('click', onCancel);
-			midiImportDialog.removeEventListener('cancel', onCancel);
+	return runModalDialog(midiImportDialog, midiImportForm, midiCancelBtn, () => {
+		const q = midiQuantizeSelect.value;
+		const quantize: MidiQuantizeUnit = q === '8' || q === '8t' ? q : '16';
+		const keyOverride = Number.parseInt(midiKeySelect.value, 10);
+		return {
+			quantize,
+			keyOverride: Number.isFinite(keyOverride) ? keyOverride : preview.inferredKey,
 		};
-		const onSubmit = (e: SubmitEvent): void => {
-			e.preventDefault();
-			if (settled) return;
-			settled = true;
-			cleanup();
-			midiImportDialog.close();
-			const q = midiQuantizeSelect.value;
-			const quantize: MidiQuantizeUnit = q === '8' || q === '8t' ? q : '16';
-			const keyOverride = Number.parseInt(midiKeySelect.value, 10);
-			resolve({
-				quantize,
-				keyOverride: Number.isFinite(keyOverride) ? keyOverride : preview.inferredKey,
-			});
-		};
-		const onCancel = (): void => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			if (midiImportDialog.open) midiImportDialog.close();
-			resolve(null);
-		};
-		midiImportForm.addEventListener('submit', onSubmit);
-		midiCancelBtn.addEventListener('click', onCancel);
-		midiImportDialog.addEventListener('cancel', onCancel);
-		midiImportDialog.showModal();
 	});
 }
 
@@ -867,7 +881,7 @@ async function parseScoreFileToProject(file: File): Promise<ParsedScoreImport | 
 	}
 }
 
-function promptSkeletonDiffDialog(filename: string, report: SkeletonDiffReport): Promise<boolean> {
+async function promptSkeletonDiffDialog(filename: string, report: SkeletonDiffReport): Promise<boolean> {
 	skeletonDiffSummary.textContent = `待匯入分部「${filename}」與目前全曲小節骨架（${report.baseMeasureCount} 小節）共有 ${report.differences.length} 項結構差異：`;
 	skeletonDiffList.replaceChildren();
 	for (const diff of report.differences.slice(0, 60)) {
@@ -881,33 +895,13 @@ function promptSkeletonDiffDialog(filename: string, report: SkeletonDiffReport):
 		skeletonDiffList.appendChild(li);
 	}
 
-	return new Promise((resolve) => {
-		let settled = false;
-		const cleanup = (): void => {
-			skeletonDiffForm.removeEventListener('submit', onSubmit);
-			skeletonDiffCancelBtn.removeEventListener('click', onCancel);
-			skeletonDiffDialog.removeEventListener('cancel', onCancel);
-		};
-		const onSubmit = (e: SubmitEvent): void => {
-			e.preventDefault();
-			if (settled) return;
-			settled = true;
-			cleanup();
-			skeletonDiffDialog.close();
-			resolve(true);
-		};
-		const onCancel = (): void => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			if (skeletonDiffDialog.open) skeletonDiffDialog.close();
-			resolve(false);
-		};
-		skeletonDiffForm.addEventListener('submit', onSubmit);
-		skeletonDiffCancelBtn.addEventListener('click', onCancel);
-		skeletonDiffDialog.addEventListener('cancel', onCancel);
-		skeletonDiffDialog.showModal();
-	});
+	const confirmed = await runModalDialog(
+		skeletonDiffDialog,
+		skeletonDiffForm,
+		skeletonDiffCancelBtn,
+		() => true,
+	);
+	return confirmed === true;
 }
 
 async function importLocalScoreFile(file: File): Promise<void> {
@@ -1736,7 +1730,7 @@ canvas.addEventListener('click', (e) => {
 		const svgX = metrics ? (e.clientX - metrics.rect.left) * metrics.scaleX : pageW * 0.5;
 		const svgY = metrics ? (e.clientY - metrics.rect.top) * metrics.scaleY : pageH * 0.5;
 		const measureGroup = target?.closest('.measure-group[data-measure-no]');
-		const mNo = measureGroup ? parseFiniteInt(measureGroup, 'data-measure-no') : null;
+		const mNo = measureGroup ? parseFiniteIntAttr(measureGroup, 'data-measure-no') : null;
 		const hitRect = measureGroup?.querySelector('rect');
 		const at0X = hitRect ? Number(hitRect.getAttribute('data-at0-x')) : Number.NaN;
 		const baselineY = hitRect ? Number(hitRect.getAttribute('data-baseline-y')) : Number.NaN;
@@ -1772,7 +1766,7 @@ canvas.addEventListener('contextmenu', (e) => {
 	const selectableEl = target?.closest('.selectable');
 	const hit = decodeSelectionFromElement(selectableEl ?? null, partIdx);
 	const group = target?.closest('[data-measure-no]');
-	const measureNo = group ? parseFiniteInt(group, 'data-measure-no') : null;
+	const measureNo = group ? parseFiniteIntAttr(group, 'data-measure-no') : null;
 	contextClientX = e.clientX;
 	contextClientY = e.clientY;
 	const opened = workspace.openContextMenu({ partIdx, measureNo, hit });

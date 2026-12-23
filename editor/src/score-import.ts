@@ -2,6 +2,7 @@ import { extractProjectsFromZipBytes, parseEmbeddedProjectFromSvg } from './embe
 import { parseEncToProject } from './enc';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import { runMupdfEmbeddedPdfImport, runMupdfPdfImport } from './mupdf-worker-client';
+import { DEFAULT_PROJECT_LAYOUT } from './project-builder';
 import type { JianpuProject, ProjectLayout } from './types';
 
 export type ScoreFileKind = 'enc' | 'pdf' | 'svg' | 'zip' | 'json' | 'abc' | 'musicxml' | 'midi';
@@ -26,12 +27,6 @@ export interface ScoreImportHost {
 	parsePdfBytes?: (bytes: Uint8Array, filename: string) => Promise<JianpuProject>;
 	parseEmbeddedPdfBytes?: (bytes: Uint8Array, filename: string) => Promise<JianpuProject | null>;
 }
-
-const DEFAULT_LAYOUT: ProjectLayout = {
-	paper: 'A4',
-	orientation: 'portrait',
-	lineBreakMode: 'source',
-};
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -93,10 +88,10 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 	const rawLayout = parsed['layout'];
 	const normalizedLayout: ProjectLayout = isRecord(rawLayout)
 		? {
-				...DEFAULT_LAYOUT,
+				...DEFAULT_PROJECT_LAYOUT,
 				...(rawLayout as Partial<ProjectLayout>),
 			}
-		: { ...DEFAULT_LAYOUT };
+		: { ...DEFAULT_PROJECT_LAYOUT };
 
 	return {
 		...(parsed as unknown as JianpuProject),

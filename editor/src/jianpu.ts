@@ -1245,59 +1245,56 @@ interface RenderMeasureSlotContext {
 	els: string[];
 }
 
-function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
+interface MeasureNoteScales {
+	fontSize: number;
+	noteScale: number;
+	noteColor: string;
+	dotRadius: number;
+	augRadius: number;
+	underlineWidth: number;
+	dashLen: number;
+	dashStroke: number;
+	halfDigit: number;
+	keyScaleAlter: number[];
+	ticksPerBeat: number;
+}
+
+/** 產生單一休止符 `0` 文字節點，供 `rest` 與二分／全休止符 `rest0` 共用。 */
+function renderRestZeroText(centerX: number, baselineY: number, noteStyle: ElementStyle): string {
+	return `<text x="${centerX.toFixed(1)}" y="${baselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(noteStyle)}>0</text>`;
+}
+
+/**
+ * 繪製單一小節左側標頭元素（段落標題、跳房線與數字、行中反覆線、段落內嵌調號與拍號變更），
+ * 並計算後續聲部音符群組的水平起始位移量。
+ *
+ * @param ctx 單小節渲染上下文
+ * @param measureNo 目標小節號
+ * @param noteScale 音符字級縮放比例
+ * @returns 聲部音符區的起始 X 位移量（相對於 `measureX0`）
+ */
+function renderMeasureSlotHeader(
+	ctx: RenderMeasureSlotContext,
+	measureNo: number,
+	noteScale: number,
+): number {
 	const {
-		project,
+		slot,
 		part,
 		partIndex,
-		slot,
-		st,
-		lyCfg,
 		measureX0,
 		measureWidth,
 		unit,
 		lineY,
-		lineHeight,
 		baselineY,
 		barTop,
 		barBottom,
-		pageIdx,
-		lineIdx,
+		st,
 		selected,
-		invalidMeasures,
-		suppressLyrics = false,
 		showSectionVolta = true,
-		slurEndpoints,
-		pendingTieByPartVoice,
-		autoTieSeqRef,
 		els,
 	} = ctx;
-
 	const fontSize = st.note.size;
-	const noteScale = fontSize / DEFAULT_NOTE_SIZE;
-	const chordSize = st.chord.size;
-	const lyricSize = st.lyric.size;
-	const noteColor = svgColor(st.note.color);
-	const voiceGap = Math.max(fontSize * 2.55, chordSize * 2.2);
-	const dotRadius = Number((1 * noteScale).toFixed(2));
-	const augRadius = Number((1.1 * noteScale).toFixed(2));
-	const underlineWidth = Number((0.9 * noteScale).toFixed(2));
-	const dashLen = Number((3.5 * noteScale).toFixed(1));
-	const dashStroke = Number((1.2 * noteScale).toFixed(2));
-
-	const measureNo = slot.globalMeasure.no;
-	const effectiveKey = resolveJianpuKey(part, measureNo, slot.globalMeasure.key);
-	const hitTop = Math.min(barTop, lineY);
-	const hitHeight = Math.max(barBottom - hitTop, lineHeight);
-	const isInvalid = Boolean(invalidMeasures?.has(measureNo));
-	const rectFillAttr = isInvalid
-		? 'fill="rgba(209, 36, 47, 0.08)" stroke="#d1242f" stroke-width="0.9" stroke-dasharray="3 2"'
-		: 'fill="transparent"';
-	els.push(`<g class="measure-group${isInvalid ? ' measure-invalid' : ''}" data-measure-no="${measureNo}">`);
-	const hitRectIdx = els.length;
-	els.push(
-		`<rect x="${measureX0.toFixed(1)}" y="${hitTop.toFixed(1)}" width="${measureWidth.toFixed(1)}" height="${hitHeight.toFixed(1)}" ${rectFillAttr} />`,
-	);
 
 	if (showSectionVolta && slot.globalMeasure.section) {
 		const sectionY = Math.min(baselineY - fontSize - 20 * noteScale, lineY + st.section.size + 2);
@@ -1361,381 +1358,567 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		);
 		tokenOffset += 11 * unit;
 	}
+	return tokenOffset;
+}
 
-	const keyScaleAlter = keyAlter(effectiveKey);
-	const [tsBeats, tsBeatType] = slot.globalMeasure.time;
-	const ticksPerBeat = tsBeatType === 8 && tsBeats % 3 === 0 ? 288 : 192;
-	const halfDigit = fontSize * 0.32;
-	const availVoiceWidth = Math.max(12, measureWidth - tokenOffset - 4 * unit);
-	const eventCenterXByIdx = new Map<number, number>();
-	let maxSlotBottomY = baselineY + 8 * noteScale;
-
-	slot.voiceTokens.forEach((voiceToks, voiceIdx) => {
-		const rowBaselineY = baselineY + voiceIdx * voiceGap;
-		let tokenX = measureX0 + tokenOffset;
-		const prevAccByPitch = new Map<string, number>();
-		let onsetTicks = 0;
-		let tupletOrdinal = 0;
-		const placedNotes: PlacedNoteMeta[] = [];
-		let voiceBottomY = rowBaselineY + 8 * noteScale;
-		const tieKey = `${partIndex}:${voiceIdx}`;
-		const renderedRest0ArtEvents = new Set<number>();
-
-		const { centers: tokenCenters, widths: tokenWidths } = computeVoiceTokenLayout(
-			voiceToks,
-			tokenX,
-			availVoiceWidth,
-			fontSize,
-			chordSize,
-			lyricSize,
-			st.accidental.size,
-		);
-
-		voiceToks.forEach((token, tkIdx) => {
-			const tokenWidth = tokenWidths[tkIdx]!;
-			const centerX = tokenCenters[tkIdx]!;
-			if (token.kind === 'multi') {
-				const barLeftX = tokenX + 4;
-				const barRightX = tokenX + tokenWidth - 4;
-				els.push(
-					`<rect x="${barLeftX.toFixed(1)}" y="${(rowBaselineY - 6).toFixed(1)}" width="${Math.max(4, barRightX - barLeftX).toFixed(1)}" height="4" fill="${noteColor}" />`,
-				);
-				els.push(
-					`<line x1="${barLeftX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barLeftX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
-				);
-				els.push(
-					`<line x1="${barRightX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
-				);
-				els.push(
-					`<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="${noteColor}">${token.multiRest}</text>`,
-				);
-			} else if (token.kind === 'grace' && token.event) {
-				if (token.eventIndex !== undefined && (voiceIdx === 0 || !eventCenterXByIdx.has(token.eventIndex))) {
-					eventCenterXByIdx.set(token.eventIndex, centerX);
-				}
-				let nextMainX = centerX + Math.max(8, tokenWidth);
-				for (let j = tkIdx + 1; j < voiceToks.length; j += 1) {
-					if (voiceToks[j]?.kind === 'note') {
-						nextMainX = tokenCenters[j]!;
-						break;
-					}
-				}
-				const graceSvg = renderGraceTokenSvg(
-					centerX,
-					rowBaselineY,
-					fontSize,
-					token.event,
-					effectiveKey,
-					part,
-					nextMainX,
-					st.accidental,
-				);
-				if (token.eventIndex !== undefined) {
-					els.push(
-						wrapSelectableGroup(
-							graceSvg,
-							{
-								kind: 'pitch',
-								partIdx: partIndex,
-								measureNo,
-								voiceIdx,
-								eventIdx: token.eventIndex,
-								pitchIdx: 0,
-							},
-							selected,
-						),
-					);
-				} else {
-					els.push(graceSvg);
-				}
-			} else if (token.kind === 'rest0') {
-				const rest0Text = `<text x="${centerX.toFixed(1)}" y="${rowBaselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.note)}>0</text>`;
-				if (token.eventIndex !== undefined) {
-					if (voiceIdx === 0 && !eventCenterXByIdx.has(token.eventIndex)) {
-						eventCenterXByIdx.set(token.eventIndex, centerX);
-					}
-					els.push(
-						wrapSelectableGroup(
-							rest0Text,
-							{
-								kind: 'pitch',
-								partIdx: partIndex,
-								measureNo,
-								voiceIdx,
-								eventIdx: token.eventIndex,
-								pitchIdx: 0,
-							},
-							selected,
-						),
-					);
-					if (token.event && !renderedRest0ArtEvents.has(token.eventIndex)) {
-						renderedRest0ArtEvents.add(token.eventIndex);
-						const artRes = renderArticulationsAndTremolo(
-							centerX,
-							rowBaselineY - fontSize * 0.9,
-							token.event,
-							st.articulation,
-							{
-								partIdx: partIndex,
-								measureNo,
-								voiceIdx,
-								evIdx: token.eventIndex,
-								selected,
-							},
-						);
-						if (artRes.svg) els.push(artRes.svg);
-					}
-				} else {
-					els.push(rest0Text);
-				}
-			} else if (token.kind === 'dash') {
-				const dashY = rowBaselineY - fontSize * 0.35;
-				const dashLine = `<line x1="${(centerX - dashLen).toFixed(1)}" y1="${dashY.toFixed(1)}" x2="${(centerX + dashLen).toFixed(1)}" y2="${dashY.toFixed(1)}" stroke="${noteColor}" stroke-width="${dashStroke}" />`;
-				if (token.eventIndex !== undefined) {
-					els.push(
-						wrapSelectableGroup(
-							dashLine,
-							{
-								kind: 'pitch',
-								partIdx: partIndex,
-								measureNo,
-								voiceIdx,
-								eventIdx: token.eventIndex,
-								pitchIdx: 0,
-							},
-							selected,
-						),
-					);
-				} else {
-					els.push(dashLine);
-				}
-			} else if (token.event) {
-				const ev = token.event;
-				const evIdx = token.eventIndex ?? 0;
-				if (voiceIdx === 0 || !eventCenterXByIdx.has(evIdx)) eventCenterXByIdx.set(evIdx, centerX);
-				const underlineLevels = UNDERLINE_MAP[ev.duration];
-				const beatIndex = Math.floor(onsetTicks / ticksPerBeat);
-				let tupletKey: string | null = null;
-				if (ev.tuplet) {
-					tupletKey = ev.tuplet.id || `auto-${Math.floor(tupletOrdinal / ev.tuplet.actual)}`;
-					tupletOrdinal += 1;
-				}
-				onsetTicks += eventDurationTicks(ev, 192);
-
-				let topY = rowBaselineY - fontSize * 0.9;
-				let bottomLowDots = 0;
-
-				if (ev.type === 'rest') {
-					els.push(
-						wrapSelectableGroup(
-							`<text x="${centerX.toFixed(1)}" y="${rowBaselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.note)}>0</text>`,
-							{ kind: 'pitch', partIdx: partIndex, measureNo, voiceIdx, eventIdx: evIdx, pitchIdx: 0 },
-							selected,
-						),
-					);
-				} else {
-					let curNoteY = rowBaselineY;
-					let prevHighDots = 0;
-
-					const resolved = resolveEventDigits(
-						ev,
-						effectiveKey,
-						part.octaveBase,
-						part.octaveShift,
-						keyScaleAlter,
-						prevAccByPitch,
-					);
-					resolved.forEach(({ digit, accidentalText }, idx) => {
-						const toneStyle = idx === 0 ? st.note : st.chord;
-						const toneSize = toneStyle.size;
-						const toneColor = svgColor(toneStyle.color);
-
-						if (idx > 0) {
-							const extraGap = prevHighDots > 0 ? prevHighDots * 3.0 * noteScale + 1.5 : 0;
-							curNoteY -= toneSize * 1.08 + extraGap;
-						}
-
-						const pitchParts: string[] = [];
-						pitchParts.push(
-							`<text x="${centerX.toFixed(1)}" y="${curNoteY.toFixed(1)}" text-anchor="middle" ${styleAttrs(toneStyle)}>${digit.degree}</text>`,
-						);
-						if (accidentalText) {
-							const accSize =
-								idx === 0
-									? st.accidental.size
-									: Number((st.accidental.size * (toneSize / fontSize)).toFixed(1));
-							pitchParts.push(
-								`<text x="${(centerX - toneSize * 0.36).toFixed(1)}" y="${(curNoteY - toneSize * 0.24).toFixed(1)}" text-anchor="end" ${styleAttrs(st.accidental, accSize)}>${accidentalText}</text>`,
-							);
-						}
-						const highDots = Math.max(0, digit.octave);
-						for (let d = 0; d < highDots; d += 1) {
-							pitchParts.push(
-								`<circle cx="${centerX.toFixed(1)}" cy="${(curNoteY - toneSize * 0.88 - d * 2.8 * noteScale).toFixed(1)}" r="${dotRadius}" fill="${toneColor}" />`,
-							);
-						}
-						els.push(
-							wrapSelectableGroup(
-								pitchParts.join(''),
-								{ kind: 'pitch', partIdx: partIndex, measureNo, voiceIdx, eventIdx: evIdx, pitchIdx: idx },
-								selected,
-							),
-						);
-						topY = curNoteY - toneSize * 0.88 - highDots * 2.8 * noteScale;
-						prevHighDots = highDots;
-						if (digit.octave < 0 && idx === 0) bottomLowDots = -digit.octave;
-					});
-
-					for (let d = 0; d < bottomLowDots; d += 1) {
-						const dotY =
-							rowBaselineY + 2.5 * noteScale + underlineLevels * 2.6 * noteScale + d * 2.8 * noteScale;
-						els.push(
-							`<circle cx="${centerX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="${dotRadius}" fill="${noteColor}" />`,
-						);
-						voiceBottomY = Math.max(voiceBottomY, dotY + 2 * noteScale);
-					}
-				}
-
-				if (ev.dots > 0 && ev.duration !== '1' && ev.duration !== '2') {
-					els.push(
-						`<circle cx="${(centerX + fontSize * 0.45).toFixed(1)}" cy="${(rowBaselineY - fontSize * 0.32).toFixed(1)}" r="${augRadius}" fill="${noteColor}" />`,
-					);
-				}
-
-				const noteCtx: SelectableNoteCtx = {
-					partIdx: partIndex,
-					measureNo,
-					voiceIdx,
-					evIdx,
-					selected,
-				};
-				const artRes = renderArticulationsAndTremolo(centerX, topY, ev, st.articulation, noteCtx);
-				if (artRes.svg) els.push(artRes.svg);
-				topY = artRes.topY;
-
-				const techRes = renderTechniquesSvg(centerX, topY, ev, noteCtx);
-				if (techRes.svg) els.push(techRes.svg);
-				topY = techRes.topY;
-
-				const pendingKey = pendingTieByPartVoice.get(tieKey);
-				if (pendingKey && ev.type !== 'rest') {
-					const entry = slurEndpoints.get(pendingKey);
-					if (entry) {
-						entry.end = { pageIdx, lineIdx, x: centerX, y: topY, measureNo, voiceIdx, eventIdx: evIdx };
-					}
-					pendingTieByPartVoice.delete(tieKey);
-				}
-				if (ev.tieStart && ev.type !== 'rest') {
-					autoTieSeqRef.val += 1;
-					const rawId = `__tie_${autoTieSeqRef.val}`;
-					const scopedKey = `${partIndex}:${rawId}`;
-					slurEndpoints.set(scopedKey, {
-						partIdx: partIndex,
-						rawId,
-						start: { pageIdx, lineIdx, x: centerX, y: topY, measureNo, voiceIdx, eventIdx: evIdx },
-					});
-					pendingTieByPartVoice.set(tieKey, scopedKey);
-				}
-
-				for (const sid of ev.slurStart) {
-					const scopedKey = `${partIndex}:${sid}`;
-					const entry = slurEndpoints.get(scopedKey) ?? { partIdx: partIndex, rawId: sid };
-					entry.start = {
-						pageIdx,
-						lineIdx,
-						x: centerX,
-						y: topY - 2,
-						measureNo,
-						voiceIdx,
-						eventIdx: evIdx,
-					};
-					slurEndpoints.set(scopedKey, entry);
-				}
-				for (const sid of ev.slurEnd) {
-					const scopedKey = `${partIndex}:${sid}`;
-					const entry = slurEndpoints.get(scopedKey) ?? { partIdx: partIndex, rawId: sid };
-					entry.end = {
-						pageIdx,
-						lineIdx,
-						x: centerX,
-						y: topY - 2,
-						measureNo,
-						voiceIdx,
-						eventIdx: evIdx,
-					};
-					slurEndpoints.set(scopedKey, entry);
-				}
-
-				placedNotes.push({
-					centerX,
-					underlineLevels,
-					beatIndex,
-					isTuplet: Boolean(ev.tuplet),
-					tupletKey,
-					beam: ev.beam,
-				});
-			}
-			tokenX += tokenWidth;
-		});
-
-		const maxUnderlineLevels = Math.max(0, ...placedNotes.map((p) => p.underlineLevels));
-		for (let lv = 0; lv < maxUnderlineLevels; lv += 1) {
-			const uy = rowBaselineY + 2.5 * noteScale + lv * 2.6 * noteScale;
-			voiceBottomY = Math.max(voiceBottomY, uy + 2 * noteScale);
-			let idx = 0;
-			while (idx < placedNotes.length) {
-				const start = placedNotes[idx]!;
-				if (start.underlineLevels <= lv) {
-					idx += 1;
-					continue;
-				}
-				let endIdx = idx;
-				while (endIdx + 1 < placedNotes.length) {
-					const curItem = placedNotes[endIdx]!;
-					const nextItem = placedNotes[endIdx + 1]!;
-					if (nextItem.underlineLevels <= lv || !sameUnderlineGroup(curItem, nextItem)) {
-						break;
-					}
-					endIdx += 1;
-				}
-				const end = placedNotes[endIdx]!;
-				els.push(
-					`<line x1="${(start.centerX - halfDigit).toFixed(1)}" y1="${uy.toFixed(1)}" x2="${(end.centerX + halfDigit).toFixed(1)}" y2="${uy.toFixed(1)}" stroke="${noteColor}" stroke-width="${underlineWidth}" />`,
-				);
-				idx = endIdx + 1;
-			}
+/**
+ * 記錄並更新音符／和弦事件上的連結線（tie）與圓滑線（slur）端點座標。
+ */
+function trackEventTiesAndSlurs(params: {
+	ev: NoteEvent;
+	partIndex: number;
+	voiceIdx: number;
+	evIdx: number;
+	measureNo: number;
+	pageIdx: number;
+	lineIdx: number;
+	centerX: number;
+	topY: number;
+	slurEndpoints: Map<string, SlurTrackerEntry>;
+	pendingTieByPartVoice: Map<string, string>;
+	autoTieSeqRef: { val: number };
+}): void {
+	const {
+		ev,
+		partIndex,
+		voiceIdx,
+		evIdx,
+		measureNo,
+		pageIdx,
+		lineIdx,
+		centerX,
+		topY,
+		slurEndpoints,
+		pendingTieByPartVoice,
+		autoTieSeqRef,
+	} = params;
+	const tieKey = `${partIndex}:${voiceIdx}`;
+	const pendingKey = pendingTieByPartVoice.get(tieKey);
+	if (pendingKey && ev.type !== 'rest') {
+		const entry = slurEndpoints.get(pendingKey);
+		if (entry) {
+			entry.end = { pageIdx, lineIdx, x: centerX, y: topY, measureNo, voiceIdx, eventIdx: evIdx };
 		}
+		pendingTieByPartVoice.delete(tieKey);
+	}
+	if (ev.tieStart && ev.type !== 'rest') {
+		autoTieSeqRef.val += 1;
+		const rawId = `__tie_${autoTieSeqRef.val}`;
+		const scopedKey = `${partIndex}:${rawId}`;
+		slurEndpoints.set(scopedKey, {
+			partIdx: partIndex,
+			rawId,
+			start: { pageIdx, lineIdx, x: centerX, y: topY, measureNo, voiceIdx, eventIdx: evIdx },
+		});
+		pendingTieByPartVoice.set(tieKey, scopedKey);
+	}
 
-		let tupletIdx = 0;
-		while (tupletIdx < placedNotes.length) {
-			const first = placedNotes[tupletIdx]!;
-			if (!first.isTuplet || !first.tupletKey) {
-				tupletIdx += 1;
+	for (const sid of ev.slurStart) {
+		const scopedKey = `${partIndex}:${sid}`;
+		const entry = slurEndpoints.get(scopedKey) ?? { partIdx: partIndex, rawId: sid };
+		entry.start = { pageIdx, lineIdx, x: centerX, y: topY - 2, measureNo, voiceIdx, eventIdx: evIdx };
+		slurEndpoints.set(scopedKey, entry);
+	}
+	for (const sid of ev.slurEnd) {
+		const scopedKey = `${partIndex}:${sid}`;
+		const entry = slurEndpoints.get(scopedKey) ?? { partIdx: partIndex, rawId: sid };
+		entry.end = { pageIdx, lineIdx, x: centerX, y: topY - 2, measureNo, voiceIdx, eventIdx: evIdx };
+		slurEndpoints.set(scopedKey, entry);
+	}
+}
+
+/**
+ * 繪製單一聲部的八分／十六分等減時線群組與三連音括弧，並回傳更新後的聲部底部 Y 座標。
+ */
+function renderVoiceUnderlinesAndTuplets(params: {
+	placedNotes: PlacedNoteMeta[];
+	rowBaselineY: number;
+	initVoiceBottomY: number;
+	underlineLevelsLimit: number;
+	scales: MeasureNoteScales;
+	els: string[];
+}): number {
+	const { placedNotes, rowBaselineY, initVoiceBottomY, underlineLevelsLimit, scales, els } = params;
+	const { noteScale, noteColor, underlineWidth, halfDigit } = scales;
+	let voiceBottomY = initVoiceBottomY;
+
+	for (let lv = 0; lv < underlineLevelsLimit; lv += 1) {
+		const uy = rowBaselineY + 2.5 * noteScale + lv * 2.6 * noteScale;
+		voiceBottomY = Math.max(voiceBottomY, uy + 2 * noteScale);
+		let idx = 0;
+		while (idx < placedNotes.length) {
+			const start = placedNotes[idx]!;
+			if (start.underlineLevels <= lv) {
+				idx += 1;
 				continue;
 			}
-			let endIdx = tupletIdx;
-			while (endIdx + 1 < placedNotes.length && placedNotes[endIdx + 1]!.tupletKey === first.tupletKey) {
+			let endIdx = idx;
+			while (endIdx + 1 < placedNotes.length) {
+				const curItem = placedNotes[endIdx]!;
+				const nextItem = placedNotes[endIdx + 1]!;
+				if (nextItem.underlineLevels <= lv || !sameUnderlineGroup(curItem, nextItem)) {
+					break;
+				}
 				endIdx += 1;
 			}
-			const last = placedNotes[endIdx]!;
-			const tx0 = first.centerX - halfDigit;
-			const tx1 = last.centerX + halfDigit;
-			const ty = voiceBottomY + 4;
-			const midX = (tx0 + tx1) / 2;
+			const end = placedNotes[endIdx]!;
 			els.push(
-				`<path d="M ${tx0.toFixed(1)} ${(ty - 3).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5).toFixed(1)} M ${(midX + 5).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3).toFixed(1)}" fill="none" stroke="${noteColor}" stroke-width="0.7" />`,
+				`<line x1="${(start.centerX - halfDigit).toFixed(1)}" y1="${uy.toFixed(1)}" x2="${(end.centerX + halfDigit).toFixed(1)}" y2="${uy.toFixed(1)}" stroke="${noteColor}" stroke-width="${underlineWidth}" />`,
 			);
-			els.push(
-				`<text x="${midX.toFixed(1)}" y="${(ty + 2.5).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="8.5" font-style="italic" font-weight="700" fill="${noteColor}">3</text>`,
-			);
-			voiceBottomY = ty + 5;
-			tupletIdx = endIdx + 1;
+			idx = endIdx + 1;
+		}
+	}
+
+	let tupletIdx = 0;
+	while (tupletIdx < placedNotes.length) {
+		const first = placedNotes[tupletIdx]!;
+		if (!first.isTuplet || !first.tupletKey) {
+			tupletIdx += 1;
+			continue;
+		}
+		let endIdx = tupletIdx;
+		while (endIdx + 1 < placedNotes.length && placedNotes[endIdx + 1]!.tupletKey === first.tupletKey) {
+			endIdx += 1;
+		}
+		const last = placedNotes[endIdx]!;
+		const tx0 = first.centerX - halfDigit;
+		const tx1 = last.centerX + halfDigit;
+		const ty = voiceBottomY + 4;
+		const midX = (tx0 + tx1) / 2;
+		els.push(
+			`<path d="M ${tx0.toFixed(1)} ${(ty - 3).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5).toFixed(1)} M ${(midX + 5).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3).toFixed(1)}" fill="none" stroke="${noteColor}" stroke-width="0.7" />`,
+		);
+		els.push(
+			`<text x="${midX.toFixed(1)}" y="${(ty + 2.5).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="8.5" font-style="italic" font-weight="700" fill="${noteColor}">3</text>`,
+		);
+		voiceBottomY = ty + 5;
+		tupletIdx = endIdx + 1;
+	}
+
+	return voiceBottomY;
+}
+
+/**
+ * 繪製音符與和弦事件的簡譜數字、升降記號、高音點與低音點，回傳事件上方 `topY` 與更新後的聲部底部高度。
+ */
+function renderVoiceMainNoteDigits(params: {
+	ev: NoteEvent;
+	part: Part;
+	partIndex: number;
+	measureNo: number;
+	voiceIdx: number;
+	evIdx: number;
+	effectiveKey: number;
+	prevAccByPitch: Map<string, number>;
+	centerX: number;
+	rowBaselineY: number;
+	underlineLevels: number;
+	voiceBottomY: number;
+	st: ResolvedStyles;
+	scales: MeasureNoteScales;
+	selected: EditorSelection | null;
+	els: string[];
+}): { topY: number; voiceBottomY: number } {
+	const {
+		ev,
+		part,
+		partIndex,
+		measureNo,
+		voiceIdx,
+		evIdx,
+		effectiveKey,
+		prevAccByPitch,
+		centerX,
+		rowBaselineY,
+		underlineLevels,
+		st,
+		scales,
+		selected,
+		els,
+	} = params;
+	const { fontSize, noteScale, noteColor, dotRadius, keyScaleAlter } = scales;
+	let topY = rowBaselineY - fontSize * 0.9;
+	let voiceBottomY = params.voiceBottomY;
+
+	if (ev.type === 'rest') {
+		els.push(
+			wrapSelectableGroup(
+				renderRestZeroText(centerX, rowBaselineY, st.note),
+				{ kind: 'pitch', partIdx: partIndex, measureNo, voiceIdx, eventIdx: evIdx, pitchIdx: 0 },
+				selected,
+			),
+		);
+		return { topY, voiceBottomY };
+	}
+
+	let curNoteY = rowBaselineY;
+	let prevHighDots = 0;
+	let bottomLowDots = 0;
+
+	const resolved = resolveEventDigits(
+		ev,
+		effectiveKey,
+		part.octaveBase,
+		part.octaveShift,
+		keyScaleAlter,
+		prevAccByPitch,
+	);
+	resolved.forEach(({ digit, accidentalText }, idx) => {
+		const toneStyle = idx === 0 ? st.note : st.chord;
+		const toneSize = toneStyle.size;
+		const toneColor = svgColor(toneStyle.color);
+
+		if (idx > 0) {
+			const extraGap = prevHighDots > 0 ? prevHighDots * 3.0 * noteScale + 1.5 : 0;
+			curNoteY -= toneSize * 1.08 + extraGap;
 		}
 
-		maxSlotBottomY = Math.max(maxSlotBottomY, voiceBottomY);
+		const pitchParts: string[] = [];
+		pitchParts.push(
+			`<text x="${centerX.toFixed(1)}" y="${curNoteY.toFixed(1)}" text-anchor="middle" ${styleAttrs(toneStyle)}>${digit.degree}</text>`,
+		);
+		if (accidentalText) {
+			const accSize =
+				idx === 0 ? st.accidental.size : Number((st.accidental.size * (toneSize / fontSize)).toFixed(1));
+			pitchParts.push(
+				`<text x="${(centerX - toneSize * 0.36).toFixed(1)}" y="${(curNoteY - toneSize * 0.24).toFixed(1)}" text-anchor="end" ${styleAttrs(st.accidental, accSize)}>${accidentalText}</text>`,
+			);
+		}
+		const highDots = Math.max(0, digit.octave);
+		for (let d = 0; d < highDots; d += 1) {
+			pitchParts.push(
+				`<circle cx="${centerX.toFixed(1)}" cy="${(curNoteY - toneSize * 0.88 - d * 2.8 * noteScale).toFixed(1)}" r="${dotRadius}" fill="${toneColor}" />`,
+			);
+		}
+		els.push(
+			wrapSelectableGroup(
+				pitchParts.join(''),
+				{ kind: 'pitch', partIdx: partIndex, measureNo, voiceIdx, eventIdx: evIdx, pitchIdx: idx },
+				selected,
+			),
+		);
+		topY = curNoteY - toneSize * 0.88 - highDots * 2.8 * noteScale;
+		prevHighDots = highDots;
+		if (digit.octave < 0 && idx === 0) bottomLowDots = -digit.octave;
 	});
 
+	for (let d = 0; d < bottomLowDots; d += 1) {
+		const dotY = rowBaselineY + 2.5 * noteScale + underlineLevels * 2.6 * noteScale + d * 2.8 * noteScale;
+		els.push(
+			`<circle cx="${centerX.toFixed(1)}" cy="${dotY.toFixed(1)}" r="${dotRadius}" fill="${noteColor}" />`,
+		);
+		voiceBottomY = Math.max(voiceBottomY, dotY + 2 * noteScale);
+	}
+	return { topY, voiceBottomY };
+}
+
+/**
+ * 繪製單一小節內指定聲部的完整音符／休止符／數小節休止／倚音／延音線、表情與演奏記號，並繪出減時線與三連音。
+ *
+ * @returns 該聲部完成繪製後的底部 Y 座標
+ */
+function renderMeasureVoiceRow(params: {
+	voiceToks: Token[];
+	voiceIdx: number;
+	part: Part;
+	partIndex: number;
+	measureNo: number;
+	effectiveKey: number;
+	tokenX: number;
+	availVoiceWidth: number;
+	rowBaselineY: number;
+	pageIdx: number;
+	lineIdx: number;
+	st: ResolvedStyles;
+	scales: MeasureNoteScales;
+	selected: EditorSelection | null;
+	eventCenterXByIdx: Map<number, number>;
+	slurEndpoints: Map<string, SlurTrackerEntry>;
+	pendingTieByPartVoice: Map<string, string>;
+	autoTieSeqRef: { val: number };
+	els: string[];
+}): number {
+	const {
+		voiceToks,
+		voiceIdx,
+		part,
+		partIndex,
+		measureNo,
+		effectiveKey,
+		tokenX: initTokenX,
+		availVoiceWidth,
+		rowBaselineY,
+		pageIdx,
+		lineIdx,
+		st,
+		scales,
+		selected,
+		eventCenterXByIdx,
+		slurEndpoints,
+		pendingTieByPartVoice,
+		autoTieSeqRef,
+		els,
+	} = params;
+	const { fontSize, noteScale, noteColor, augRadius, dashLen, dashStroke, ticksPerBeat } = scales;
+	let tokenX = initTokenX;
+	const prevAccByPitch = new Map<string, number>();
+	let onsetTicks = 0;
+	let tupletOrdinal = 0;
+	const placedNotes: PlacedNoteMeta[] = [];
+	let voiceBottomY = rowBaselineY + 8 * noteScale;
+	const renderedRest0ArtEvents = new Set<number>();
+
+	const { centers: tokenCenters, widths: tokenWidths } = computeVoiceTokenLayout(
+		voiceToks,
+		tokenX,
+		availVoiceWidth,
+		fontSize,
+		st.chord.size,
+		st.lyric.size,
+		st.accidental.size,
+	);
+
+	voiceToks.forEach((token, tkIdx) => {
+		const tokenWidth = tokenWidths[tkIdx]!;
+		const centerX = tokenCenters[tkIdx]!;
+		if (token.kind === 'multi') {
+			const barLeftX = tokenX + 4;
+			const barRightX = tokenX + tokenWidth - 4;
+			els.push(
+				`<rect x="${barLeftX.toFixed(1)}" y="${(rowBaselineY - 6).toFixed(1)}" width="${Math.max(4, barRightX - barLeftX).toFixed(1)}" height="4" fill="${noteColor}" />`,
+			);
+			els.push(
+				`<line x1="${barLeftX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barLeftX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
+			);
+			els.push(
+				`<line x1="${barRightX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
+			);
+			els.push(
+				`<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="${noteColor}">${token.multiRest}</text>`,
+			);
+		} else if (token.kind === 'grace' && token.event) {
+			if (token.eventIndex !== undefined && (voiceIdx === 0 || !eventCenterXByIdx.has(token.eventIndex))) {
+				eventCenterXByIdx.set(token.eventIndex, centerX);
+			}
+			let nextMainX = centerX + Math.max(8, tokenWidth);
+			for (let j = tkIdx + 1; j < voiceToks.length; j += 1) {
+				if (voiceToks[j]?.kind === 'note') {
+					nextMainX = tokenCenters[j]!;
+					break;
+				}
+			}
+			const graceSvg = renderGraceTokenSvg(
+				centerX,
+				rowBaselineY,
+				fontSize,
+				token.event,
+				effectiveKey,
+				part,
+				nextMainX,
+				st.accidental,
+			);
+			if (token.eventIndex !== undefined) {
+				els.push(
+					wrapSelectableGroup(
+						graceSvg,
+						{
+							kind: 'pitch',
+							partIdx: partIndex,
+							measureNo,
+							voiceIdx,
+							eventIdx: token.eventIndex,
+							pitchIdx: 0,
+						},
+						selected,
+					),
+				);
+			} else {
+				els.push(graceSvg);
+			}
+		} else if (token.kind === 'rest0') {
+			const rest0Text = renderRestZeroText(centerX, rowBaselineY, st.note);
+			if (token.eventIndex !== undefined) {
+				if (voiceIdx === 0 && !eventCenterXByIdx.has(token.eventIndex)) {
+					eventCenterXByIdx.set(token.eventIndex, centerX);
+				}
+				els.push(
+					wrapSelectableGroup(
+						rest0Text,
+						{
+							kind: 'pitch',
+							partIdx: partIndex,
+							measureNo,
+							voiceIdx,
+							eventIdx: token.eventIndex,
+							pitchIdx: 0,
+						},
+						selected,
+					),
+				);
+				if (token.event && !renderedRest0ArtEvents.has(token.eventIndex)) {
+					renderedRest0ArtEvents.add(token.eventIndex);
+					const artRes = renderArticulationsAndTremolo(
+						centerX,
+						rowBaselineY - fontSize * 0.9,
+						token.event,
+						st.articulation,
+						{
+							partIdx: partIndex,
+							measureNo,
+							voiceIdx,
+							evIdx: token.eventIndex,
+							selected,
+						},
+					);
+					if (artRes.svg) els.push(artRes.svg);
+				}
+			} else {
+				els.push(rest0Text);
+			}
+		} else if (token.kind === 'dash') {
+			const dashY = rowBaselineY - fontSize * 0.35;
+			const dashLine = `<line x1="${(centerX - dashLen).toFixed(1)}" y1="${dashY.toFixed(1)}" x2="${(centerX + dashLen).toFixed(1)}" y2="${dashY.toFixed(1)}" stroke="${noteColor}" stroke-width="${dashStroke}" />`;
+			if (token.eventIndex !== undefined) {
+				els.push(
+					wrapSelectableGroup(
+						dashLine,
+						{
+							kind: 'pitch',
+							partIdx: partIndex,
+							measureNo,
+							voiceIdx,
+							eventIdx: token.eventIndex,
+							pitchIdx: 0,
+						},
+						selected,
+					),
+				);
+			} else {
+				els.push(dashLine);
+			}
+		} else if (token.event) {
+			const ev = token.event;
+			const evIdx = token.eventIndex ?? 0;
+			if (voiceIdx === 0 || !eventCenterXByIdx.has(evIdx)) eventCenterXByIdx.set(evIdx, centerX);
+			const underlineLevels = UNDERLINE_MAP[ev.duration];
+			const beatIndex = Math.floor(onsetTicks / ticksPerBeat);
+			let tupletKey: string | null = null;
+			if (ev.tuplet) {
+				tupletKey = ev.tuplet.id || `auto-${Math.floor(tupletOrdinal / ev.tuplet.actual)}`;
+				tupletOrdinal += 1;
+			}
+			onsetTicks += eventDurationTicks(ev, 192);
+
+			const digitRes = renderVoiceMainNoteDigits({
+				ev,
+				part,
+				partIndex,
+				measureNo,
+				voiceIdx,
+				evIdx,
+				effectiveKey,
+				prevAccByPitch,
+				centerX,
+				rowBaselineY,
+				underlineLevels,
+				voiceBottomY,
+				st,
+				scales,
+				selected,
+				els,
+			});
+			let topY = digitRes.topY;
+			voiceBottomY = digitRes.voiceBottomY;
+
+			if (ev.dots > 0 && ev.duration !== '1' && ev.duration !== '2') {
+				els.push(
+					`<circle cx="${(centerX + fontSize * 0.45).toFixed(1)}" cy="${(rowBaselineY - fontSize * 0.32).toFixed(1)}" r="${augRadius}" fill="${noteColor}" />`,
+				);
+			}
+
+			const noteCtx: SelectableNoteCtx = {
+				partIdx: partIndex,
+				measureNo,
+				voiceIdx,
+				evIdx,
+				selected,
+			};
+			const artRes = renderArticulationsAndTremolo(centerX, topY, ev, st.articulation, noteCtx);
+			if (artRes.svg) els.push(artRes.svg);
+			topY = artRes.topY;
+
+			const techRes = renderTechniquesSvg(centerX, topY, ev, noteCtx);
+			if (techRes.svg) els.push(techRes.svg);
+			topY = techRes.topY;
+
+			trackEventTiesAndSlurs({
+				ev,
+				partIndex,
+				voiceIdx,
+				evIdx,
+				measureNo,
+				pageIdx,
+				lineIdx,
+				centerX,
+				topY,
+				slurEndpoints,
+				pendingTieByPartVoice,
+				autoTieSeqRef,
+			});
+
+			placedNotes.push({
+				centerX,
+				underlineLevels,
+				beatIndex,
+				isTuplet: Boolean(ev.tuplet),
+				tupletKey,
+				beam: ev.beam,
+			});
+		}
+		tokenX += tokenWidth;
+	});
+
+	const maxUnderlineLevels = Math.max(0, ...placedNotes.map((p) => p.underlineLevels));
+	return renderVoiceUnderlinesAndTuplets({
+		placedNotes,
+		rowBaselineY,
+		initVoiceBottomY: voiceBottomY,
+		underlineLevelsLimit: maxUnderlineLevels,
+		scales,
+		els,
+	});
+}
+
+/**
+ * 繪製單一小節下方的力度、表情文字、小節錨定插入文字與多段歌詞。
+ *
+ * @param ctx 單小節渲染上下文
+ * @param measureNo 目標小節號
+ * @param maxSlotBottomY 音符與點線最底 Y 座標
+ * @param eventCenterXByIdx 主聲部事件中心 X 對照表
+ */
+function renderMeasureAnnotationsAndLyrics(
+	ctx: RenderMeasureSlotContext,
+	measureNo: number,
+	maxSlotBottomY: number,
+	eventCenterXByIdx: ReadonlyMap<number, number>,
+): void {
+	const {
+		project,
+		part,
+		partIndex,
+		slot,
+		measureX0,
+		baselineY,
+		st,
+		lyCfg,
+		suppressLyrics = false,
+		selected,
+		els,
+	} = ctx;
+	const lyricSize = st.lyric.size;
 	let bottomTextY = maxSlotBottomY + 10;
+
 	if (slot.partMeasure.dynamics.length > 0) {
 		let rowDynMax = st.dynamics.size;
 		slot.partMeasure.dynamics.forEach((dyn, dIdx) => {
@@ -1812,6 +1995,104 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 			}
 		});
 	}
+}
+
+/**
+ * 繪製單一小節外框、標頭（調拍／反覆／段落／跳房）、多聲部內容、底部附註歌詞與右側小節線，
+ * 並回寫包含 `data-at0-x` 與 `data-baseline-y` 的底層透明感應矩形。
+ *
+ * @param ctx 單小節渲染所需座標與樣式上下文
+ */
+function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
+	const {
+		part,
+		partIndex,
+		slot,
+		st,
+		measureX0,
+		measureWidth,
+		unit,
+		lineY,
+		lineHeight,
+		baselineY,
+		barTop,
+		barBottom,
+		pageIdx,
+		lineIdx,
+		selected,
+		invalidMeasures,
+		slurEndpoints,
+		pendingTieByPartVoice,
+		autoTieSeqRef,
+		els,
+	} = ctx;
+
+	const fontSize = st.note.size;
+	const noteScale = fontSize / DEFAULT_NOTE_SIZE;
+	const chordSize = st.chord.size;
+	const voiceGap = Math.max(fontSize * 2.55, chordSize * 2.2);
+	const measureNo = slot.globalMeasure.no;
+	const effectiveKey = resolveJianpuKey(part, measureNo, slot.globalMeasure.key);
+	const [tsBeats, tsBeatType] = slot.globalMeasure.time;
+	const scales: MeasureNoteScales = {
+		fontSize,
+		noteScale,
+		noteColor: svgColor(st.note.color),
+		dotRadius: Number((1 * noteScale).toFixed(2)),
+		augRadius: Number((1.1 * noteScale).toFixed(2)),
+		underlineWidth: Number((0.9 * noteScale).toFixed(2)),
+		dashLen: Number((3.5 * noteScale).toFixed(1)),
+		dashStroke: Number((1.2 * noteScale).toFixed(2)),
+		halfDigit: fontSize * 0.32,
+		keyScaleAlter: keyAlter(effectiveKey),
+		ticksPerBeat: tsBeatType === 8 && tsBeats % 3 === 0 ? 288 : 192,
+	};
+
+	const hitTop = Math.min(barTop, lineY);
+	const hitHeight = Math.max(barBottom - hitTop, lineHeight);
+	const isInvalid = Boolean(invalidMeasures?.has(measureNo));
+	const rectFillAttr = isInvalid
+		? 'fill="rgba(209, 36, 47, 0.08)" stroke="#d1242f" stroke-width="0.9" stroke-dasharray="3 2"'
+		: 'fill="transparent"';
+	els.push(`<g class="measure-group${isInvalid ? ' measure-invalid' : ''}" data-measure-no="${measureNo}">`);
+	const hitRectIdx = els.length;
+	els.push(
+		`<rect x="${measureX0.toFixed(1)}" y="${hitTop.toFixed(1)}" width="${measureWidth.toFixed(1)}" height="${hitHeight.toFixed(1)}" ${rectFillAttr} />`,
+	);
+
+	const tokenOffset = renderMeasureSlotHeader(ctx, measureNo, noteScale);
+
+	const tokenX = measureX0 + tokenOffset;
+	const availVoiceWidth = Math.max(12, measureWidth - tokenOffset - 4 * unit);
+	const eventCenterXByIdx = new Map<number, number>();
+	let maxSlotBottomY = baselineY + 8 * noteScale;
+
+	slot.voiceTokens.forEach((voiceToks, voiceIdx) => {
+		const voiceBottomY = renderMeasureVoiceRow({
+			voiceToks,
+			voiceIdx,
+			part,
+			partIndex,
+			measureNo,
+			effectiveKey,
+			tokenX,
+			availVoiceWidth,
+			rowBaselineY: baselineY + voiceIdx * voiceGap,
+			pageIdx,
+			lineIdx,
+			st,
+			scales,
+			selected,
+			eventCenterXByIdx,
+			slurEndpoints,
+			pendingTieByPartVoice,
+			autoTieSeqRef,
+			els,
+		});
+		maxSlotBottomY = Math.max(maxSlotBottomY, voiceBottomY);
+	});
+
+	renderMeasureAnnotationsAndLyrics(ctx, measureNo, maxSlotBottomY, eventCenterXByIdx);
 
 	const rightBarX = measureX0 + measureWidth;
 	els.push(
@@ -2049,16 +2330,68 @@ function renderPageTextsAndFooter(params: {
 	}
 }
 
-export function renderPartPagesSvg(
-	project: JianpuProject,
-	partIndex = 0,
-	options?: RenderSvgOptions,
-): string[] {
-	const part = project.parts[partIndex];
-	if (!part) return [];
-	const selected = options?.selected ?? null;
-	const invalidMeasures = options?.invalidMeasures;
+interface PageRenderShell {
+	st: ResolvedStyles;
+	lyCfg: ResolvedLayout;
+	pageWidth: number;
+	pageHeight: number;
+	marginLeft: number;
+	marginRight: number;
+	marginTop: number;
+	marginBottom: number;
+	fontSize: number;
+	noteScale: number;
+	chordSize: number;
+	lyricSize: number;
+	voiceGap: number;
+	footerReserve: number;
+	pageTopBodyY: (pageNo: number) => number;
+}
 
+interface SlurTrackerState {
+	slurEndpoints: Map<string, SlurTrackerEntry>;
+	pendingTieByPartVoice: Map<string, string>;
+	autoTieSeqRef: { val: number };
+}
+
+interface ExpandedScorePart {
+	part: Part;
+	partIndex: number;
+	suppressLyrics: boolean;
+	slots: MeasureSlot[];
+}
+
+interface SyncMeasureMetric {
+	mIdx: number;
+	weight: number;
+	rhythmWeight: number;
+	lyricWeight: number;
+	hasPageBreak: boolean;
+	hasManualTrue: boolean;
+	allManualFalse: boolean;
+	hasSysBreak: boolean;
+}
+
+interface ScoreSystem {
+	measureIndices: number[];
+	columnWeights: number[];
+	pageBreak: boolean;
+	totalHeight: number;
+	rows: Array<{
+		part: Part;
+		partIndex: number;
+		suppressLyrics: boolean;
+		line: LineLayout;
+	}>;
+}
+
+/**
+ * 解析單分部與總譜共用的紙張尺寸、邊界、字級與正文起始／頁尾保留高度配置。
+ *
+ * @param project 簡譜專案資料
+ * @returns 共用的頁面繪製外殼參數
+ */
+function createPageRenderShell(project: JianpuProject): PageRenderShell {
 	const st = resolveStyles(project.styles);
 	const lyCfg = resolveLayout(project.layout);
 	const { width: pageWidth, height: pageHeight } = resolvePaperDimensions(lyCfg.paper, lyCfg.orientation);
@@ -2070,44 +2403,154 @@ export function renderPartPagesSvg(
 	const noteScale = fontSize / DEFAULT_NOTE_SIZE;
 	const chordSize = st.chord.size;
 	const lyricSize = st.lyric.size;
-	const staffStartX = marginLeft + 18;
-	const staffEndX = pageWidth - marginRight;
-	const usableWidth = Math.max(80, staffEndX - staffStartX);
-
-	const slots = buildVisibleSlots(project.global.measures, part, lyricSize, fontSize, st.accidental.size);
-	const allLines = buildLines(slots, usableWidth, st, lyCfg);
-
 	const hasSubtitle = Boolean(project.meta.subtitle?.trim());
 	const subtitleExtraY = hasSubtitle ? Math.max(12, st.subtitle.size + 4) : 0;
 	const pageTopBodyY = (pgNo: number): number => {
 		if (!lyCfg.showHeader) return marginTop + 12;
 		return pgNo === 1 ? marginTop + 64 + subtitleExtraY : marginTop + 48;
 	};
-
-	const pagesLines: LineLayout[][] = [];
-	let curPage: LineLayout[] = [];
-	let cursorY = pageTopBodyY(1);
 	const footerReserve = lyCfg.showFooter ? Math.max(24, marginBottom) : Math.max(12, marginBottom - 16);
-	for (const line of allLines) {
-		const firstSlotHasPageBreak = line.slots[0]?.partMeasure.pageBreak === true;
+	const voiceGap = Math.max(fontSize * 2.55, chordSize * 2.2);
+	return {
+		st,
+		lyCfg,
+		pageWidth,
+		pageHeight,
+		marginLeft,
+		marginRight,
+		marginTop,
+		marginBottom,
+		fontSize,
+		noteScale,
+		chordSize,
+		lyricSize,
+		voiceGap,
+		footerReserve,
+		pageTopBodyY,
+	};
+}
+
+/**
+ * 依每行／每系統高度與強迫換頁旗標將版面項目切分為多頁群組。
+ *
+ * @param items 待分頁之行或總譜系統陣列
+ * @param shell 共用頁面高度與保留邊距設定
+ * @param getPageBreak 判斷該項目是否強迫換頁
+ * @param getHeight 取得該項目之垂直高度
+ * @returns 依頁碼分組的二維陣列
+ */
+function paginateByHeight<T>(
+	items: T[],
+	shell: PageRenderShell,
+	getPageBreak: (item: T) => boolean,
+	getHeight: (item: T) => number,
+): T[][] {
+	const pages: T[][] = [];
+	let curPage: T[] = [];
+	let cursorY = shell.pageTopBodyY(1);
+	for (const item of items) {
+		const height = getHeight(item);
 		if (
 			curPage.length > 0 &&
-			(firstSlotHasPageBreak || cursorY + line.lineHeight > pageHeight - footerReserve)
+			(getPageBreak(item) || cursorY + height > shell.pageHeight - shell.footerReserve)
 		) {
-			pagesLines.push(curPage);
+			pages.push(curPage);
 			curPage = [];
-			cursorY = pageTopBodyY(pagesLines.length + 1);
+			cursorY = shell.pageTopBodyY(pages.length + 1);
 		}
-		curPage.push(line);
-		cursorY += line.lineHeight;
+		curPage.push(item);
+		cursorY += height;
 	}
-	if (curPage.length > 0 || pagesLines.length === 0) pagesLines.push(curPage);
+	if (curPage.length > 0 || pages.length === 0) pages.push(curPage);
+	return pages;
+}
+
+/**
+ * 建立分部與總譜共用的跨行／跨頁連線追蹤容器。
+ *
+ * @returns 連線追蹤狀態物件
+ */
+function createSlurTrackerState(): SlurTrackerState {
+	return {
+		slurEndpoints: new Map<string, SlurTrackerEntry>(),
+		pendingTieByPartVoice: new Map<string, string>(),
+		autoTieSeqRef: { val: 0 },
+	};
+}
+
+/**
+ * 補齊所有跨頁／跨行連結線與圓滑線弧線後，將每頁 SVG 元素陣列封裝為完整 `<svg>` 文件字串。
+ *
+ * @param pageElements 各頁累積之 SVG 片段陣列
+ * @param tracker 連線端點追蹤狀態
+ * @param shell 共用頁面尺寸設定
+ * @param staffStartX 樂譜主體左邊界 X
+ * @param staffEndX 樂譜主體右邊界 X
+ * @param selected 目前選取狀態
+ * @returns 完整 SVG 頁面字串陣列
+ */
+function finalizeSvgPages(
+	pageElements: string[][],
+	tracker: SlurTrackerState,
+	shell: PageRenderShell,
+	staffStartX: number,
+	staffEndX: number,
+	selected: EditorSelection | null,
+): string[] {
+	flushSlurEndpoints(tracker.slurEndpoints, pageElements, staffStartX, staffEndX, selected);
+	return pageElements.map(
+		(els) =>
+			`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${shell.pageWidth} ${shell.pageHeight}" width="${shell.pageWidth}" height="${shell.pageHeight}" style="background:#fff">${els.join('')}</svg>`,
+	);
+}
+
+/**
+ * 渲染單一分部之簡譜分頁 SVG 字串陣列。
+ *
+ * @param project 簡譜專案資料
+ * @param partIndex 目標分部索引（預設 `0`）
+ * @param options 繪製選取高亮與拍數不符警示設定
+ * @returns 每頁對應的完整 SVG 字串陣列
+ */
+export function renderPartPagesSvg(
+	project: JianpuProject,
+	partIndex = 0,
+	options?: RenderSvgOptions,
+): string[] {
+	const part = project.parts[partIndex];
+	if (!part) return [];
+	const selected = options?.selected ?? null;
+	const invalidMeasures = options?.invalidMeasures;
+
+	const shell = createPageRenderShell(project);
+	const {
+		st,
+		lyCfg,
+		pageWidth,
+		pageHeight,
+		marginLeft,
+		marginRight,
+		fontSize,
+		noteScale,
+		lyricSize,
+		voiceGap,
+	} = shell;
+	const staffStartX = marginLeft + 18;
+	const staffEndX = pageWidth - marginRight;
+	const usableWidth = Math.max(80, staffEndX - staffStartX);
+
+	const slots = buildVisibleSlots(project.global.measures, part, lyricSize, fontSize, st.accidental.size);
+	const allLines = buildLines(slots, usableWidth, st, lyCfg);
+	const pagesLines = paginateByHeight(
+		allLines,
+		shell,
+		(line) => line.slots[0]?.partMeasure.pageBreak === true,
+		(line) => line.lineHeight,
+	);
 
 	const totalPages = pagesLines.length;
 	const pageElements: string[][] = pagesLines.map(() => []);
-	const slurEndpoints = new Map<string, SlurTrackerEntry>();
-	const pendingTieByPartVoice = new Map<string, string>();
-	const autoTieSeqRef = { val: 0 };
+	const tracker = createSlurTrackerState();
 
 	pagesLines.forEach((lines, pageIdx) => {
 		const els = pageElements[pageIdx]!;
@@ -2139,8 +2582,7 @@ export function renderPartPagesSvg(
 			selected,
 		});
 
-		let lineY = pageTopBodyY(pageNo);
-		const voiceGap = Math.max(fontSize * 2.55, chordSize * 2.2);
+		let lineY = shell.pageTopBodyY(pageNo);
 		lines.forEach((line, lineIdx) => {
 			const baselineY = lineY + line.topSpace;
 			const barTop = baselineY - fontSize - 2;
@@ -2185,9 +2627,9 @@ export function renderPartPagesSvg(
 					lineIdx,
 					selected,
 					invalidMeasures,
-					slurEndpoints,
-					pendingTieByPartVoice,
-					autoTieSeqRef,
+					slurEndpoints: tracker.slurEndpoints,
+					pendingTieByPartVoice: tracker.pendingTieByPartVoice,
+					autoTieSeqRef: tracker.autoTieSeqRef,
 					els,
 				});
 				cursorX += measureWidth;
@@ -2226,59 +2668,21 @@ export function renderPartPagesSvg(
 		});
 	});
 
-	flushSlurEndpoints(slurEndpoints, pageElements, staffStartX, staffEndX, selected);
-
-	return pageElements.map(
-		(els) =>
-			`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${pageWidth} ${pageHeight}" width="${pageWidth}" height="${pageHeight}" style="background:#fff">${els.join('')}</svg>`,
-	);
+	return finalizeSvgPages(pageElements, tracker, shell, staffStartX, staffEndX, selected);
 }
 
 /**
- * 渲染多分部上下並排對齊之簡譜總譜 SVG 頁面：
- * 依全曲小節骨架同步各行小節寬度與折行、自動展開各分部數小節休止為逐小節休止，
- * 套用紙張尺寸與個別分部歌詞顯示開關，並於每個元素標記 `data-part-idx` 供直接編輯。
+ * 統計所有勾選顯示的總譜分部在各小節上的最大寬度權重與換行／換頁旗標，作為總譜橫向對齊基準。
+ *
+ * @param expandedByPart 已展開數小節休止的總譜分部陣列
+ * @param measureCount 全曲總小節數
+ * @returns 各小節彙總排版指標陣列
  */
-export function renderScorePagesSvg(project: JianpuProject, options?: RenderScoreOptions): string[] {
-	const activeParts = project.parts
-		.map((part, partIndex) => ({ part, partIndex }))
-		.filter(({ part }) => part.showInScore !== false);
-	if (activeParts.length === 0 || project.global.measures.length === 0) return [];
-
-	const selected = options?.selected ?? null;
-	const invalidMeasuresByPart = options?.invalidMeasuresByPart;
-
-	const st = resolveStyles(project.styles);
-	const lyCfg = resolveLayout(project.layout);
-	const { width: pageWidth, height: pageHeight } = resolvePaperDimensions(lyCfg.paper, lyCfg.orientation);
-	const marginLeft = lyCfg.margins.left;
-	const marginRight = lyCfg.margins.right;
-	const marginTop = lyCfg.margins.top;
-	const marginBottom = lyCfg.margins.bottom;
-	const fontSize = st.note.size;
-	const noteScale = fontSize / DEFAULT_NOTE_SIZE;
-	const chordSize = st.chord.size;
-	const lyricSize = st.lyric.size;
-
-	const labelSize = Math.min(st.partName.size, 10);
-	const maxLabelW = activeParts.reduce(
-		(mx, { part }) => Math.max(mx, estimateTextWidth(part.name, labelSize)),
-		0,
-	);
-	const partLabelColumnW = Math.min(72, Math.max(36, Math.ceil(maxLabelW + 10)));
-	const staffStartX = marginLeft + partLabelColumnW;
-	const staffEndX = pageWidth - marginRight;
-	const usableWidth = Math.max(80, staffEndX - staffStartX);
-
-	const expandedByPart = activeParts.map(({ part, partIndex }) => ({
-		part,
-		partIndex,
-		suppressLyrics: part.showLyricsInScore === false,
-		slots: buildExpandedScoreSlots(project.global.measures, part, lyricSize, fontSize, st.accidental.size),
-	}));
-
-	const measureCount = project.global.measures.length;
-	const syncMeasureMetrics = Array.from({ length: measureCount }, (_, mIdx) => {
+function collectSyncMeasureMetrics(
+	expandedByPart: ExpandedScorePart[],
+	measureCount: number,
+): SyncMeasureMetric[] {
+	return Array.from({ length: measureCount }, (_, mIdx) => {
 		let maxWeight = 16;
 		let maxRhythm = 16;
 		let maxLyric = 0;
@@ -2307,7 +2711,27 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 			hasSysBreak,
 		};
 	});
+}
 
+/**
+ * 依全曲同步小節寬度與折行策略切割總譜系統，並逐行計算各分部列高度與系統總高度。
+ *
+ * @param expandedByPart 已展開的總譜分部資料
+ * @param syncMeasureMetrics 各小節最大權重與折行標記
+ * @param usableWidth 版面可用寬度
+ * @param noteScale 音符縮放比例
+ * @param st 解析後樣式
+ * @param lyCfg 解析後版面設定
+ * @returns 總譜系統列表
+ */
+function buildScoreSystems(
+	expandedByPart: ExpandedScorePart[],
+	syncMeasureMetrics: SyncMeasureMetric[],
+	usableWidth: number,
+	noteScale: number,
+	st: ResolvedStyles,
+	lyCfg: ResolvedLayout,
+): ScoreSystem[] {
 	const rawSystemSlices: number[][] = [];
 	let curSlice: number[] = [];
 	let curWeight = 0;
@@ -2336,20 +2760,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 	}
 	if (curSlice.length > 0) rawSystemSlices.push(curSlice);
 
-	interface ScoreSystem {
-		measureIndices: number[];
-		columnWeights: number[];
-		pageBreak: boolean;
-		totalHeight: number;
-		rows: Array<{
-			part: Part;
-			partIndex: number;
-			suppressLyrics: boolean;
-			line: LineLayout;
-		}>;
-	}
-
-	const systems: ScoreSystem[] = rawSystemSlices.map((indices) => {
+	return rawSystemSlices.map((indices) => {
 		const columnWeights = indices.map((mIdx) => syncMeasureMetrics[mIdx]!.weight);
 		const pageBreak = syncMeasureMetrics[indices[0]!]!.hasPageBreak;
 		const rows = expandedByPart.map((entry) => {
@@ -2372,38 +2783,262 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		const totalHeight = rows.reduce((sum, r) => sum + r.line.lineHeight, 0) + 10;
 		return { measureIndices: indices, columnWeights, pageBreak, totalHeight, rows };
 	});
+}
 
-	const hasSubtitle = Boolean(project.meta.subtitle?.trim());
-	const subtitleExtraY = hasSubtitle ? Math.max(12, st.subtitle.size + 4) : 0;
-	const pageTopBodyY = (pgNo: number): number => {
-		if (!lyCfg.showHeader) return marginTop + 12;
-		return pgNo === 1 ? marginTop + 64 + subtitleExtraY : marginTop + 48;
+/**
+ * 繪製總譜單一系統中的個別分部列（含分部名稱、`data-part-idx` 包裝、小節內容與頂部小節號）。
+ */
+function renderScorePartRow(params: {
+	project: JianpuProject;
+	rowPos: {
+		row: ScoreSystem['rows'][number];
+		rowY: number;
+		baselineY: number;
+		barTop: number;
+		barBottom: number;
 	};
-	const footerReserve = lyCfg.showFooter ? Math.max(24, marginBottom) : Math.max(12, marginBottom - 16);
+	rIdx: number;
+	pageIdx: number;
+	sysIdx: number;
+	unit: number;
+	staffStartX: number;
+	marginLeft: number;
+	labelSize: number;
+	fontSize: number;
+	st: ResolvedStyles;
+	lyCfg: ResolvedLayout;
+	selected: EditorSelection | null;
+	invalidMeasuresByPart?: Map<number, Set<number>>;
+	tracker: SlurTrackerState;
+	els: string[];
+}): void {
+	const {
+		project,
+		rowPos,
+		rIdx,
+		pageIdx,
+		sysIdx,
+		unit,
+		staffStartX,
+		marginLeft,
+		labelSize,
+		fontSize,
+		st,
+		lyCfg,
+		selected,
+		invalidMeasuresByPart,
+		tracker,
+		els,
+	} = params;
+	const { row, rowY: rY, baselineY, barTop, barBottom } = rowPos;
+	const { part, partIndex, suppressLyrics, line } = row;
+	els.push(`<g class="score-part-row" data-part-idx="${partIndex}">`);
+	// 左側分部名稱標籤
+	els.push(
+		`<text x="${marginLeft}" y="${(baselineY - 1).toFixed(1)}" font-family="${escapeXml(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXml(part.name)}</text>`,
+	);
 
-	const pagedSystems: ScoreSystem[][] = [];
-	let curPageSystems: ScoreSystem[] = [];
-	let cursorY = pageTopBodyY(1);
-	for (const sys of systems) {
-		if (
-			curPageSystems.length > 0 &&
-			(sys.pageBreak || cursorY + sys.totalHeight > pageHeight - footerReserve)
-		) {
-			pagedSystems.push(curPageSystems);
-			curPageSystems = [];
-			cursorY = pageTopBodyY(pagedSystems.length + 1);
-		}
-		curPageSystems.push(sys);
-		cursorY += sys.totalHeight;
+	const firstMeasureNo = line.slots[0]?.globalMeasure.no ?? 1;
+	const firstBarLeft = line.slots[0]?.globalMeasure.barLeft ?? 'normal';
+	els.push(
+		wrapBarlineSvg(
+			renderLeftBarline(staffStartX - 4, barTop, barBottom, firstBarLeft),
+			firstMeasureNo,
+			'left',
+			staffStartX - 4,
+			barTop,
+			barBottom,
+			selected,
+			partIndex,
+		),
+	);
+
+	let cursorX = staffStartX;
+	for (const slot of line.slots) {
+		const measureWidth = slot.weight * unit;
+		renderMeasureSlotBody({
+			project,
+			part,
+			partIndex,
+			slot,
+			st,
+			lyCfg,
+			measureX0: cursorX,
+			measureWidth,
+			unit,
+			lineY: rY,
+			lineHeight: line.lineHeight,
+			baselineY,
+			barTop,
+			barBottom,
+			pageIdx,
+			lineIdx: sysIdx,
+			selected,
+			invalidMeasures: invalidMeasuresByPart?.get(partIndex),
+			suppressLyrics,
+			showSectionVolta: rIdx === 0,
+			slurEndpoints: tracker.slurEndpoints,
+			pendingTieByPartVoice: tracker.pendingTieByPartVoice,
+			autoTieSeqRef: tracker.autoTieSeqRef,
+			els,
+		});
+		cursorX += measureWidth;
 	}
-	if (curPageSystems.length > 0 || pagedSystems.length === 0) pagedSystems.push(curPageSystems);
+
+	if (rIdx === 0) {
+		const measureNoSvg = renderMeasureNumberSvg({
+			layout: lyCfg,
+			firstSlot: line.slots[0],
+			lastSlot: line.slots[line.slots.length - 1],
+			leftBarX: staffStartX - 4,
+			rightBarX: cursorX,
+			barTop,
+			baselineY,
+			noteSize: fontSize,
+			style: st.measureNo,
+			partIdx: partIndex,
+			selected,
+		});
+		if (measureNoSvg) els.push(measureNoSvg);
+	}
+	els.push('</g>');
+}
+
+/**
+ * 繪製總譜單一系統（左端系統連結線、跨分部縱向小節線與各分部列）。
+ */
+function renderScoreSystem(params: {
+	project: JianpuProject;
+	sys: ScoreSystem;
+	sysIdx: number;
+	sysY: number;
+	pageIdx: number;
+	usableWidth: number;
+	staffStartX: number;
+	labelSize: number;
+	shell: PageRenderShell;
+	selected: EditorSelection | null;
+	invalidMeasuresByPart?: Map<number, Set<number>>;
+	tracker: SlurTrackerState;
+	els: string[];
+}): void {
+	const {
+		project,
+		sys,
+		sysIdx,
+		sysY,
+		pageIdx,
+		usableWidth,
+		staffStartX,
+		labelSize,
+		shell,
+		selected,
+		invalidMeasuresByPart,
+		tracker,
+		els,
+	} = params;
+	const { st, lyCfg, marginLeft, fontSize, noteScale, voiceGap } = shell;
+	const totalWeight = sys.columnWeights.reduce((a, b) => a + b, 0);
+	const unit = usableWidth / Math.max(totalWeight, 1);
+
+	let rowY = sysY;
+	const rowPositions = sys.rows.map((row) => {
+		const baselineY = rowY + row.line.topSpace;
+		const barTop = baselineY - fontSize - 2;
+		const barBottom = baselineY + (row.line.maxVoices - 1) * voiceGap + 8 * noteScale;
+		const pos = { row, rowY, baselineY, barTop, barBottom };
+		rowY += row.line.lineHeight;
+		return pos;
+	});
+
+	const topBarTop = rowPositions[0]?.barTop ?? sysY;
+	const bottomBarBottom = rowPositions[rowPositions.length - 1]?.barBottom ?? sysY + 20;
+	// 總譜左側系統連結線與每條縱向貫穿小節線
+	els.push(
+		`<line x1="${(staffStartX - 6).toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${(staffStartX - 6).toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#111" stroke-width="1.4" />`,
+	);
+	let barCursorX = staffStartX;
+	for (let cIdx = 0; cIdx < sys.columnWeights.length; cIdx++) {
+		barCursorX += sys.columnWeights[cIdx]! * unit;
+		if (sys.rows.length > 1) {
+			els.push(
+				`<line x1="${barCursorX.toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${barCursorX.toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#999" stroke-width="0.45" />`,
+			);
+		}
+	}
+
+	rowPositions.forEach((rowPos, rIdx) => {
+		renderScorePartRow({
+			project,
+			rowPos,
+			rIdx,
+			pageIdx,
+			sysIdx,
+			unit,
+			staffStartX,
+			marginLeft,
+			labelSize,
+			fontSize,
+			st,
+			lyCfg,
+			selected,
+			invalidMeasuresByPart,
+			tracker,
+			els,
+		});
+	});
+}
+
+/**
+ * 渲染多分部上下並排對齊之簡譜總譜 SVG 頁面：
+ * 依全曲小節骨架同步各行小節寬度與折行、自動展開各分部數小節休止為逐小節休止，
+ * 套用紙張尺寸與個別分部歌詞顯示開關，並於每個元素標記 `data-part-idx` 供直接編輯。
+ *
+ * @param project 簡譜專案資料
+ * @param options 總譜選取高亮與各分部拍數警示設定
+ * @returns 每頁對應的完整 SVG 字串陣列
+ */
+export function renderScorePagesSvg(project: JianpuProject, options?: RenderScoreOptions): string[] {
+	const activeParts = project.parts
+		.map((part, partIndex) => ({ part, partIndex }))
+		.filter(({ part }) => part.showInScore !== false);
+	if (activeParts.length === 0 || project.global.measures.length === 0) return [];
+
+	const selected = options?.selected ?? null;
+	const invalidMeasuresByPart = options?.invalidMeasuresByPart;
+
+	const shell = createPageRenderShell(project);
+	const { st, lyCfg, pageWidth, pageHeight, marginLeft, marginRight, fontSize, noteScale, lyricSize } = shell;
+
+	const labelSize = Math.min(st.partName.size, 10);
+	const maxLabelW = activeParts.reduce(
+		(mx, { part }) => Math.max(mx, estimateTextWidth(part.name, labelSize)),
+		0,
+	);
+	const partLabelColumnW = Math.min(72, Math.max(36, Math.ceil(maxLabelW + 10)));
+	const staffStartX = marginLeft + partLabelColumnW;
+	const staffEndX = pageWidth - marginRight;
+	const usableWidth = Math.max(80, staffEndX - staffStartX);
+
+	const expandedByPart: ExpandedScorePart[] = activeParts.map(({ part, partIndex }) => ({
+		part,
+		partIndex,
+		suppressLyrics: part.showLyricsInScore === false,
+		slots: buildExpandedScoreSlots(project.global.measures, part, lyricSize, fontSize, st.accidental.size),
+	}));
+
+	const syncMeasureMetrics = collectSyncMeasureMetrics(expandedByPart, project.global.measures.length);
+	const systems = buildScoreSystems(expandedByPart, syncMeasureMetrics, usableWidth, noteScale, st, lyCfg);
+	const pagedSystems = paginateByHeight(
+		systems,
+		shell,
+		(sys) => sys.pageBreak,
+		(sys) => sys.totalHeight,
+	);
 
 	const totalPages = pagedSystems.length;
 	const pageElements: string[][] = pagedSystems.map(() => []);
-	const slurEndpoints = new Map<string, SlurTrackerEntry>();
-	const pendingTieByPartVoice = new Map<string, string>();
-	const autoTieSeqRef = { val: 0 };
-	const voiceGap = Math.max(fontSize * 2.55, chordSize * 2.2);
+	const tracker = createSlurTrackerState();
 
 	pagedSystems.forEach((sysList, pageIdx) => {
 		const els = pageElements[pageIdx]!;
@@ -2432,111 +3067,23 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 			selected,
 		});
 
-		let sysY = pageTopBodyY(pageNo);
+		let sysY = shell.pageTopBodyY(pageNo);
 		sysList.forEach((sys, sysIdx) => {
-			const totalWeight = sys.columnWeights.reduce((a, b) => a + b, 0);
-			const unit = usableWidth / Math.max(totalWeight, 1);
-
-			let rowY = sysY;
-			const rowPositions = sys.rows.map((row) => {
-				const baselineY = rowY + row.line.topSpace;
-				const barTop = baselineY - fontSize - 2;
-				const barBottom = baselineY + (row.line.maxVoices - 1) * voiceGap + 8 * noteScale;
-				const pos = { row, rowY, baselineY, barTop, barBottom };
-				rowY += row.line.lineHeight;
-				return pos;
+			renderScoreSystem({
+				project,
+				sys,
+				sysIdx,
+				sysY,
+				pageIdx,
+				usableWidth,
+				staffStartX,
+				labelSize,
+				shell,
+				selected,
+				invalidMeasuresByPart,
+				tracker,
+				els,
 			});
-
-			const topBarTop = rowPositions[0]?.barTop ?? sysY;
-			const bottomBarBottom = rowPositions[rowPositions.length - 1]?.barBottom ?? sysY + 20;
-			// 總譜左側系統連結線與每條縱向貫穿小節線
-			els.push(
-				`<line x1="${(staffStartX - 6).toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${(staffStartX - 6).toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#111" stroke-width="1.4" />`,
-			);
-			let barCursorX = staffStartX;
-			for (let cIdx = 0; cIdx < sys.columnWeights.length; cIdx++) {
-				barCursorX += sys.columnWeights[cIdx]! * unit;
-				if (sys.rows.length > 1) {
-					els.push(
-						`<line x1="${barCursorX.toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${barCursorX.toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#999" stroke-width="0.45" />`,
-					);
-				}
-			}
-
-			rowPositions.forEach(({ row, rowY: rY, baselineY, barTop, barBottom }, rIdx) => {
-				const { part, partIndex, suppressLyrics, line } = row;
-				els.push(`<g class="score-part-row" data-part-idx="${partIndex}">`);
-				// 左側分部名稱標籤
-				els.push(
-					`<text x="${marginLeft}" y="${(baselineY - 1).toFixed(1)}" font-family="${escapeXml(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXml(part.name)}</text>`,
-				);
-
-				const firstMeasureNo = line.slots[0]?.globalMeasure.no ?? 1;
-				const firstBarLeft = line.slots[0]?.globalMeasure.barLeft ?? 'normal';
-				els.push(
-					wrapBarlineSvg(
-						renderLeftBarline(staffStartX - 4, barTop, barBottom, firstBarLeft),
-						firstMeasureNo,
-						'left',
-						staffStartX - 4,
-						barTop,
-						barBottom,
-						selected,
-						partIndex,
-					),
-				);
-
-				let cursorX = staffStartX;
-				for (const slot of line.slots) {
-					const measureWidth = slot.weight * unit;
-					renderMeasureSlotBody({
-						project,
-						part,
-						partIndex,
-						slot,
-						st,
-						lyCfg,
-						measureX0: cursorX,
-						measureWidth,
-						unit,
-						lineY: rY,
-						lineHeight: line.lineHeight,
-						baselineY,
-						barTop,
-						barBottom,
-						pageIdx,
-						lineIdx: sysIdx,
-						selected,
-						invalidMeasures: invalidMeasuresByPart?.get(partIndex),
-						suppressLyrics,
-						showSectionVolta: rIdx === 0,
-						slurEndpoints,
-						pendingTieByPartVoice,
-						autoTieSeqRef,
-						els,
-					});
-					cursorX += measureWidth;
-				}
-
-				if (rIdx === 0) {
-					const measureNoSvg = renderMeasureNumberSvg({
-						layout: lyCfg,
-						firstSlot: line.slots[0],
-						lastSlot: line.slots[line.slots.length - 1],
-						leftBarX: staffStartX - 4,
-						rightBarX: cursorX,
-						barTop,
-						baselineY,
-						noteSize: fontSize,
-						style: st.measureNo,
-						partIdx: partIndex,
-						selected,
-					});
-					if (measureNoSvg) els.push(measureNoSvg);
-				}
-				els.push('</g>');
-			});
-
 			sysY += sys.totalHeight;
 		});
 
@@ -2556,10 +3103,5 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		});
 	});
 
-	flushSlurEndpoints(slurEndpoints, pageElements, staffStartX, staffEndX, selected);
-
-	return pageElements.map(
-		(els) =>
-			`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${pageWidth} ${pageHeight}" width="${pageWidth}" height="${pageHeight}" style="background:#fff">${els.join('')}</svg>`,
-	);
+	return finalizeSvgPages(pageElements, tracker, shell, staffStartX, staffEndX, selected);
 }

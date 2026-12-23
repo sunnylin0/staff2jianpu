@@ -1573,6 +1573,7 @@ function measuresToProject(measures: RawMeasure[], meta: RawScoreMeta, sourceNam
 		});
 	}
 
+	const usedPartIds = new Set<string>();
 	const partsOut: Part[] = partsRaw.map(([name, pm], idx) => {
 		const { starts, ends } = assignPartSlurs(pm);
 		const partMeasures: PartMeasure[] = [];
@@ -1621,7 +1622,7 @@ function measuresToProject(measures: RawMeasure[], meta: RawScoreMeta, sourceNam
 		}
 
 		return createPart({
-			id: slugPartId(name, idx),
+			id: slugPartId(name, idx, usedPartIds),
 			name,
 			measures: partMeasures,
 		});

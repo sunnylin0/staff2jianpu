@@ -4,6 +4,7 @@ import {
 	createNoteEvent,
 	createPart,
 	createRestEvent,
+	ensureUniquePartId,
 } from './project-builder';
 import { keyAlter } from './theory';
 import type {
@@ -309,26 +310,28 @@ function makePartKey(track: number, staff: number): string {
 	return `${track}:${staff}`;
 }
 
+/**
+ * 依分部名稱與多譜表索引配發不衝突的唯一識別碼，並委派共用的 `ensureUniquePartId` 完成去重。
+ *
+ * @param name 原始軌道名稱
+ * @param staffIdx 同軌道內的譜表索引（0 起算）
+ * @param multiStaff 此軌道是否包含多個譜表
+ * @param used 已使用的分部 ID 集合
+ * @returns 保證唯一的分部識別碼
+ */
 function allocateUniquePartId(
 	name: string,
 	staffIdx: number,
 	multiStaff: boolean,
 	used: Set<string>,
 ): string {
-	const slug = name
+	const ascii = name
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-|-$/g, '');
-	let base = slug || 'part';
-	if (multiStaff) base = `${base}-${staffIdx + 1}`;
-	let candidate = base;
-	let suffix = 2;
-	while (used.has(candidate)) {
-		candidate = `${base}-${suffix}`;
-		suffix += 1;
-	}
-	used.add(candidate);
-	return candidate;
+		.replace(/^-+|-+$/g, '');
+	const base = ascii || 'part';
+	const preferred = multiStaff ? `${base}-${staffIdx + 1}` : base;
+	return ensureUniquePartId(preferred, used);
 }
 
 function nearestIndexByTarget<T extends { tick: number; xPos?: number }>(
