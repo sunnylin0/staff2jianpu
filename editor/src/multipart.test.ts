@@ -102,4 +102,52 @@ describe('Ticket 09 Seam 1 — 分部管理與合併骨架比對', () => {
 		expect(base.parts[1]!.id).not.toBe(base.parts[0]!.id);
 		expect(base.parts[1]!.name).toBe('琵琶');
 	});
+
+	it('mergeIncomingPartsIntoProject 搬移匯入分部小節錨定文字、重映射碰撞 id 且過濾頁面與無關分部文字', () => {
+		const base = makeProject(4, '梆笛', 'part-1');
+		base.texts.push(
+			{ anchor: 'measure', part: 'part-1', measure: 1, at: 0, dx: 0, dy: -16, text: '主分部吐音' },
+			{ anchor: 'page', page: 1, x: 0.5, y: 0.92, text: '主譜頁尾' },
+		);
+
+		const incoming = makeProject(4, '琵琶', 'part-1');
+		incoming.parts.push({
+			...structuredClone(incoming.parts[0]!),
+			id: 'erhu',
+			name: '二胡',
+		});
+		incoming.texts.push(
+			{ anchor: 'measure', part: 'part-1', measure: 2, at: 1, dx: 4, dy: -18, text: '輪指附註', size: 11 },
+			{ anchor: 'measure', part: 'erhu', measure: 3, at: 0, dx: 0, dy: -14, text: '揉弦附註' },
+			{ anchor: 'measure', part: 'unrelated-part', measure: 1, at: 0, text: '無關分部文字' },
+			{ anchor: 'page', page: 1, x: 0.2, y: 0.9, text: '來源頁面文字' },
+		);
+
+		const added = mergeIncomingPartsIntoProject(base, incoming);
+		expect(added).toEqual([1, 2]);
+		const remappedPipaId = base.parts[1]!.id;
+		expect(remappedPipaId).not.toBe('part-1');
+		expect(base.parts[2]!.id).toBe('erhu');
+
+		// 僅保留原本主專案文字與已匯入分部的小節錨定文字，且頁面／無關分部文字不匯入
+		expect(base.texts).toEqual([
+			{ anchor: 'measure', part: 'part-1', measure: 1, at: 0, dx: 0, dy: -16, text: '主分部吐音' },
+			{ anchor: 'page', page: 1, x: 0.5, y: 0.92, text: '主譜頁尾' },
+			{
+				anchor: 'measure',
+				part: remappedPipaId,
+				measure: 2,
+				at: 1,
+				dx: 4,
+				dy: -18,
+				text: '輪指附註',
+				size: 11,
+			},
+			{ anchor: 'measure', part: 'erhu', measure: 3, at: 0, dx: 0, dy: -14, text: '揉弦附註' },
+		]);
+
+		// 深拷貝隔離：修改目標文字不污染來源專案
+		base.texts[2]!.text = '改動後文字';
+		expect(incoming.texts[0]!.text).toBe('輪指附註');
+	});
 });

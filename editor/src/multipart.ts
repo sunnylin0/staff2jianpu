@@ -139,13 +139,69 @@ export function compareProjectSkeletons(base: JianpuProject, incoming: JianpuPro
 }
 
 /**
- * 將匯入專案的分部深拷貝並附加至目標專案的 `parts`，自動避免分部 ID 衝突並回傳新增索引陣列。
+ * 建立小節錨定文字的標準化去重指紋（不受 JSON 屬性鍵順序影響）。
+ *
+ * @param text 小節錨定文字物件
+ * @returns 標準化指紋字串
+ */
+function measureTextFingerprint(text: JianpuProject['texts'][number]): string {
+	return JSON.stringify([
+		text.part ?? '',
+		text.measure ?? 1,
+		text.at ?? 0,
+		text.dx ?? 0,
+		text.dy ?? -16,
+		text.text,
+		text.class ?? 'inserted',
+		text.size ?? null,
+	]);
+}
+
+/**
+ * 將匯入來源中屬於已合併分部的小節錨定文字深拷貝至目標專案，並重映射碰撞的分部識別碼與去除重複項。
+ *
+ * @param target 目標專案
+ * @param incomingTexts 來源專案的錨定文字陣列
+ * @param remappedPartIds 來源分部 ID 對應目標分部新 ID 的映射表
+ */
+function copyMeasureAnchoredTexts(
+	target: JianpuProject,
+	incomingTexts: JianpuProject['texts'] | undefined,
+	remappedPartIds: ReadonlyMap<string, string>,
+): void {
+	if (!incomingTexts?.length || remappedPartIds.size === 0) return;
+	if (!target.texts) target.texts = [];
+	const seenMeasureTextKeys = new Set<string>(
+		target.texts.filter((t) => t.anchor === 'measure').map((t) => measureTextFingerprint(t)),
+	);
+	for (const t of incomingTexts) {
+		if (t.anchor !== 'measure' || !t.part) continue;
+		const mappedPartId = remappedPartIds.get(t.part);
+		if (!mappedPartId) continue;
+		const clonedText = structuredClone(t);
+		clonedText.part = mappedPartId;
+		const key = measureTextFingerprint(clonedText);
+		if (seenMeasureTextKeys.has(key)) continue;
+		seenMeasureTextKeys.add(key);
+		target.texts.push(clonedText);
+	}
+}
+
+/**
+ * 將匯入專案的分部與對應小節錨定文字深拷貝並附加至目標專案，
+ * 自動避免分部 ID 碰撞並同步重映射小節錨定文字的 `part` 參照，回傳新增分部索引陣列。
+ *
+ * @param target 目標專案
+ * @param incoming 待匯入的來源專案
+ * @returns 新增至 `target.parts` 的分部索引陣列
  */
 export function mergeIncomingPartsIntoProject(target: JianpuProject, incoming: JianpuProject): number[] {
 	const existingIds = new Set(target.parts.map((p) => p.id));
 	const addedIndices: number[] = [];
+	const remappedPartIds = new Map<string, string>();
 
 	for (const srcPart of incoming.parts) {
+		const rawOldId = srcPart.id;
 		const cloned = structuredClone(srcPart);
 		cloned.id = ensureUniquePartId(cloned.id || `part-${target.parts.length + 1}`, existingIds);
 		cloned.name = cloned.name.trim() || `分部 ${target.parts.length + 1}`;
@@ -153,7 +209,11 @@ export function mergeIncomingPartsIntoProject(target: JianpuProject, incoming: J
 		cloned.showLyricsInScore ??= true;
 		addedIndices.push(target.parts.length);
 		target.parts.push(cloned);
+		if (rawOldId && !remappedPartIds.has(rawOldId)) {
+			remappedPartIds.set(rawOldId, cloned.id);
+		}
 	}
 
+	copyMeasureAnchoredTexts(target, incoming.texts, remappedPartIds);
 	return addedIndices;
 }

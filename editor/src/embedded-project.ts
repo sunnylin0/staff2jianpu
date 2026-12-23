@@ -145,8 +145,11 @@ export interface MergedEmbeddedProjectsResult {
 /**
  * 合併從 `.zip` 解出的一至多個自產專案：
  * - 多頁同一分部／同一總譜會自動去重
- * - 多分部（`scope: 'all'`）在全曲骨架相容時自動合併回完整 `JianpuProject`（含小節錨定文字）
+ * - 多分部（`scope: 'all'`）在全曲骨架相容時自動合併回完整 `JianpuProject`（含小節錨定文字與識別碼重映射）
  * - 骨架不相容的項目會略過並記錄原因
+ *
+ * @param entries 已解析的來源專案與檔名清單
+ * @returns 合併後的專案與略過清單
  */
 export function mergeEmbeddedProjects(entries: EmbeddedProjectEntry[]): MergedEmbeddedProjectsResult {
 	if (entries.length === 0) {
@@ -155,9 +158,6 @@ export function mergeEmbeddedProjects(entries: EmbeddedProjectEntry[]): MergedEm
 	const base = structuredClone(entries[0]!.project);
 	const skipped: Array<{ filename: string; reason: string }> = [];
 	const seenPartFingerprints = new Set<string>(base.parts.map((p) => `${p.id}\0${JSON.stringify(p)}`));
-	const seenMeasureTextKeys = new Set<string>(
-		(base.texts ?? []).filter((t) => t.anchor === 'measure').map((t) => JSON.stringify(t)),
-	);
 
 	for (let i = 1; i < entries.length; i++) {
 		const entry = entries[i]!;
@@ -177,19 +177,7 @@ export function mergeEmbeddedProjects(entries: EmbeddedProjectEntry[]): MergedEm
 				...entry.project,
 				parts: [srcPart],
 			};
-			const addedIndices = mergeIncomingPartsIntoProject(base, singlePartProject);
-			const addedPart = addedIndices.length > 0 ? base.parts[addedIndices[0]!] : undefined;
-			const targetPartId = addedPart?.id ?? srcPart.id;
-			for (const t of entry.project.texts ?? []) {
-				if (t.anchor !== 'measure' || t.part !== srcPart.id) continue;
-				const clonedText = structuredClone(t);
-				clonedText.part = targetPartId;
-				const key = JSON.stringify(clonedText);
-				if (!seenMeasureTextKeys.has(key)) {
-					seenMeasureTextKeys.add(key);
-					base.texts.push(clonedText);
-				}
-			}
+			mergeIncomingPartsIntoProject(base, singlePartProject);
 		}
 	}
 

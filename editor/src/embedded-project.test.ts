@@ -11,8 +11,11 @@ import {
 	extractEmbeddedProjectFromPdfBytesWithMupdf,
 	parseEncorePdfBytesWithMupdf,
 } from './encore-pdf-mupdf';
+import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
+import { compareProjectSkeletons, mergeIncomingPartsIntoProject } from './multipart';
 import { buildExportPayload } from './score-export';
 import { exportBundleWithMupdf } from './export-mupdf';
+import { importScoreBytes } from './score-import';
 import type { JianpuProject } from './types';
 
 function makeMultiPartTestProject(): JianpuProject {
@@ -367,5 +370,100 @@ describe('embedded-project round-trip', () => {
 				'empty.zip',
 			),
 		).rejects.toThrow('找不到可還原的本專案 PDF 或 SVG 資料');
+	});
+
+	it('可逆 PDF / SVG / ZIP 透過「匯入分部」合併至衝突識別碼專案時同步搬移與重映射小節錨定文字', async () => {
+		const sourceProj = makeMultiPartTestProject();
+		const makeConflictBase = (): JianpuProject => {
+			const base = sliceProjectForParts(sourceProj, [0]);
+			base.parts[0]!.name = '原梆笛';
+			base.texts = [
+				{
+					anchor: 'measure',
+					part: 'bangdi',
+					measure: 1,
+					at: 0,
+					dy: -16,
+					text: '原分部標記',
+					class: 'inserted',
+					size: null,
+				},
+				{ anchor: 'page', page: 1, x: 0.15, y: 0.92, text: '排練版', class: 'inserted', size: 10 },
+			];
+			return base;
+		};
+
+		// 1. 單分部可逆 PDF（bangdi 與目標衝突，攜帶「花舌」與頁面文字「排練版」）
+		const partPdf = exportBundleWithMupdf(
+			buildExportPayload(sourceProj, 0, {
+				format: 'pdf',
+				dpi: 300,
+				svgOutline: false,
+				scope: 'current',
+				includeStaff: false,
+				embedProject: true,
+			}),
+		);
+		const parsedPdf = await importScoreBytes(partPdf.filename, partPdf.data, {
+			parsePdfBytes: async (b, fn) => parseEncorePdfBytesWithMupdf(b, fn),
+		});
+		const baseAfterPdf = makeConflictBase();
+		expect(compareProjectSkeletons(baseAfterPdf, parsedPdf!.project).matches).toBe(true);
+		const addedPdf = mergeIncomingPartsIntoProject(baseAfterPdf, parsedPdf!.project);
+		expect(addedPdf).toEqual([1]);
+		const remappedPdfId = baseAfterPdf.parts[1]!.id;
+		expect(remappedPdfId).not.toBe('bangdi');
+		expect(baseAfterPdf.texts.filter((t) => t.anchor === 'page')).toHaveLength(1);
+		expect(baseAfterPdf.texts.filter((t) => t.text === '花舌')).toMatchObject([
+			{ anchor: 'measure', part: remappedPdfId, measure: 1, text: '花舌' },
+		]);
+		expect(renderPartPagesSvg(baseAfterPdf, 1)[0]!).toContain('花舌');
+		expect(renderPartPagesSvg(baseAfterPdf, 0)[0]!).not.toContain('花舌');
+		expect(renderScorePagesSvg(baseAfterPdf)[0]!).toContain('花舌');
+
+		// 2. 單分部可逆外框 SVG
+		const partSvg = exportBundleWithMupdf(
+			buildExportPayload(sourceProj, 0, {
+				format: 'svg',
+				dpi: 300,
+				svgOutline: true,
+				scope: 'current',
+				includeStaff: false,
+				embedProject: true,
+			}),
+		);
+		const parsedSvg = await importScoreBytes(partSvg.filename, partSvg.data);
+		const baseAfterSvg = makeConflictBase();
+		const addedSvg = mergeIncomingPartsIntoProject(baseAfterSvg, parsedSvg!.project);
+		expect(addedSvg).toEqual([1]);
+		expect(baseAfterSvg.texts.filter((t) => t.text === '花舌')).toMatchObject([
+			{ anchor: 'measure', part: baseAfterSvg.parts[1]!.id, text: '花舌' },
+		]);
+		expect(baseAfterSvg.texts.filter((t) => t.anchor === 'page')).toHaveLength(1);
+
+		// 3. 多分部可逆 ZIP（scope=all）併入衝突基地
+		const allZip = exportBundleWithMupdf(
+			buildExportPayload(sourceProj, 0, {
+				format: 'pdf',
+				dpi: 300,
+				svgOutline: false,
+				scope: 'all',
+				includeStaff: false,
+				embedProject: true,
+			}),
+		);
+		const parsedZip = await importScoreBytes(allZip.filename, allZip.data, {
+			parseEmbeddedPdfBytes: async (b) => extractEmbeddedProjectFromPdfBytesWithMupdf(b),
+		});
+		const baseAfterZip = makeConflictBase();
+		const addedZip = mergeIncomingPartsIntoProject(baseAfterZip, parsedZip!.project);
+		expect(addedZip).toEqual([1, 2, 3]);
+		expect(baseAfterZip.texts.filter((t) => t.text === '花舌')).toMatchObject([
+			{ anchor: 'measure', part: baseAfterZip.parts[1]!.id, text: '花舌' },
+		]);
+		expect(baseAfterZip.texts.filter((t) => t.text === '輪指')).toMatchObject([
+			{ anchor: 'measure', part: 'pipa', text: '輪指' },
+		]);
+		expect(baseAfterZip.texts.filter((t) => t.anchor === 'page')).toHaveLength(1);
 	});
 });

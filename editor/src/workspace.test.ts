@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { mergeIncomingPartsIntoProject } from './multipart';
 import type { PlaybackCursorSlice, PlaybackTimeline, PlayerState } from './playback';
 import type { JianpuProject } from './types';
 import { createWorkspace } from './workspace';
@@ -367,5 +368,66 @@ describe('Workspace deepened module', () => {
 		expect(ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.articulations).toContain(
 			'fermata',
 		);
+	});
+
+	it('合併匯入分部時於分譜／總譜畫面同步呈現小節錨定文字，且支援 undo／redo 還原', () => {
+		const ws = createWorkspace();
+		const base = makeWorkspaceTestProject();
+		ws.loadProject(base);
+
+		const incoming = makeWorkspaceTestProject();
+		incoming.parts[0]!.name = '第二分部';
+		incoming.texts.push(
+			{
+				anchor: 'measure',
+				part: 'p1',
+				measure: 2,
+				at: 0,
+				dx: 0,
+				dy: -16,
+				text: '高音換氣',
+				class: 'inserted',
+				size: null,
+			},
+			{
+				anchor: 'page',
+				page: 1,
+				x: 0.5,
+				y: 0.9,
+				text: '額外頁尾',
+				class: 'inserted',
+				size: null,
+			},
+		);
+
+		expect(ws.mutate((proj) => mergeIncomingPartsIntoProject(proj, incoming).length > 0)).toBe(true);
+		const afterMerge = ws.getSnapshot().project!;
+		expect(afterMerge.parts).toHaveLength(2);
+		const mergedPartId = afterMerge.parts[1]!.id;
+		expect(mergedPartId).not.toBe('p1');
+		expect(afterMerge.texts).toEqual([
+			expect.objectContaining({ anchor: 'measure', part: mergedPartId, text: '高音換氣' }),
+		]);
+
+		// 分譜與總譜畫面同步呈現該附註文字，原分部不混入
+		ws.setActivePart(1);
+		expect(ws.getSnapshot().pagesSvg[0]!).toContain('高音換氣');
+		ws.setActivePart(0);
+		expect(ws.getSnapshot().pagesSvg[0]!).not.toContain('高音換氣');
+		ws.setViewMode('score');
+		expect(ws.getSnapshot().pagesSvg[0]!).toContain('高音換氣');
+
+		// 復原與重做皆完整同步分部、文字與畫面
+		expect(ws.undo()).toBe(true);
+		expect(ws.getSnapshot().project!.parts).toHaveLength(1);
+		expect(ws.getSnapshot().project!.texts).toEqual([]);
+		expect(ws.getSnapshot().pagesSvg[0]!).not.toContain('高音換氣');
+
+		expect(ws.redo()).toBe(true);
+		expect(ws.getSnapshot().project!.parts).toHaveLength(2);
+		expect(ws.getSnapshot().project!.texts).toEqual([
+			expect.objectContaining({ anchor: 'measure', part: mergedPartId, text: '高音換氣' }),
+		]);
+		expect(ws.getSnapshot().pagesSvg[0]!).toContain('高音換氣');
 	});
 });
