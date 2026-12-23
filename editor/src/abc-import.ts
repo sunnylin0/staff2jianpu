@@ -62,6 +62,7 @@ interface ParsedElem {
 	pitches?: ParsedPitchItem[];
 	gracenotes?: Array<{ pitch?: number; accidental?: string; duration?: number }>;
 	lyric?: ParsedLyricItem[];
+	decoration?: string[];
 	accidentals?: ParsedAccidentalItem[];
 	root?: string;
 	acc?: string;
@@ -382,6 +383,11 @@ function parseVoiceTimeline(
 			}
 		}
 
+		const supportedDecs = new Set(['marcato', 'accent', 'tenuto', 'staccato', 'fermata']);
+		const articulations = Array.isArray(el.decoration)
+			? [...new Set(el.decoration.filter((d) => supportedDecs.has(d)))]
+			: [];
+
 		current.events.push(
 			createNoteEvent({
 				type: isRest || pitches.length === 0 ? 'rest' : 'note',
@@ -392,6 +398,7 @@ function parseVoiceTimeline(
 				tieStart,
 				slurStart,
 				slurEnd,
+				articulations,
 				lyrics: isRest ? [] : convertLyrics(el.lyric),
 			}),
 		);

@@ -386,6 +386,34 @@ describe('Ticket 04 — 單音／元素編輯、減時線控制、拍長驗證�
 		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.duration).toBe('4');
 		expect(toggleArticulationCommand(proj, s0, 'tenuto')).toBe(true);
 		expect(toggleArticulationCommand(proj, s0, 'tremolo')).toBe(true);
+		expect(toggleArticulationCommand(proj, s0, 'marcato')).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.articulations).toContain('marcato');
+		expect(
+			deleteSelectionCommand(proj, {
+				kind: 'articulation',
+				partIdx: 0,
+				measureNo: 1,
+				voiceIdx: 0,
+				eventIdx: 0,
+				attr: 'marcato',
+			}),
+		).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[0]!.articulations).not.toContain('marcato');
+		const restEv = proj.parts[0]!.measures[0]!.voices[0]!.events[5]!;
+		restEv.type = 'rest';
+		restEv.pitches = [];
+		const restSel: EditorSelection = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 5,
+			pitchIdx: 0,
+		};
+		expect(toggleArticulationCommand(proj, restSel, 'fermata')).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[5]!.articulations).toContain('fermata');
+		expect(toggleArticulationCommand(proj, restSel, 'fermata')).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.voices[0]!.events[5]!.articulations).not.toContain('fermata');
 		expect(toggleTieCommand(proj, s0)).toBe(true);
 		const prevLen = proj.parts[0]!.measures[0]!.voices[0]!.events.length;
 		expect(insertNoteAfterCommand(proj, s0)).toBe(true);

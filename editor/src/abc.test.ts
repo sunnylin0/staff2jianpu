@@ -548,9 +548,16 @@ describe('Ticket 08 — ABC 雙向匯出與匯入 (Seam 1)', () => {
 			layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
 		};
 
+		const ev0 = proj.parts[0]!.measures[0]!.voices[0]!.events[0]!;
+		ev0.articulations = ['marcato'];
+		const m2Rest = proj.parts[0]!.measures[1]!.voices[0]!.events[2]!;
+		m2Rest.articulations = ['fermata'];
+
 		const abcText = projectToFullAbc(proj, { jianpuDirective: true });
 		expect(abcText).toContain('%%jianpu 1');
 		expect(abcText).toContain('V:');
+		expect(abcText).toContain('!marcato!');
+		expect(abcText).toContain('!fermata!');
 
 		const roundTripped = await abcToProject(abcText, 'roundtrip.abc');
 		expect(roundTripped.meta.title).toContain('ABC雙向測試');
@@ -576,5 +583,7 @@ describe('Ticket 08 — ABC 雙向匯出與匯入 (Seam 1)', () => {
 			{ verse: 1, text: '春', syllabic: 'single' },
 			{ verse: 2, text: 'hap', syllabic: 'begin' },
 		]);
+		expect(roundTripped.parts[0]!.measures[0]!.voices[0]!.events[0]!.articulations).toEqual(['marcato']);
+		expect(roundTripped.parts[0]!.measures[1]!.voices[0]!.events[2]!.articulations).toEqual(['fermata']);
 	});
 });

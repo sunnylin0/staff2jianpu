@@ -1,6 +1,6 @@
 import './style.css';
 import type { AbcConversionResult } from './abc';
-import { setAnchoredTextSizeCommand, type EditorSelection } from './editor';
+import { setAnchoredTextSizeCommand, type ArticulationAttr, type EditorSelection } from './editor';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import {
 	getSortedJianpuKeySegments,
@@ -94,6 +94,8 @@ const saveProjectBtn = document.getElementById('save-project-btn') as HTMLButton
 const undoBtn = document.getElementById('undo-btn') as HTMLButtonElement;
 const redoBtn = document.getElementById('redo-btn') as HTMLButtonElement;
 const insertTextBtn = document.getElementById('insert-text-btn') as HTMLButtonElement;
+const artMarcatoBtn = document.getElementById('art-marcato-btn') as HTMLButtonElement;
+const artFermataBtn = document.getElementById('art-fermata-btn') as HTMLButtonElement;
 const toggleStaffBtn = document.getElementById('toggle-staff-btn') as HTMLButtonElement;
 const staffLayoutSelect = document.getElementById('staff-layout-select') as HTMLSelectElement;
 const playPauseBtn = document.getElementById('play-pause-btn') as HTMLButtonElement;
@@ -407,6 +409,16 @@ function syncUndoRedoButtons(): void {
 	const st = snap();
 	undoBtn.disabled = !st.canUndo;
 	redoBtn.disabled = !st.canRedo;
+	syncArticulationToolbarButtons(st);
+}
+
+function syncArticulationToolbarButtons(st: WorkspaceSnapshot): void {
+	const pitchSel = st.selection?.kind === 'pitch' ? st.selection : null;
+	artMarcatoBtn.disabled = !pitchSel;
+	artFermataBtn.disabled = !pitchSel;
+	const ev = pitchSel ? workspace.getSelectedEvent() : null;
+	artMarcatoBtn.classList.toggle('is-active', Boolean(ev?.articulations.includes('marcato')));
+	artFermataBtn.classList.toggle('is-active', Boolean(ev?.articulations.includes('fermata')));
 }
 
 function parseFiniteInt(el: Element, attr: string): number | null {
@@ -1557,6 +1569,7 @@ workspace.subscribe((st, changed) => {
 		if (st.playbackState === 'stopped') {
 			playStartMeasureInput.value = String(st.playStartMeasureNo);
 		}
+		syncArticulationToolbarButtons(st);
 		updateStatusBarSummary(st);
 	}
 	if (changed.has('dragPreview')) {
@@ -1592,6 +1605,14 @@ workspace.subscribe((st, changed) => {
 
 insertTextBtn.addEventListener('click', () => {
 	workspace.toggleInsertTextMode();
+});
+
+artMarcatoBtn.addEventListener('click', () => {
+	workspace.executeContextAction({ type: 'art', attr: 'marcato' });
+});
+
+artFermataBtn.addEventListener('click', () => {
+	workspace.executeContextAction({ type: 'art', attr: 'fermata' });
 });
 
 inlineEditInput.addEventListener('keydown', (e) => {
@@ -1758,6 +1779,15 @@ canvas.addEventListener('contextmenu', (e) => {
 	if (opened) e.preventDefault();
 });
 
+const VALID_ARTICULATION_ATTRS = new Set<ArticulationAttr>([
+	'accent',
+	'marcato',
+	'staccato',
+	'tenuto',
+	'fermata',
+	'tremolo',
+]);
+
 function parseContextMenuButtonAction(action: string, arg: string | null): ContextMenuAction | null {
 	switch (action) {
 		case 'pitch':
@@ -1780,8 +1810,10 @@ function parseContextMenuButtonAction(action: string, arg: string | null): Conte
 			return { type: 'slur' };
 		case 'tuplet':
 			return { type: 'tuplet' };
-		case 'art':
-			return { type: 'art', attr: (arg ?? 'accent') as 'accent' | 'staccato' | 'tenuto' | 'tremolo' };
+		case 'art': {
+			if (!arg || !VALID_ARTICULATION_ATTRS.has(arg as ArticulationAttr)) return null;
+			return { type: 'art', attr: arg as ArticulationAttr };
+		}
 		case 'insert':
 			return { type: 'insertNote' };
 		case 'barline': {

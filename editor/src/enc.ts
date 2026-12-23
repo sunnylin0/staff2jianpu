@@ -265,6 +265,17 @@ function applyOrnamentIndex(event: NoteEvent, symIdx: number): void {
 	}
 }
 
+/** 從原始事件位元組讀取主副飾音／表情記號槽（0x18、0x1a）。 */
+function applyRawEventOrnaments(raw: Uint8Array, event: NoteEvent): void {
+	const flags0e = raw[0x0e] ?? 0;
+	if (raw.length > 0x18 && (flags0e & 0x80) !== 0) {
+		applyOrnamentIndex(event, (raw[0x18] ?? 0) & 0x7f);
+	}
+	if (raw.length > 0x1a && (flags0e & 0x40) !== 0) {
+		applyOrnamentIndex(event, (raw[0x1a] ?? 0) & 0x7f);
+	}
+}
+
 function parseTitlChunk(payload: Uint8Array, littleEndian: boolean): { title: string; composer: string } {
 	const title =
 		payload.length > TITL_TEXT_OFFSET
@@ -734,6 +745,7 @@ export function parseEncToProject(input: ArrayBuffer | Uint8Array, sourceName = 
 				if (ev.etype === 0x80) {
 					const restEv = createRestEvent(duration, dots);
 					restEv.tuplet = nextTupletFor(ev.voice, tupletByte);
+					applyRawEventOrnaments(raw, restEv);
 					bucket.push({ measureIdx: mi, voiceKey: ev.voice, tick: ev.tick, xPos, event: restEv });
 					voiceBuckets.set(ev.voice, bucket);
 					continue;
@@ -751,12 +763,7 @@ export function parseEncToProject(input: ArrayBuffer | Uint8Array, sourceName = 
 					existingChordTarget.event.pitches.sort((a, b) => pitchMidiSemitone(a) - pitchMidiSemitone(b));
 					existingChordTarget.event.type = 'chord';
 					if (tieStart) existingChordTarget.event.tieStart = true;
-					if (raw.length > 0x18 && ((raw[0x0e] ?? 0) & 0x80) !== 0) {
-						applyOrnamentIndex(existingChordTarget.event, (raw[0x18] ?? 0) & 0x7f);
-					}
-					if (raw.length > 0x1a && ((raw[0x0e] ?? 0) & 0x40) !== 0) {
-						applyOrnamentIndex(existingChordTarget.event, (raw[0x1a] ?? 0) & 0x7f);
-					}
+					applyRawEventOrnaments(raw, existingChordTarget.event);
 					voiceBuckets.set(ev.voice, bucket);
 					continue;
 				}
@@ -770,12 +777,7 @@ export function parseEncToProject(input: ArrayBuffer | Uint8Array, sourceName = 
 					tieStart,
 					grace,
 				});
-				if (raw.length > 0x18 && ((raw[0x0e] ?? 0) & 0x80) !== 0) {
-					applyOrnamentIndex(noteEv, (raw[0x18] ?? 0) & 0x7f);
-				}
-				if (raw.length > 0x1a && ((raw[0x0e] ?? 0) & 0x40) !== 0) {
-					applyOrnamentIndex(noteEv, (raw[0x1a] ?? 0) & 0x7f);
-				}
+				applyRawEventOrnaments(raw, noteEv);
 
 				bucket.push({ measureIdx: mi, voiceKey: ev.voice, tick: ev.tick, xPos, event: noteEv });
 				voiceBuckets.set(ev.voice, bucket);

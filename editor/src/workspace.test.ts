@@ -348,5 +348,24 @@ describe('Workspace deepened module', () => {
 		ws.pressKey('a');
 		expect(stoppedCount).toBeGreaterThan(prevStopped);
 		expect(ws.getSnapshot().playbackState).toBe('stopped');
+
+		// 快捷鍵 M/F 與右鍵動作切換強音保持 marcato 及延長記號 fermata（含復原）
+		expect(ws.pressKey('m').mutated).toBe(true);
+		expect(ws.pressKey('f').mutated).toBe(true);
+		expect(ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.articulations).toEqual(
+			expect.arrayContaining(['marcato', 'fermata']),
+		);
+		expect(ws.executeContextAction({ type: 'art', attr: 'marcato' })).toBe(true);
+		expect(ws.executeContextAction({ type: 'art', attr: 'fermata' })).toBe(true);
+		expect(
+			ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.articulations,
+		).not.toContain('marcato');
+		expect(
+			ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.articulations,
+		).not.toContain('fermata');
+		expect(ws.undo()).toBe(true);
+		expect(ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.articulations).toContain(
+			'fermata',
+		);
 	});
 });

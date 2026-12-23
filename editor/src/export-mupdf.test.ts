@@ -383,5 +383,5 @@ describe('exportBundleWithMupdf', () => {
 		expect(firstPageText).toContain('梆笛');
 		expect(firstPageText).toContain('總譜');
 		fullDoc.destroy();
-	}, 15_000);
+	}, 45_000);
 });

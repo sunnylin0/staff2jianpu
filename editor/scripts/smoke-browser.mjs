@@ -336,6 +336,42 @@ async function main() {
 			throw new Error(inputGuardErr);
 		}
 
+		// 3c. 驗證工具列按鈕（marcato）、右鍵選單（fermata）與畫布單選刪除
+		const artUiErr = await client.eval(`(() => {
+			const pitchEl = document.querySelector('#canvas .selectable[data-select-type="pitch"]');
+			if (!pitchEl) return '找不到可選取的音符元素';
+			pitchEl.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+			const marcatoBtn = document.getElementById('art-marcato-btn');
+			const fermataBtn = document.getElementById('art-fermata-btn');
+			if (!marcatoBtn || !fermataBtn) return '缺少工具列 marcato / fermata 按鈕';
+			marcatoBtn.click();
+			const marcatoEl = document.querySelector('#canvas [data-select-type="articulation"][data-attr="marcato"]');
+			if (!marcatoEl) return '點擊工具列按鈕後未繪出 marcato';
+
+			pitchEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
+			const ctxFermata = document.getElementById('ctx-fermata-btn');
+			if (!ctxFermata || ctxFermata.hidden) return '右鍵選單缺少延長記號選項';
+			ctxFermata.click();
+			if (!document.querySelector('#canvas [data-select-type="articulation"][data-attr="fermata"]')) {
+				return '點擊右鍵選單後未繪出 fermata';
+			}
+
+			const freshMarcato = document.querySelector('#canvas [data-select-type="articulation"][data-attr="marcato"]');
+			if (!freshMarcato) return '找不到重繪後的 marcato 元素';
+			freshMarcato.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+			document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+			if (document.querySelector('#canvas [data-select-type="articulation"][data-attr="marcato"]')) {
+				return '單獨選取 marcato 按 Delete 後未刪除';
+			}
+			if (!document.querySelector('#canvas [data-select-type="articulation"][data-attr="fermata"]')) {
+				return '刪除 marcato 時誤刪同音符上的 fermata';
+			}
+			return '';
+		})()`);
+		if (artUiErr) {
+			throw new Error(artUiErr);
+		}
+
 		// 4. 驗證 Worker 輸出 SVG 與 PDF（含 MuPDF WASM 與 Iansui 字型）
 		for (const fmt of ['svg', 'pdf']) {
 			await client.eval(`(() => {

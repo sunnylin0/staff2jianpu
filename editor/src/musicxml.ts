@@ -421,6 +421,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 
 		const slurStart: string[] = [];
 		const slurEnd: string[] = [];
+		const articulations: string[] = [];
 		let tremolo = 0;
 		let tupletTag: 'start' | 'stop' | null = null;
 
@@ -438,6 +439,18 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 				if (tp.attrib['type'] === 'start') tupletTag = 'start';
 				else if (tp.attrib['type'] === 'stop') tupletTag = 'stop';
 			}
+			const artsNode = findChild(notations, 'articulations');
+			if (artsNode) {
+				for (const artChild of artsNode.children) {
+					const mapped =
+						artChild.tag === 'strong-accent'
+							? 'marcato'
+							: artChild.tag === 'accent' || artChild.tag === 'staccato' || artChild.tag === 'tenuto'
+								? artChild.tag
+								: null;
+					if (mapped && !articulations.includes(mapped)) articulations.push(mapped);
+				}
+			}
 			const ornaments = findChild(notations, 'ornaments');
 			if (ornaments) {
 				const trem = findChild(ornaments, 'tremolo');
@@ -445,6 +458,9 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 					const val = Number.parseInt(trem.text.trim(), 10);
 					if (val === 1 || val === 2 || val === 3) tremolo = val;
 				}
+			}
+			if (findChild(notations, 'fermata') && !articulations.includes('fermata')) {
+				articulations.push('fermata');
 			}
 		}
 
@@ -484,6 +500,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			tieStart,
 			slurStart,
 			slurEnd,
+			articulations,
 			tremolo,
 			lyrics: isRest ? [] : parseLyrics(child),
 		});
@@ -755,12 +772,18 @@ function emitPitchNotesXml(
 			lines.push('  </time-modification>');
 		}
 
+		const artTags = ev.articulations
+			.filter((a) => a === 'marcato' || a === 'accent' || a === 'staccato' || a === 'tenuto')
+			.map((a) => (a === 'marcato' ? '<strong-accent type="up"/>' : `<${a}/>`));
+		const hasFermata = ev.articulations.includes('fermata');
 		const hasNotations =
 			!isChordNote &&
 			(ev.tieStart ||
 				(tieStopActive && ev.type !== 'rest') ||
 				ev.slurStart.length > 0 ||
 				ev.slurEnd.length > 0 ||
+				artTags.length > 0 ||
+				hasFermata ||
 				ev.tremolo > 0 ||
 				tupletBoundary !== null);
 		if (hasNotations) {
@@ -776,10 +799,18 @@ function emitPitchNotesXml(
 			if (tupletBoundary) {
 				lines.push(`    <tuplet type="${tupletBoundary}"/>`);
 			}
+			if (artTags.length > 0) {
+				lines.push('    <articulations>');
+				for (const tag of artTags) lines.push(`      ${tag}`);
+				lines.push('    </articulations>');
+			}
 			if (ev.tremolo > 0) {
 				lines.push('    <ornaments>');
 				lines.push(`      <tremolo type="single">${ev.tremolo}</tremolo>`);
 				lines.push('    </ornaments>');
+			}
+			if (hasFermata) {
+				lines.push('    <fermata type="upright"/>');
 			}
 			lines.push('  </notations>');
 		}

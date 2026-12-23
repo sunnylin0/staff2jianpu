@@ -590,12 +590,14 @@ function computeLineLayoutMetrics(
 	const maxVoices = Math.max(1, ...lineSlots.map((s) => s.voiceTokens.length));
 	const hasSectionOrVolta = lineSlots.some((s) => s.globalMeasure.section || s.globalMeasure.volta);
 	const hasTuplet = allEvents.some((e) => Boolean(e.tuplet));
-	const hasOrnamentOrGrace = allEvents.some(
+	const hasTallTopMark = allEvents.some(
 		(e) =>
 			e.grace ||
 			e.tremolo > 0 ||
 			Boolean(e.ornaments?.length) ||
-			e.articulations.some((a) => a === 'trill' || a === 'mordent' || a === 'turn'),
+			e.articulations.some(
+				(a) => a === 'trill' || a === 'mordent' || a === 'turn' || a === 'marcato' || a === 'fermata',
+			),
 	);
 	const maxDynamicsSize = lineSlots.reduce(
 		(acc, s) =>
@@ -621,7 +623,7 @@ function computeLineLayoutMetrics(
 		20 * noteScale +
 		(maxChord - 1) * (chordSize * 1.08 + 4) +
 		(hasSectionOrVolta ? Math.max(16, styles.section.size + 6) : 4) +
-		(hasOrnamentOrGrace ? 10 : 0);
+		(hasTallTopMark ? 10 : 0);
 	const bottomSpace =
 		22 +
 		(maxVoices - 1) * voiceGap +
@@ -846,8 +848,19 @@ function renderArticulationsAndTremolo(
 		topY -= 7.5 * sc;
 	}
 
+	if (arts.includes('marcato')) {
+		const mTop = topY - 8.5 * sc;
+		const mBottom = topY - 2 * sc;
+		const mHit = `<rect x="${(centerX - 5 * sc).toFixed(1)}" y="${(mTop - 1.5 * sc).toFixed(1)}" width="${(10 * sc).toFixed(1)}" height="${(9 * sc).toFixed(1)}" fill="transparent" />`;
+		const mPath = `<path d="M ${(centerX - 3.5 * sc).toFixed(1)} ${mBottom.toFixed(1)} L ${centerX.toFixed(1)} ${mTop.toFixed(1)} L ${(centerX + 3.5 * sc).toFixed(1)} ${mBottom.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth10}" stroke-linejoin="miter" />`;
+		parts.push(wrapAttr(mHit + mPath, 'marcato'));
+		topY -= 9.5 * sc;
+	}
+
 	if (arts.includes('fermata')) {
+		const fHit = `<rect x="${(centerX - 6 * sc).toFixed(1)}" y="${(topY - 11 * sc).toFixed(1)}" width="${(12 * sc).toFixed(1)}" height="${(10 * sc).toFixed(1)}" fill="transparent" />`;
 		const fParts =
+			fHit +
 			`<path d="M ${(centerX - 5 * sc).toFixed(1)} ${(topY - 2.5 * sc).toFixed(1)} Q ${centerX.toFixed(1)} ${(topY - 10 * sc).toFixed(1)} ${(centerX + 5 * sc).toFixed(1)} ${(topY - 2.5 * sc).toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth09}" />` +
 			`<circle cx="${centerX.toFixed(1)}" cy="${(topY - 3.5 * sc).toFixed(1)}" r="${strokeWidth09}" fill="${stroke}" />`;
 		parts.push(wrapAttr(fParts, 'fermata'));
@@ -1366,6 +1379,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		const placedNotes: PlacedNoteMeta[] = [];
 		let voiceBottomY = rowBaselineY + 8 * noteScale;
 		const tieKey = `${partIndex}:${voiceIdx}`;
+		const renderedRest0ArtEvents = new Set<number>();
 
 		const { centers: tokenCenters, widths: tokenWidths } = computeVoiceTokenLayout(
 			voiceToks,
@@ -1454,6 +1468,23 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 							selected,
 						),
 					);
+					if (token.event && !renderedRest0ArtEvents.has(token.eventIndex)) {
+						renderedRest0ArtEvents.add(token.eventIndex);
+						const artRes = renderArticulationsAndTremolo(
+							centerX,
+							rowBaselineY - fontSize * 0.9,
+							token.event,
+							st.articulation,
+							{
+								partIdx: partIndex,
+								measureNo,
+								voiceIdx,
+								evIdx: token.eventIndex,
+								selected,
+							},
+						);
+						if (artRes.svg) els.push(artRes.svg);
+					}
 				} else {
 					els.push(rest0Text);
 				}

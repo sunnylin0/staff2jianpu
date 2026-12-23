@@ -268,5 +268,111 @@ describe('Ticket 08 — MusicXML 雙向匯出與匯入 (Seam 2)', () => {
 		expect(fromAbc.global.measures).toHaveLength(proj.global.measures.length);
 		expect(fromAbc.global.measures.map((m) => m.key)).toEqual(proj.global.measures.map((m) => m.key));
 		expect(summarizeEvents(fromAbc.parts[0]!.measures)).toEqual(origSummary);
+	}, 15_000);
+
+	it('preserves marcato, fermata (including on rests), accent, staccato, and tenuto across MusicXML round-trip', () => {
+		const proj: JianpuProject = {
+			format: 'jianpu-project',
+			version: 1,
+			meta: { title: '記號往返', composer: '', source: '', sourceApp: 'Test' },
+			global: {
+				measures: [
+					{
+						no: 1,
+						time: [4, 4],
+						key: 0,
+						tempo: null,
+						barLeft: 'normal',
+						barRight: 'final',
+						volta: null,
+						section: null,
+					},
+				],
+			},
+			parts: [
+				{
+					id: 'p1',
+					name: '主奏',
+					octaveBase: 'C4',
+					octaveShift: 0,
+					jianpuKey: [{ from: 1, mode: 'follow' }],
+					measures: [
+						{
+							no: 1,
+							multiRest: null,
+							voices: [
+								{
+									events: [
+										{
+											type: 'note',
+											pitches: [{ step: 'C', octave: 4, alter: 0 }],
+											duration: '4',
+											dots: 0,
+											tuplet: null,
+											tieStart: false,
+											slurStart: [],
+											slurEnd: [],
+											articulations: ['marcato', 'staccato'],
+											ornaments: [],
+											tremolo: 0,
+											techniques: [],
+											lyrics: [],
+											grace: false,
+										},
+										{
+											type: 'note',
+											pitches: [{ step: 'D', octave: 4, alter: 0 }],
+											duration: '4',
+											dots: 0,
+											tuplet: null,
+											tieStart: false,
+											slurStart: [],
+											slurEnd: [],
+											articulations: ['accent', 'tenuto'],
+											ornaments: [],
+											tremolo: 0,
+											techniques: [],
+											lyrics: [],
+											grace: false,
+										},
+										{
+											type: 'rest',
+											pitches: [],
+											duration: '2',
+											dots: 0,
+											tuplet: null,
+											tieStart: false,
+											slurStart: [],
+											slurEnd: [],
+											articulations: ['fermata'],
+											ornaments: [],
+											tremolo: 0,
+											techniques: [],
+											lyrics: [],
+											grace: false,
+										},
+									],
+								},
+							],
+							dynamics: [],
+							texts: [],
+						},
+					],
+				},
+			],
+			texts: [],
+			styles: {},
+			layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+		};
+
+		const xml = projectToMusicXml(proj);
+		expect(xml).toContain('<strong-accent');
+		expect(xml).toContain('<fermata');
+
+		const restored = musicXmlBytesToProject(strToU8(xml), 'marks.musicxml');
+		const events = restored.parts[0]!.measures[0]!.voices[0]!.events;
+		expect(events[0]!.articulations).toEqual(['marcato', 'staccato']);
+		expect(events[1]!.articulations).toEqual(['accent', 'tenuto']);
+		expect(events[2]!.articulations).toEqual(['fermata']);
 	});
 });

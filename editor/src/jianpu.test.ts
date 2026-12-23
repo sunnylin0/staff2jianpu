@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimateTextWidth, measureBeats, renderPartPagesSvg } from './jianpu';
+import { estimateTextWidth, measureBeats, renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import {
 	keySignatureLabel,
 	pitchToJianpu,
@@ -1473,5 +1473,131 @@ describe('renderPartPagesSvg', () => {
 		expect(xs).toHaveLength(4);
 		const gaps = xs.slice(1).map((x, idx) => Number((x - xs[idx]!).toFixed(1)));
 		expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(0.5);
+	});
+
+	it('renders marcato on notes and fermata on rests with hit rects and non-overlapping stacking in part & score views', () => {
+		const proj: JianpuProject = {
+			format: 'jianpu-project',
+			version: 1,
+			meta: { title: '強音延長測試', composer: '', source: '', sourceApp: 'Encore' },
+			global: {
+				measures: [
+					{
+						no: 1,
+						time: [4, 4],
+						key: 0,
+						tempo: null,
+						barLeft: 'normal',
+						barRight: 'final',
+						volta: null,
+						section: null,
+					},
+				],
+			},
+			parts: [
+				{
+					id: 'p1',
+					name: '主奏',
+					octaveBase: 'C4',
+					octaveShift: 0,
+					jianpuKey: [{ from: 1, mode: 'follow' }],
+					measures: [
+						{
+							no: 1,
+							multiRest: null,
+							voices: [
+								{
+									events: [
+										{
+											type: 'note',
+											pitches: [{ step: 'C', octave: 4, alter: 0 }],
+											duration: '4',
+											dots: 0,
+											tuplet: null,
+											tieStart: false,
+											slurStart: [],
+											slurEnd: [],
+											articulations: ['marcato'],
+											ornaments: [],
+											tremolo: 0,
+											techniques: [],
+											lyrics: [],
+											grace: false,
+										},
+										{
+											type: 'rest',
+											pitches: [],
+											duration: '4',
+											dots: 0,
+											tuplet: null,
+											tieStart: false,
+											slurStart: [],
+											slurEnd: [],
+											articulations: ['fermata'],
+											ornaments: [],
+											tremolo: 0,
+											techniques: [],
+											lyrics: [],
+											grace: false,
+										},
+										{
+											type: 'note',
+											pitches: [{ step: 'E', octave: 4, alter: 0 }],
+											duration: '2',
+											dots: 0,
+											tuplet: null,
+											tieStart: false,
+											slurStart: [],
+											slurEnd: [],
+											articulations: ['marcato', 'fermata'],
+											ornaments: [],
+											tremolo: 0,
+											techniques: [],
+											lyrics: [],
+											grace: false,
+										},
+										{
+											type: 'rest',
+											pitches: [],
+											duration: '2',
+											dots: 0,
+											tuplet: null,
+											tieStart: false,
+											slurStart: [],
+											slurEnd: [],
+											articulations: ['fermata'],
+											ornaments: [],
+											tremolo: 0,
+											techniques: [],
+											lyrics: [],
+											grace: false,
+										},
+									],
+								},
+							],
+							dynamics: [],
+							texts: [],
+						},
+					],
+				},
+			],
+			texts: [],
+			styles: {},
+			layout: { paper: 'A4', orientation: 'portrait', lineBreakMode: 'source' },
+		};
+
+		for (const svg of [renderPartPagesSvg(proj, 0)[0]!, renderScorePagesSvg(proj)[0]!]) {
+			expect(svg).toContain('data-select-type="articulation"');
+			expect(svg).toContain('data-event-idx="0" data-attr="marcato"');
+			expect(svg).toContain('data-event-idx="1" data-attr="fermata"');
+			expect(svg).toContain('data-event-idx="3" data-attr="fermata"');
+			const marcatoMatch =
+				/data-event-idx="2" data-attr="marcato"[^>]*><rect[^>]*y="([\d.]+)"[^>]*fill="transparent"/.exec(svg);
+			const fermataMatch =
+				/data-event-idx="2" data-attr="fermata"[^>]*><rect[^>]*y="([\d.]+)"[^>]*fill="transparent"/.exec(svg);
+			expect(marcatoMatch).not.toBeNull();
+			expect(fermataMatch).not.toBeNull();
+			expect(Number(fermataMatch![1])).toBeLessThan(Number(marcatoMatch![1]));
+		}
 	});
 });

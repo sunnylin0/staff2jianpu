@@ -34,6 +34,7 @@ import {
 	toggleTieCommand,
 	toggleTupletCommand,
 	validatePartBeats,
+	type ArticulationAttr,
 	type BeatValidationIssue,
 	type EditorSelection,
 } from './editor';
@@ -52,7 +53,7 @@ import {
 } from './playback';
 import { selectionToDomSelectors } from './selection-codec';
 import { clampFinite, resolveLayout, toggleMeasureBreak } from './styles';
-import type { BarLineLeft, BarLineRight, JianpuProject, Part } from './types';
+import type { BarLineLeft, BarLineRight, JianpuProject, NoteEvent, Part } from './types';
 
 export type ViewMode = 'part' | 'score';
 export type StaffLayout = 'bottom' | 'side';
@@ -173,7 +174,7 @@ export type ContextMenuAction =
 	| { type: 'tie' }
 	| { type: 'slur' }
 	| { type: 'tuplet' }
-	| { type: 'art'; attr: 'accent' | 'staccato' | 'tenuto' | 'tremolo' }
+	| { type: 'art'; attr: ArticulationAttr }
 	| { type: 'insertNote' };
 
 export interface KeyInput {
@@ -278,6 +279,7 @@ export interface Workspace {
 	toggleStaffView(visible?: boolean): Promise<void>;
 	setStaffLayout(layout: StaffLayout): void;
 	syncStaffView(): Promise<void>;
+	getSelectedEvent(): NoteEvent | null;
 	getSnapshot(): WorkspaceSnapshot;
 	subscribe(
 		listener: (snapshot: WorkspaceSnapshot, changed: ReadonlySet<WorkspaceChangeKind>) => void,
@@ -447,6 +449,13 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			staffStatus,
 			statusMessage,
 		};
+	}
+
+	function getSelectedEvent(): NoteEvent | null {
+		const sel = selection;
+		if (!project || sel?.kind !== 'pitch') return null;
+		const pm = project.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+		return pm?.voices[sel.voiceIdx]?.events[sel.eventIdx] ?? null;
 	}
 
 	function emit(kinds: WorkspaceChangeKind[]): void {
@@ -1394,6 +1403,12 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		if (code === 'KeyA' || (!code && lower === 'a')) {
 			return { handled: true, mutated: mutate((proj) => toggleArticulationCommand(proj, sel, 'accent')) };
 		}
+		if (code === 'KeyM' || (!code && lower === 'm')) {
+			return { handled: true, mutated: mutate((proj) => toggleArticulationCommand(proj, sel, 'marcato')) };
+		}
+		if (code === 'KeyF' || (!code && lower === 'f')) {
+			return { handled: true, mutated: mutate((proj) => toggleArticulationCommand(proj, sel, 'fermata')) };
+		}
 		if (code === 'KeyR' || (!code && lower === 'r')) {
 			return { handled: true, mutated: mutate((proj) => toggleArticulationCommand(proj, sel, 'tremolo')) };
 		}
@@ -1523,6 +1538,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		toggleStaffView,
 		setStaffLayout,
 		syncStaffView,
+		getSelectedEvent,
 		getSnapshot,
 		subscribe(listener) {
 			listeners.add(listener);

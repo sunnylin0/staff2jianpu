@@ -23,6 +23,8 @@
       <button id="undo-btn" type="button" disabled title="復原 (Ctrl+Z)">復原</button>
       <button id="redo-btn" type="button" disabled title="重做 (Ctrl+Y)">重做</button>
       <button id="insert-text-btn" type="button" title="點擊譜面插入小節或頁面文字">插入文字</button>
+      <button id="art-marcato-btn" type="button" disabled title="切換強音保持 (M)">強音保持</button>
+      <button id="art-fermata-btn" type="button" disabled title="切換延長記號 (F)">延長記號</button>
       <label class="control">
         檢視：
         <select id="view-mode-select">
@@ -324,8 +326,10 @@
       <button id="ctx-slur-btn" type="button" data-ctx-role="pitch" data-ctx-action="slur">圓滑線 (S)</button>
       <button id="ctx-tuplet-btn" type="button" data-ctx-role="pitch" data-ctx-action="tuplet">三連音 (3)</button>
       <button id="ctx-accent-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="accent">重音 (A)</button>
+      <button id="ctx-marcato-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="marcato">強音保持 (M)</button>
       <button id="ctx-staccato-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="staccato">斷奏 (Shift+.)</button>
       <button id="ctx-tenuto-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="tenuto">保持音 (_)</button>
+      <button id="ctx-fermata-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="fermata">延長記號 (F)</button>
       <button id="ctx-tremolo-btn" type="button" data-ctx-role="pitch" data-ctx-action="art" data-ctx-arg="tremolo">輪指 (R)</button>
       <hr class="ctx-sep" />
       <button id="ctx-insert-btn" type="button" data-ctx-role="pitch" data-ctx-action="insert">插入音符 (Insert)</button>

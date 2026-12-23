@@ -206,17 +206,28 @@ function formatRestAnnotation(ev: NoteEvent): string {
 	return `"_${lines.join('\\n')}"`;
 }
 
+const ABC_ARTICULATION_DECORATIONS: ReadonlyArray<[string, string]> = [
+	['marcato', '!marcato!'],
+	['accent', '!accent!'],
+	['tenuto', '!tenuto!'],
+	['staccato', '!staccato!'],
+	['fermata', '!fermata!'],
+];
+
 function formatEventToken(ev: NoteEvent, measureAlters: Map<string, number>, keyAlters: number[]): string {
+	const decPrefix = ABC_ARTICULATION_DECORATIONS.filter(([k]) => ev.articulations.includes(k))
+		.map(([, tok]) => tok)
+		.join('');
 	const durSuffix = durationToAbcSuffix(ev.duration, ev.dots);
 	if (ev.type === 'rest' || ev.pitches.length === 0) {
-		return `z${durSuffix}`;
+		return `${decPrefix}z${durSuffix}`;
 	}
 	const tie = ev.tieStart ? '-' : '';
 	if (ev.pitches.length === 1) {
-		return `${formatAbcPitch(ev.pitches[0]!, measureAlters, keyAlters)}${durSuffix}${tie}`;
+		return `${decPrefix}${formatAbcPitch(ev.pitches[0]!, measureAlters, keyAlters)}${durSuffix}${tie}`;
 	}
 	const chordNotes = ev.pitches.map((p) => formatAbcPitch(p, measureAlters, keyAlters)).join('');
-	return `[${chordNotes}]${durSuffix}${tie}`;
+	return `${decPrefix}[${chordNotes}]${durSuffix}${tie}`;
 }
 
 interface MeasureSlot {

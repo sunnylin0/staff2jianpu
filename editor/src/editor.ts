@@ -623,11 +623,13 @@ export function setBeamCommand(
 	return changed;
 }
 
-/** 切換音符上的演奏記號（重音、斷奏、保持音或輪指震音）。 */
+export type ArticulationAttr = 'accent' | 'marcato' | 'staccato' | 'tenuto' | 'fermata' | 'tremolo';
+
+/** 切換音符上的演奏記號（重音、強音保持、斷奏、保持音、延長記號或輪指震音）。 */
 export function toggleArticulationCommand(
 	project: JianpuProject,
 	sel: EditorSelection,
-	attr: 'accent' | 'staccato' | 'tenuto' | 'tremolo',
+	attr: ArticulationAttr,
 ): boolean {
 	if (sel.kind !== 'pitch') return false;
 	const ctx = getTargetEvent(project, sel);

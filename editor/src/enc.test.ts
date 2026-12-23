@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseEncToProject } from './enc';
+import { renderPartPagesSvg } from './jianpu';
 
 interface NodeFsSubset {
 	existsSync(path: string | URL): boolean;
@@ -201,16 +202,28 @@ function makeRestEvent(opts: {
 	track?: number;
 	staff?: number;
 	durIdx: number;
+	ornamentSlot1?: number;
+	ornamentSlot2?: number;
 	be?: boolean;
 }): Uint8Array {
 	const be = opts.be ?? false;
-	const buf = new Uint8Array(24);
+	const buf = new Uint8Array(28);
 	const dv = new DataView(buf.buffer);
 	writeI16(dv, 0, opts.tick, be);
 	buf[2] = 0x80 | ((opts.voice ?? 0) & 7);
-	buf[3] = 24;
+	buf[3] = 28;
 	buf[4] = (((opts.staff ?? 0) & 3) << 6) | ((opts.track ?? 0) & 0x3f);
 	buf[5] = opts.durIdx & 0x0f;
+	let flags0e = 0;
+	if (opts.ornamentSlot1 !== undefined) {
+		flags0e |= 0x80;
+		buf[0x18] = opts.ornamentSlot1 & 0x7f;
+	}
+	if (opts.ornamentSlot2 !== undefined) {
+		flags0e |= 0x40;
+		buf[0x1a] = opts.ornamentSlot2 & 0x7f;
+	}
+	buf[0x0e] = flags0e;
 	return buf;
 }
 
@@ -583,7 +596,7 @@ describe('parseEncToProject', () => {
 					hiddenStaves: [1],
 					events: [
 						// Higher note G4 written before lower note C4 at same tick + secondary fermata
-						makeNoteEvent({ tick: 0, track: 0, staff: 0, durIdx: 2, midi: 67, xPos: 20 }),
+						makeNoteEvent({ tick: 0, track: 0, staff: 0, durIdx: 2, midi: 67, xPos: 20, ornamentSlot1: 19 }),
 						makeNoteEvent({ tick: 0, track: 0, staff: 0, durIdx: 2, midi: 60, xPos: 20, ornamentSlot1: 32 }),
 						shortTrill,
 						makeLyricEvent({ tick: 0, track: 0, staff: 0, text: 'la-' }),
@@ -598,10 +611,33 @@ describe('parseEncToProject', () => {
 		const chEv = proj.parts[0]!.measures[0]!.voices[0]!.events[0]!;
 		expect(chEv.type).toBe('chord');
 		expect(chEv.pitches.map((p) => p.step)).toEqual(['C', 'G']);
-		expect(chEv.articulations).toContain('fermata');
+		expect(chEv.articulations).toEqual(expect.arrayContaining(['marcato', 'fermata']));
 		expect(chEv.ornaments).toContain('trill');
 		expect(chEv.lyrics[0]!.syllabic).toBe('begin');
 		// 2/4 single hidden rest measure gets half rest '2'
 		expect(proj.parts[1]!.measures[0]!.voices[0]!.events[0]!.duration).toBe('2');
+		const svg = renderPartPagesSvg(proj, 0)[0]!;
+		expect(svg).toContain('data-attr="marcato"');
+		expect(svg).toContain('data-attr="fermata"');
+	});
+
+	it('為 Encore 休止符解析 slot1/slot2 延長記號並繪製於簡譜 SVG', () => {
+		const buf = buildSyntheticEnc({
+			tracks: [{ name: 'Flute', trackIdx: 0, staffIdx: 0 }],
+			measures: [
+				{
+					beats: 2,
+					beatType: 4,
+					events: [makeRestEvent({ tick: 0, track: 0, staff: 0, durIdx: 2, ornamentSlot1: 32 })],
+				},
+			],
+		});
+		const proj = parseEncToProject(buf, 'rest-fermata.enc');
+		const restEv = proj.parts[0]!.measures[0]!.voices[0]!.events[0]!;
+		expect(restEv.type).toBe('rest');
+		expect(restEv.duration).toBe('2');
+		expect(restEv.articulations).toContain('fermata');
+		const svg = renderPartPagesSvg(proj, 0)[0]!;
+		expect(svg).toContain('data-attr="fermata"');
 	});
 });
