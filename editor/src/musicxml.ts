@@ -1,5 +1,7 @@
 import { unzipSync } from 'fflate';
-import { wholeFractionToDuration } from './theory';
+import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
+import { eventDurationTicks, wholeFractionToDuration } from './theory';
+import { childText, decodeXmlBytes, escapeXml, findChild, findChildren, parseXml, type XmlNode } from './xml';
 import type {
 	BarLineLeft,
 	BarLineRight,
@@ -18,13 +20,6 @@ type DynamicEntry = PartMeasure['dynamics'][number];
 type TextEntry = PartMeasure['texts'][number];
 
 const EXPORT_DIVISIONS = 960;
-
-interface XmlNode {
-	tag: string;
-	attrs: Record<string, string>;
-	children: XmlNode[];
-	text: string;
-}
 
 const MUSICXML_TYPE_TO_DURATION: Record<string, DurationValue> = {
 	whole: '1',
@@ -45,16 +40,6 @@ const DURATION_TO_MUSICXML_TYPE: Record<DurationValue, string> = {
 	'16': '16th',
 	'32': '32nd',
 	'64': '64th',
-};
-
-const DURATION_WHOLE_FRAC: Record<DurationValue, number> = {
-	'1': 1,
-	'2': 0.5,
-	'4': 0.25,
-	'8': 0.125,
-	'16': 0.0625,
-	'32': 0.03125,
-	'64': 0.015625,
 };
 
 const METRONOME_BEAT_UNIT_MAP: Record<string, string> = {
@@ -95,45 +80,13 @@ const KNOWN_DYNAMICS = new Set([
 	'rfz',
 ]);
 
-function escapeXml(value: string): string {
-	return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function decodeXmlEntities(raw: string): string {
-	if (!raw.includes('&')) return raw;
-	return raw.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (_full, body: string) => {
-		if (body === 'amp') return '&';
-		if (body === 'lt') return '<';
-		if (body === 'gt') return '>';
-		if (body === 'quot') return '"';
-		if (body === 'apos') return "'";
-		if (body.startsWith('#x')) {
-			const cp = Number.parseInt(body.slice(2), 16);
-			if (
-				Number.isFinite(cp) &&
-				cp >= 0x20 &&
-				cp <= 0x10ffff &&
-				(cp < 0xd800 || cp > 0xdfff) &&
-				cp < 0xfffe
-			) {
-				return String.fromCodePoint(cp);
-			}
-			return '';
-		}
-		if (body.startsWith('#')) {
-			const cp = Number.parseInt(body.slice(1), 10);
-			if (
-				Number.isFinite(cp) &&
-				cp >= 0x20 &&
-				cp <= 0x10ffff &&
-				(cp < 0xd800 || cp > 0xdfff) &&
-				cp < 0xfffe
-			) {
-				return String.fromCodePoint(cp);
-			}
-			return '';
-		}
-		return '';
+function parseMusicXmlTree(rawXml: string): XmlNode | null {
+	return parseXml(rawXml, {
+		strict: false,
+		allowDoctype: true,
+		stripPrefix: false,
+		trackTail: false,
+		entityPolicy: 'strictText',
 	});
 }
 
@@ -148,199 +101,6 @@ function sanitizeText(raw: string): string {
 	return out.trim();
 }
 
-function decodeXmlBytes(bytes: Uint8Array): string {
-	if (bytes.length >= 2) {
-		if (bytes[0] === 0xff && bytes[1] === 0xfe) {
-			return new TextDecoder('utf-16le').decode(bytes.subarray(2));
-		}
-		if (bytes[0] === 0xfe && bytes[1] === 0xff) {
-			return new TextDecoder('utf-16be').decode(bytes.subarray(2));
-		}
-	}
-	if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-		return new TextDecoder('utf-8').decode(bytes.subarray(3));
-	}
-
-	// 無 BOM 時以空位元組樣態偵測 UTF-16LE / UTF-16BE（實測 Encore UTF-16 匯出常不帶 BOM）
-	const sampleLen = Math.min(bytes.length, 128);
-	if (sampleLen >= 8) {
-		let evenNulls = 0;
-		let oddNulls = 0;
-		let pairs = 0;
-		for (let i = 0; i + 1 < sampleLen; i += 2) {
-			pairs += 1;
-			if (bytes[i] === 0) evenNulls += 1;
-			if (bytes[i + 1] === 0) oddNulls += 1;
-		}
-		if (pairs > 0 && oddNulls / pairs > 0.3 && evenNulls / pairs < 0.1) {
-			return new TextDecoder('utf-16le').decode(bytes);
-		}
-		if (pairs > 0 && evenNulls / pairs > 0.3 && oddNulls / pairs < 0.1) {
-			return new TextDecoder('utf-16be').decode(bytes);
-		}
-	}
-
-	return new TextDecoder('utf-8').decode(bytes);
-}
-
-function parseAttributes(attrText: string): Record<string, string> {
-	const attrs: Record<string, string> = {};
-	const len = attrText.length;
-	let i = 0;
-	while (i < len) {
-		while (i < len && attrText.charCodeAt(i) <= 32) i += 1;
-		if (i >= len) break;
-		const nameStart = i;
-		while (i < len) {
-			const c = attrText.charCodeAt(i);
-			if (c <= 32 || c === 61 /* = */) break;
-			i += 1;
-		}
-		const name = attrText.slice(nameStart, i);
-		while (i < len && attrText.charCodeAt(i) <= 32) i += 1;
-		if (i < len && attrText.charCodeAt(i) === 61) {
-			i += 1;
-			while (i < len && attrText.charCodeAt(i) <= 32) i += 1;
-			const quote = attrText[i];
-			if (quote === '"' || quote === "'") {
-				i += 1;
-				const valStart = i;
-				const closeIdx = attrText.indexOf(quote, i);
-				if (closeIdx >= 0) {
-					attrs[name] = decodeXmlEntities(attrText.slice(valStart, closeIdx));
-					i = closeIdx + 1;
-				} else {
-					attrs[name] = decodeXmlEntities(attrText.slice(valStart));
-					break;
-				}
-			} else {
-				const valStart = i;
-				while (i < len && attrText.charCodeAt(i) > 32) i += 1;
-				attrs[name] = decodeXmlEntities(attrText.slice(valStart, i));
-			}
-		} else if (name) {
-			attrs[name] = '';
-		}
-	}
-	return attrs;
-}
-
-function parseXmlTree(rawXml: string): XmlNode | null {
-	const stack: XmlNode[] = [];
-	let root: XmlNode | null = null;
-	const len = rawXml.length;
-	let pos = 0;
-
-	while (pos < len) {
-		const lt = rawXml.indexOf('<', pos);
-		if (lt < 0) break;
-		if (lt > pos && stack.length > 0) {
-			const textChunk = rawXml.slice(pos, lt);
-			if (textChunk.trim()) {
-				stack[stack.length - 1]!.text += decodeXmlEntities(textChunk);
-			}
-		}
-
-		if (rawXml.startsWith('<!--', lt)) {
-			const endComment = rawXml.indexOf('-->', lt + 4);
-			pos = endComment >= 0 ? endComment + 3 : len;
-			continue;
-		}
-		if (rawXml.startsWith('<![CDATA[', lt)) {
-			const endCdata = rawXml.indexOf(']]>', lt + 9);
-			if (endCdata >= 0 && stack.length > 0) {
-				stack[stack.length - 1]!.text += rawXml.slice(lt + 9, endCdata);
-			}
-			pos = endCdata >= 0 ? endCdata + 3 : len;
-			continue;
-		}
-		if (rawXml.startsWith('<?', lt)) {
-			const endPi = rawXml.indexOf('?>', lt + 2);
-			pos = endPi >= 0 ? endPi + 2 : len;
-			continue;
-		}
-		if (rawXml.startsWith('<!', lt)) {
-			// DOCTYPE（可能包含內部 [...] 子集）或一般 <!...>
-			const bracketStart = rawXml.indexOf('[', lt + 2);
-			const firstGt = rawXml.indexOf('>', lt + 2);
-			if (bracketStart >= 0 && (firstGt < 0 || bracketStart < firstGt)) {
-				const bracketEnd = rawXml.indexOf(']>', bracketStart);
-				pos = bracketEnd >= 0 ? bracketEnd + 2 : firstGt >= 0 ? firstGt + 1 : len;
-			} else {
-				pos = firstGt >= 0 ? firstGt + 1 : len;
-			}
-			continue;
-		}
-
-		// 找到標籤結尾 '>'，避開引號內的 '>'
-		let scan = lt + 1;
-		let quoteChar = '';
-		while (scan < len) {
-			const ch = rawXml[scan]!;
-			if (quoteChar) {
-				if (ch === quoteChar) quoteChar = '';
-			} else if (ch === '"' || ch === "'") {
-				quoteChar = ch;
-			} else if (ch === '>') {
-				break;
-			}
-			scan += 1;
-		}
-		if (scan >= len) break;
-
-		const inner = rawXml.slice(lt + 1, scan).trim();
-		pos = scan + 1;
-		if (!inner) continue;
-
-		if (inner.startsWith('/')) {
-			const closeTag = inner.slice(1).trim();
-			while (stack.length > 0) {
-				const popped = stack.pop()!;
-				if (popped.tag === closeTag) break;
-			}
-			continue;
-		}
-
-		const selfClosing = inner.endsWith('/');
-		const cleanInner = selfClosing ? inner.slice(0, -1).trim() : inner;
-		let ws = 0;
-		while (ws < cleanInner.length && cleanInner.charCodeAt(ws) > 32) ws += 1;
-		const tag = cleanInner.slice(0, ws);
-		if (!tag) continue;
-		const attrPart = cleanInner.slice(ws);
-		const node: XmlNode = {
-			tag,
-			attrs: attrPart ? parseAttributes(attrPart) : {},
-			children: [],
-			text: '',
-		};
-
-		if (stack.length > 0) {
-			stack[stack.length - 1]!.children.push(node);
-		} else if (!root) {
-			root = node;
-		}
-
-		if (!selfClosing) {
-			stack.push(node);
-		}
-	}
-
-	return root;
-}
-
-function findChild(node: XmlNode, tag: string): XmlNode | undefined {
-	return node.children.find((c) => c.tag === tag);
-}
-
-function findChildren(node: XmlNode, tag: string): XmlNode[] {
-	return node.children.filter((c) => c.tag === tag);
-}
-
-function childText(node: XmlNode, tag: string): string {
-	return (findChild(node, tag)?.text ?? '').trim();
-}
-
 function extractXmlBytesFromInput(bytes: Uint8Array): Uint8Array {
 	if (bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
 		const archive = unzipSync(bytes);
@@ -348,10 +108,10 @@ function extractXmlBytesFromInput(bytes: Uint8Array): Uint8Array {
 			archive['META-INF/container.xml'] ??
 			Object.entries(archive).find(([name]) => name.toLowerCase() === 'meta-inf/container.xml')?.[1];
 		if (containerEntry) {
-			const containerTree = parseXmlTree(decodeXmlBytes(containerEntry));
+			const containerTree = parseMusicXmlTree(decodeXmlBytes(containerEntry));
 			const rootfiles = containerTree ? findChild(containerTree, 'rootfiles') : undefined;
 			const firstRoot = rootfiles ? findChild(rootfiles, 'rootfile') : undefined;
-			const fullPath = firstRoot?.attrs['full-path'];
+			const fullPath = firstRoot?.attrib['full-path'];
 			if (fullPath && archive[fullPath]) {
 				return archive[fullPath]!;
 			}
@@ -393,7 +153,7 @@ function parseLyrics(noteNode: XmlNode): LyricEntry[] {
 	const out: LyricEntry[] = [];
 	for (let i = 0; i < lyricNodes.length; i++) {
 		const ln = lyricNodes[i]!;
-		const numAttr = Number.parseInt(ln.attrs['number'] ?? String(i + 1), 10);
+		const numAttr = Number.parseInt(ln.attrib['number'] ?? String(i + 1), 10);
 		const verse = Number.isFinite(numAttr) && numAttr > 0 ? numAttr : i + 1;
 		const extendNode = findChild(ln, 'extend');
 		const textVal = sanitizeText(childText(ln, 'text'));
@@ -445,8 +205,8 @@ function parseDirectionTempo(dirNode: XmlNode): { beat: string; bpm: number } | 
 		return { beat: `${base}${'.'.repeat(Math.min(2, dots))}`, bpm: Math.round(bpm) };
 	}
 	const soundNode = findChild(dirNode, 'sound');
-	if (soundNode?.attrs['tempo']) {
-		const bpm = Number.parseFloat(soundNode.attrs['tempo']);
+	if (soundNode?.attrib['tempo']) {
+		const bpm = Number.parseFloat(soundNode.attrib['tempo']);
 		if (Number.isFinite(bpm) && bpm > 0) {
 			return { beat: '4', bpm: Math.round(bpm) };
 		}
@@ -455,7 +215,7 @@ function parseDirectionTempo(dirNode: XmlNode): { beat: string; bpm: number } | 
 }
 
 function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartState): ParsedMeasureRecord {
-	const parsedNo = Number.parseInt(measureNode.attrs['number'] ?? '', 10);
+	const parsedNo = Number.parseInt(measureNode.attrib['number'] ?? '', 10);
 	const no = Number.isFinite(parsedNo) && parsedNo > 0 ? parsedNo : fallbackNo;
 
 	const record: ParsedMeasureRecord = {
@@ -510,7 +270,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 				if (Number.isFinite(s) && s > state.staves) state.staves = s;
 			}
 			for (const clefNode of findChildren(child, 'clef')) {
-				const cNum = Number.parseInt(clefNode.attrs['number'] ?? '1', 10) || 1;
+				const cNum = Number.parseInt(clefNode.attrib['number'] ?? '1', 10) || 1;
 				const sign = childText(clefNode, 'sign');
 				if (sign) state.clefs.set(cNum, sign);
 			}
@@ -577,7 +337,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 						arr.push({
 							at,
 							text: wText,
-							class: child.attrs['placement'] === 'below' ? 'below' : 'above',
+							class: child.attrib['placement'] === 'below' ? 'below' : 'above',
 						});
 						record.textsByStaff.set(staffNum, arr);
 					}
@@ -587,18 +347,18 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 		}
 
 		if (child.tag === 'barline') {
-			const loc = child.attrs['location'] ?? 'right';
+			const loc = child.attrib['location'] ?? 'right';
 			const barStyle = childText(child, 'bar-style');
 			const repeatNode = findChild(child, 'repeat');
 			const endingNode = findChild(child, 'ending');
-			if (endingNode?.attrs['type'] === 'start') {
-				const num = (endingNode.attrs['number'] ?? '').trim();
+			if (endingNode?.attrib['type'] === 'start') {
+				const num = (endingNode.attrib['number'] ?? '').trim();
 				if (num) record.volta = num;
 			}
-			if (repeatNode?.attrs['direction'] === 'forward' || loc === 'left') {
-				if (repeatNode?.attrs['direction'] === 'forward') record.barLeft = 'repeatStart';
+			if (repeatNode?.attrib['direction'] === 'forward' || loc === 'left') {
+				if (repeatNode?.attrib['direction'] === 'forward') record.barLeft = 'repeatStart';
 			}
-			if (repeatNode?.attrs['direction'] === 'backward') {
+			if (repeatNode?.attrib['direction'] === 'backward') {
 				record.barRight = 'repeatEnd';
 			} else if (loc !== 'left') {
 				if (barStyle === 'light-heavy') record.barRight = 'final';
@@ -656,7 +416,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 
 		let tieStart = false;
 		for (const tNode of findChildren(child, 'tie')) {
-			if (tNode.attrs['type'] === 'start') tieStart = true;
+			if (tNode.attrib['type'] === 'start') tieStart = true;
 		}
 
 		const slurStart: string[] = [];
@@ -667,16 +427,16 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 		const notations = findChild(child, 'notations');
 		if (notations) {
 			for (const td of findChildren(notations, 'tied')) {
-				if (td.attrs['type'] === 'start') tieStart = true;
+				if (td.attrib['type'] === 'start') tieStart = true;
 			}
 			for (const sl of findChildren(notations, 'slur')) {
-				const num = `s${sl.attrs['number'] ?? '1'}`;
-				if (sl.attrs['type'] === 'start') slurStart.push(num);
-				else if (sl.attrs['type'] === 'stop') slurEnd.push(num);
+				const num = `s${sl.attrib['number'] ?? '1'}`;
+				if (sl.attrib['type'] === 'start') slurStart.push(num);
+				else if (sl.attrib['type'] === 'stop') slurEnd.push(num);
 			}
 			for (const tp of findChildren(notations, 'tuplet')) {
-				if (tp.attrs['type'] === 'start') tupletTag = 'start';
-				else if (tp.attrs['type'] === 'stop') tupletTag = 'stop';
+				if (tp.attrib['type'] === 'start') tupletTag = 'start';
+				else if (tp.attrib['type'] === 'stop') tupletTag = 'stop';
 			}
 			const ornaments = findChild(notations, 'ornaments');
 			if (ornaments) {
@@ -714,7 +474,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			voiceBucket.activeTuplet = null;
 		}
 
-		const ev: NoteEvent = {
+		const ev = createNoteEvent({
 			type: isRest || !pitch ? 'rest' : 'note',
 			pitches: isRest || !pitch ? [] : [pitch],
 			duration,
@@ -724,11 +484,9 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			tieStart,
 			slurStart,
 			slurEnd,
-			articulations: [],
 			tremolo,
-			techniques: [],
 			lyrics: isRest ? [] : parseLyrics(child),
-		};
+		});
 
 		voiceBucket.items.push({ tick: noteStartTick, order: orderSeq++, event: ev });
 	}
@@ -756,7 +514,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.musicxml'): JianpuProject {
 	const xmlBytes = extractXmlBytesFromInput(bytes);
 	const xmlText = decodeXmlBytes(xmlBytes);
-	const root = parseXmlTree(xmlText);
+	const root = parseMusicXmlTree(xmlText);
 	if (!root || root.tag !== 'score-partwise') {
 		throw new Error('找不到有效的 MusicXML <score-partwise> 根節點');
 	}
@@ -770,7 +528,7 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 	const identNode = findChild(root, 'identification');
 	if (identNode) {
 		for (const cr of findChildren(identNode, 'creator')) {
-			if (!composer || cr.attrs['type'] === 'composer') {
+			if (!composer || cr.attrib['type'] === 'composer') {
 				composer = sanitizeText(cr.text);
 			}
 		}
@@ -780,7 +538,7 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 	const partListNode = findChild(root, 'part-list');
 	if (partListNode) {
 		for (const sp of findChildren(partListNode, 'score-part')) {
-			const id = sp.attrs['id'] ?? '';
+			const id = sp.attrib['id'] ?? '';
 			if (!id) continue;
 			partNames.set(id, sanitizeText(childText(sp, 'part-name')) || id);
 		}
@@ -792,7 +550,7 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 	}
 
 	const parsedParts = rawPartNodes.map((partNode, pIdx) => {
-		const id = partNode.attrs['id'] || `P${pIdx + 1}`;
+		const id = partNode.attrib['id'] || `P${pIdx + 1}`;
 		const baseName = partNames.get(id) ?? id;
 		const state: PartState = { divisions: 1, staves: 1, clefs: new Map() };
 		const mNodes = findChildren(partNode, 'measure');
@@ -889,47 +647,31 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 				mIdx += span;
 			}
 
-			parts.push({
-				id: staffCount > 1 ? `${pp.id}-s${staffNum}` : pp.id,
-				name: staffLabel,
-				octaveBase,
-				octaveShift: 0,
-				jianpuKey: [{ from: 1, mode: 'follow' }],
-				measures: partMeasures,
-			});
+			parts.push(
+				createPart({
+					id: staffCount > 1 ? `${pp.id}-s${staffNum}` : pp.id,
+					name: staffLabel,
+					octaveBase,
+					measures: partMeasures,
+				}),
+			);
 		}
 	}
 
-	return {
-		format: 'jianpu-project',
-		version: 1,
+	return buildJianpuProject({
 		meta: {
 			title: rawTitle,
 			composer,
 			source: sourceName,
 			sourceApp: 'MusicXML',
 		},
-		global: { measures: globalMeasures },
+		globalMeasures,
 		parts,
-		texts: [],
-		styles: {},
-		layout: {
-			paper: 'A4',
-			orientation: 'portrait',
-			lineBreakMode: 'source',
-		},
-	};
+	});
 }
 
 function noteEventDurationTicks(ev: NoteEvent): number {
-	if (ev.grace) return 0;
-	const base = Math.round((DURATION_WHOLE_FRAC[ev.duration] ?? 0.25) * EXPORT_DIVISIONS * 4);
-	const dotMult = ev.dots === 2 ? 1.75 : ev.dots === 1 ? 1.5 : 1;
-	let ticks = Math.round(base * dotMult);
-	if (ev.tuplet && ev.tuplet.actual > 0 && ev.tuplet.normal > 0) {
-		ticks = Math.max(1, Math.round((ticks * ev.tuplet.normal) / ev.tuplet.actual));
-	}
-	return ticks;
+	return eventDurationTicks(ev, EXPORT_DIVISIONS, { minNonZeroTicks: 1 });
 }
 
 function formatTempoBeatTags(tempo: { beat: string; bpm: number }): string[] {

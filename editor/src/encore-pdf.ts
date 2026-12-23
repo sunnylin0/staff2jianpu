@@ -1,3 +1,11 @@
+import {
+	DEFAULT_ENCORE_STYLES,
+	buildJianpuProject,
+	createEmptyMeasure,
+	createNoteEvent,
+	createPart,
+	slugPartId,
+} from './project-builder';
 import { keyAlter } from './theory';
 import type {
 	BarLineLeft,
@@ -1383,27 +1391,6 @@ function durationFields(ev: RawNoteEvent): [DurationValue, number] {
 	return ['4', 0];
 }
 
-function makeNoteEvent(
-	partial: Partial<NoteEvent> & { type: NoteEvent['type']; duration: DurationValue },
-): NoteEvent {
-	return {
-		type: partial.type,
-		pitches: partial.pitches ?? [],
-		duration: partial.duration,
-		dots: partial.dots ?? 0,
-		tuplet: partial.tuplet ?? null,
-		tieStart: partial.tieStart ?? false,
-		slurStart: partial.slurStart ?? [],
-		slurEnd: partial.slurEnd ?? [],
-		articulations: partial.articulations ?? [],
-		ornaments: partial.ornaments ?? [],
-		tremolo: partial.tremolo ?? 0,
-		techniques: partial.techniques ?? [],
-		lyrics: partial.lyrics ?? [],
-		grace: partial.grace ?? false,
-	};
-}
-
 function parseTempoMark(marks: RawMark[]): { beat: string; bpm: number } | null {
 	for (const mk of marks) {
 		if (mk.kind === 'text') {
@@ -1485,7 +1472,7 @@ function convertMeasureEvents(
 		const tuplet = e.tuplet ? { actual: 3, normal: 2, id: e.tupletId ?? '' } : null;
 		const articulations = [...e.arts];
 		if (e.kind === 'rest') {
-			out.push(makeNoteEvent({ type: 'rest', duration, dots, tuplet, articulations }));
+			out.push(createNoteEvent({ type: 'rest', duration, dots, tuplet, articulations }));
 			continue;
 		}
 		const pitches: CanonicalPitch[] = [];
@@ -1502,7 +1489,7 @@ function convertMeasureEvents(
 			});
 		}
 		out.push(
-			makeNoteEvent({
+			createNoteEvent({
 				type: pitches.length > 1 ? 'chord' : 'note',
 				duration,
 				dots,
@@ -1524,22 +1511,7 @@ function convertMeasureEvents(
 function blankRestMeasure(no: number, ts: [number, number]): PartMeasure {
 	const beatDur = frac(ts[0] * 4, ts[1]);
 	const [duration, dots] = DUR_STR[fracKey(beatDur)] ?? ['1', 0];
-	return {
-		no,
-		multiRest: null,
-		voices: [{ events: [makeNoteEvent({ type: 'rest', duration, dots })] }],
-		dynamics: [],
-		texts: [],
-		sysBreak: false,
-	};
-}
-
-function slugPartId(name: string, idx: number): string {
-	const ascii = name
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '');
-	return ascii || `part-${idx + 1}`;
+	return createEmptyMeasure(no, { rest: { duration, dots }, sysBreak: false });
 }
 
 function measuresToProject(measures: RawMeasure[], meta: RawScoreMeta, sourceName: string): JianpuProject {
@@ -1648,44 +1620,24 @@ function measuresToProject(measures: RawMeasure[], meta: RawScoreMeta, sourceNam
 			}
 		}
 
-		return {
+		return createPart({
 			id: slugPartId(name, idx),
 			name,
-			octaveBase: 'C4',
-			octaveShift: 0,
-			jianpuKey: [{ from: 1, mode: 'follow' }],
 			measures: partMeasures,
-		};
+		});
 	});
 
-	return {
-		format: 'jianpu-project',
-		version: 1,
+	return buildJianpuProject({
 		meta: {
 			title: meta.title || '',
 			composer: meta.composer || '',
 			source: sourceName,
 			sourceApp: 'Encore',
 		},
-		global: { measures: globalMeasures },
+		globalMeasures,
 		parts: partsOut,
-		texts: [],
-		styles: {
-			noteSize: 12.5,
-			measureNoSize: 7.5,
-			titleSize: 22.0,
-			partNameSize: 11.0,
-			composerSize: 10.0,
-			infoSize: 10.0,
-			lyricSize: 9.5,
-			footerSize: 8.0,
-		},
-		layout: {
-			paper: 'A4',
-			orientation: 'portrait',
-			lineBreakMode: 'source',
-		},
-	};
+		styles: DEFAULT_ENCORE_STYLES,
+	});
 }
 
 /** 將由 PDF 擷取的純資料結構解析並轉換為 `jianpu-project` v1 專案檔。 */

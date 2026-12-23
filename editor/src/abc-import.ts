@@ -1,3 +1,4 @@
+import { buildJianpuProject, createEmptyMeasure, createNoteEvent, createPart } from './project-builder';
 import { STEPS, keyAlter, wholeFractionToDuration } from './theory';
 import type {
 	BarLineLeft,
@@ -343,21 +344,14 @@ function parseVoiceTimeline(
 		if (el.gracenotes && el.gracenotes.length > 0) {
 			for (const g of el.gracenotes) {
 				const pitch = diatonicPitchToCanonical(g.pitch ?? 0, g.accidental, measureAlters, keyAlters);
-				current.events.push({
-					type: 'note',
-					pitches: [pitch],
-					duration: '8',
-					dots: 0,
-					tuplet: null,
-					grace: true,
-					tieStart: false,
-					slurStart: [],
-					slurEnd: [],
-					articulations: [],
-					tremolo: 0,
-					techniques: [],
-					lyrics: [],
-				});
+				current.events.push(
+					createNoteEvent({
+						type: 'note',
+						pitches: [pitch],
+						duration: '8',
+						grace: true,
+					}),
+				);
 			}
 		}
 
@@ -388,21 +382,19 @@ function parseVoiceTimeline(
 			}
 		}
 
-		current.events.push({
-			type: isRest || pitches.length === 0 ? 'rest' : 'note',
-			pitches: isRest ? [] : pitches,
-			duration: parsedDur.duration,
-			dots: parsedDur.dots,
-			tuplet: activeTuplet,
-			grace: false,
-			tieStart,
-			slurStart,
-			slurEnd,
-			articulations: [],
-			tremolo: 0,
-			techniques: [],
-			lyrics: isRest ? [] : convertLyrics(el.lyric),
-		});
+		current.events.push(
+			createNoteEvent({
+				type: isRest || pitches.length === 0 ? 'rest' : 'note',
+				pitches: isRest ? [] : pitches,
+				duration: parsedDur.duration,
+				dots: parsedDur.dots,
+				tuplet: activeTuplet,
+				tieStart,
+				slurStart,
+				slurEnd,
+				lyrics: isRest ? [] : convertLyrics(el.lyric),
+			}),
+		);
 
 		if (el.endTriplet) {
 			activeTuplet = null;
@@ -562,47 +554,30 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 		const measures: PartMeasure[] = [];
 		for (let i = 0; i < globalMeasures.length;) {
 			const gm = globalMeasures[i]!;
-			const pm = measureByNo.get(gm.no) ?? {
-				no: gm.no,
-				multiRest: null,
-				voices: [{ events: [] }],
-				dynamics: [],
-				texts: [],
-			};
+			const pm = measureByNo.get(gm.no) ?? createEmptyMeasure(gm.no);
 			measures.push(pm);
 			i += pm.multiRest && pm.multiRest > 1 ? pm.multiRest : 1;
 		}
 
 		const isBass = pt.bucket.clef.startsWith('bass');
-		return {
+		return createPart({
 			id: `part-${pIdx + 1}`,
 			name: pt.bucket.name,
 			octaveBase: isBass ? 'C3' : 'C4',
-			octaveShift: 0,
-			jianpuKey: [{ from: 1, mode: 'follow' }],
 			measures,
-		};
+		});
 	});
 
 	refineHyphenatedLyrics(parts);
 
-	return {
-		format: 'jianpu-project',
-		version: 1,
+	return buildJianpuProject({
 		meta: {
 			title: (tune.metaText?.title ?? '').trim() || sourceName.replace(/\.[^.]+$/, ''),
 			composer: (tune.metaText?.composer ?? '').trim(),
 			source: sourceName,
 			sourceApp: 'ABC',
 		},
-		global: { measures: globalMeasures },
+		globalMeasures,
 		parts,
-		texts: [],
-		styles: {},
-		layout: {
-			paper: 'A4',
-			orientation: 'portrait',
-			lineBreakMode: 'source',
-		},
-	};
+	});
 }

@@ -10,7 +10,7 @@ import {
 	type ResolvedLayout,
 	type ResolvedStyles,
 } from './styles';
-import { keyAlter, keySignatureLabel, pitchToJianpu, resolveJianpuKey } from './theory';
+import { eventDurationTicks, keyAlter, keySignatureLabel, pitchToJianpu, resolveJianpuKey } from './theory';
 import type {
 	BarLineLeft,
 	BarLineRight,
@@ -53,17 +53,6 @@ function stylesLineAdvance(sz: number): number {
 	return Math.max(10, sz + 3);
 }
 
-export {
-	getSortedJianpuKeySegments,
-	keyAlter,
-	keySignatureLabel,
-	pitchToJianpu,
-	removePartJianpuKeySegment,
-	resolveJianpuKey,
-	setPartJianpuKeySegment,
-} from './theory';
-export type { JianpuDigit } from './theory';
-
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const;
 
 const UNDERLINE_MAP: Record<DurationValue, number> = {
@@ -74,16 +63,6 @@ const UNDERLINE_MAP: Record<DurationValue, number> = {
 	'16': 2,
 	'32': 3,
 	'64': 4,
-};
-
-const DURATION_TICKS: Record<DurationValue, number> = {
-	'1': 768,
-	'2': 384,
-	'4': 192,
-	'8': 96,
-	'16': 48,
-	'32': 24,
-	'64': 12,
 };
 
 function formatSpacedTitle(title: string): string {
@@ -99,18 +78,7 @@ function dashCount(duration: DurationValue, dots: number): number {
 }
 
 export function measureBeats(events: NoteEvent[]): number {
-	return events.reduce((acc, ev) => acc + eventDurationTicks(ev), 0) / 192;
-}
-
-function eventDurationTicks(ev: NoteEvent): number {
-	if (ev.grace) return 0;
-	let ticks = DURATION_TICKS[ev.duration] ?? 192;
-	if (ev.dots === 1) ticks = Math.round(ticks * 1.5);
-	else if (ev.dots >= 2) ticks = Math.round(ticks * 1.75);
-	if (ev.tuplet && ev.tuplet.actual > 0) {
-		ticks = Math.round((ticks * ev.tuplet.normal) / ev.tuplet.actual);
-	}
-	return ticks;
+	return events.reduce((acc, ev) => acc + eventDurationTicks(ev, 192), 0) / 192;
 }
 
 interface Token {
@@ -1521,7 +1489,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 					tupletKey = ev.tuplet.id || `auto-${Math.floor(tupletOrdinal / ev.tuplet.actual)}`;
 					tupletOrdinal += 1;
 				}
-				onsetTicks += eventDurationTicks(ev);
+				onsetTicks += eventDurationTicks(ev, 192);
 
 				let topY = rowBaselineY - fontSize * 0.9;
 				let bottomLowDots = 0;

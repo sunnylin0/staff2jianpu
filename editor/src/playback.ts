@@ -1,11 +1,5 @@
-import type {
-	CanonicalPitch,
-	DurationValue,
-	GlobalMeasure,
-	JianpuProject,
-	NoteEvent,
-	PartMeasure,
-} from './types';
+import { eventQuarterBeats, tempoBeatQuarters } from './theory';
+import type { CanonicalPitch, GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 
 export interface PlaybackOptions {
 	/** 指定單一分部索引；為 null 或 undefined 時合奏全曲所有分部 */
@@ -50,16 +44,6 @@ const STEP_SEMITONES: Record<CanonicalPitch['step'], number> = {
 	B: 11,
 };
 
-const DURATION_QUARTERS: Record<DurationValue, number> = {
-	'1': 4,
-	'2': 2,
-	'4': 1,
-	'8': 0.5,
-	'16': 0.25,
-	'32': 0.125,
-	'64': 0.0625,
-};
-
 function pitchToMidi(pitch: CanonicalPitch): number {
 	return (pitch.octave + 1) * 12 + STEP_SEMITONES[pitch.step] + pitch.alter;
 }
@@ -68,27 +52,13 @@ function midiToFrequency(midi: number): number {
 	return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-function parseTempoBeatQuarters(beat: string): number {
-	const raw = beat.trim();
-	let dots = 0;
-	if (raw.endsWith('..')) dots = 2;
-	else if (raw.endsWith('.')) dots = 1;
-	const base = raw.replace(/\.+$/, '') as DurationValue;
-	const baseQ = DURATION_QUARTERS[base] ?? 1;
-	const dotMult = dots === 1 ? 1.5 : dots === 2 ? 1.75 : 1;
-	return baseQ * dotMult;
-}
-
 function resolveQuarterBpm(tempo: { beat: string; bpm: number }): number {
 	const safeBpm = Number.isFinite(tempo.bpm) && tempo.bpm > 0 ? Math.max(20, Math.min(360, tempo.bpm)) : 100;
-	return safeBpm * parseTempoBeatQuarters(tempo.beat);
+	return safeBpm * tempoBeatQuarters(tempo.beat);
 }
 
 function eventDurationSec(ev: NoteEvent, quarterSec: number): number {
-	const baseQ = DURATION_QUARTERS[ev.duration] ?? 1;
-	const dotMult = ev.dots === 1 ? 1.5 : ev.dots === 2 ? 1.75 : 1;
-	const tupletMult = ev.tuplet && ev.tuplet.actual > 0 ? ev.tuplet.normal / ev.tuplet.actual : 1;
-	return baseQ * dotMult * tupletMult * quarterSec;
+	return eventQuarterBeats(ev, true) * quarterSec;
 }
 
 function parseVoltaPasses(volta: string | null): Set<number> | null {

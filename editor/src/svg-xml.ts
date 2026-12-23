@@ -1,10 +1,7 @@
-export interface SvgNode {
-	tag: string;
-	attrib: Record<string, string>;
-	text: string;
-	tail: string;
-	children: SvgNode[];
-}
+import { decodeXmlEntities, parseXml, type XmlNode } from './xml';
+
+export type SvgNode = XmlNode;
+export { decodeXmlEntities };
 
 export interface ColorPaint {
 	rgb: [number, number, number];
@@ -45,180 +42,28 @@ const STYLE_KEYS = new Set([
 	'text-anchor',
 ]);
 
-const ENTITY_MAP: Record<string, string> = {
-	lt: '<',
-	gt: '>',
-	amp: '&',
-	quot: '"',
-	apos: "'",
-};
-
-export function decodeXmlEntities(raw: string): string {
-	if (!raw.includes('&')) return raw;
-	return raw.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (full, body: string) => {
-		if (body.startsWith('#x')) {
-			const cp = Number.parseInt(body.slice(2), 16);
-			return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
-		}
-		if (body.startsWith('#')) {
-			const cp = Number.parseInt(body.slice(1), 10);
-			return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
-		}
-		return ENTITY_MAP[body] ?? full;
-	});
-}
-
-function localTagName(rawTag: string): string {
-	const idx = rawTag.lastIndexOf(':');
-	return idx >= 0 ? rawTag.slice(idx + 1) : rawTag;
-}
-
 /**
  * 解析純 SVG XML 字串為 ElementTree 模型（保留 text / children / tail），
  * 不依賴 DOMParser，可直接在 Web Worker 與 Node Vitest 執行。
  *
- * 注意：標籤與屬性名稱皆會透過 `localTagName()` 去除命名空間前綴（例如 `jianpu:project` 轉為 `project`，`xmlns:jianpu` 轉為 `jianpu`）。
+ * 注意：標籤與屬性名稱皆會去除命名空間前綴（例如 `jianpu:project` 轉為 `project`，`xmlns:jianpu` 轉為 `jianpu`）。
  */
 export function parseSvgXml(svgText: string): SvgNode {
 	if (typeof svgText !== 'string' || !svgText.trim()) {
 		throw new Error('SVG 內容不可為空');
 	}
-	if (new TextEncoder().encode(svgText).length > MAX_SVG_BYTES) {
-		throw new Error('單頁 SVG 大小超出限制');
-	}
-	const head = svgText.slice(0, 4096).toLowerCase();
-	if (head.includes('<!doctype') || head.includes('<!entity')) {
-		throw new Error('禁止包含 DOCTYPE 或 ENTITY 宣告的 SVG');
-	}
-
-	const len = svgText.length;
-	let pos = 0;
-	const stack: SvgNode[] = [];
-	let root: SvgNode | null = null;
-	let lastClosed: SvgNode | null = null;
-
-	const appendText = (chunk: string): void => {
-		if (!chunk || stack.length === 0) return;
-		const decoded = decodeXmlEntities(chunk);
-		if (lastClosed) {
-			lastClosed.tail += decoded;
-		} else {
-			stack[stack.length - 1]!.text += decoded;
-		}
-	};
-
-	while (pos < len) {
-		const lt = svgText.indexOf('<', pos);
-		if (lt < 0) {
-			if (stack.length > 0) appendText(svgText.slice(pos));
-			break;
-		}
-		if (lt > pos) {
-			const txt = svgText.slice(pos, lt);
-			if (stack.length > 0) {
-				appendText(txt);
-			} else if (txt.trim()) {
-				throw new Error('SVG XML 格式無效：根元素外部不可包含文字');
-			}
-		}
-
-		if (svgText.startsWith('<!--', lt)) {
-			const end = svgText.indexOf('-->', lt + 4);
-			if (end < 0) throw new Error('SVG XML 格式無效：註解未閉合');
-			pos = end + 3;
-			continue;
-		}
-		if (svgText.startsWith('<?', lt)) {
-			const end = svgText.indexOf('?>', lt + 2);
-			if (end < 0) throw new Error('SVG XML 格式無效：處理指示未閉合');
-			pos = end + 2;
-			continue;
-		}
-		if (svgText.startsWith('<![CDATA[', lt)) {
-			const end = svgText.indexOf(']]>', lt + 9);
-			if (end < 0) throw new Error('SVG XML 格式無效：CDATA 未閉合');
-			appendText(svgText.slice(lt + 9, end));
-			pos = end + 3;
-			continue;
-		}
-		if (svgText.startsWith('</', lt)) {
-			const gt = svgText.indexOf('>', lt + 2);
-			if (gt < 0) throw new Error('SVG XML 格式無效：結束標籤未閉合');
-			const closeName = localTagName(svgText.slice(lt + 2, gt).trim());
-			const top = stack.pop();
-			if (!top || top.tag !== closeName) {
-				throw new Error(`SVG XML 格式無效：標籤 </${closeName}> 未成對`);
-			}
-			lastClosed = top;
-			pos = gt + 1;
-			continue;
-		}
-
-		// 起始或自閉合標籤
-		let cur = lt + 1;
-		while (cur < len && !/[\s/>]/.test(svgText[cur]!)) cur += 1;
-		const tag = localTagName(svgText.slice(lt + 1, cur));
-		if (!tag) throw new Error('SVG XML 格式無效：空標籤名稱');
-
-		const attrib: Record<string, string> = {};
-		let selfClosing = false;
-		while (cur < len) {
-			while (cur < len && /\s/.test(svgText[cur]!)) cur += 1;
-			if (cur >= len) throw new Error(`SVG XML 格式無效：標籤 <${tag}> 未閉合`);
-			if (svgText[cur] === '/' && svgText[cur + 1] === '>') {
-				selfClosing = true;
-				cur += 2;
-				break;
-			}
-			if (svgText[cur] === '>') {
-				cur += 1;
-				break;
-			}
-			const nameStart = cur;
-			while (cur < len && !/[\s=/>]/.test(svgText[cur]!)) cur += 1;
-			const rawAttr = svgText.slice(nameStart, cur);
-			if (!rawAttr) throw new Error(`SVG XML 格式無效：標籤 <${tag}> 屬性錯誤`);
-			while (cur < len && /\s/.test(svgText[cur]!)) cur += 1;
-			let attrVal = '';
-			if (svgText[cur] === '=') {
-				cur += 1;
-				while (cur < len && /\s/.test(svgText[cur]!)) cur += 1;
-				const quote = svgText[cur];
-				if (quote !== '"' && quote !== "'") {
-					throw new Error(`SVG XML 格式無效：屬性 ${rawAttr} 缺少引號`);
-				}
-				cur += 1;
-				const valStart = cur;
-				const valEnd = svgText.indexOf(quote, valStart);
-				if (valEnd < 0) throw new Error(`SVG XML 格式無效：屬性 ${rawAttr} 引號未閉合`);
-				attrVal = decodeXmlEntities(svgText.slice(valStart, valEnd));
-				cur = valEnd + 1;
-			}
-			attrib[localTagName(rawAttr)] = attrVal;
-		}
-
-		const node: SvgNode = { tag, attrib, text: '', tail: '', children: [] };
-		if (stack.length === 0) {
-			if (root) throw new Error('SVG XML 格式無效：僅允許單一根元素');
-			root = node;
-		} else {
-			stack[stack.length - 1]!.children.push(node);
-		}
-
-		if (selfClosing) {
-			lastClosed = node;
-		} else {
-			stack.push(node);
-			lastClosed = null;
-		}
-		pos = cur;
-	}
-
-	if (stack.length > 0 || !root) {
-		throw new Error('SVG XML 格式無效：標籤未完整閉合');
-	}
-	if (root.tag !== 'svg') {
-		throw new Error('根節點必須為 <svg>');
+	const root = parseXml(svgText, {
+		strict: true,
+		allowDoctype: false,
+		stripPrefix: true,
+		trackTail: true,
+		requiredRootTag: 'svg',
+		maxBytes: MAX_SVG_BYTES,
+		errorPrefix: 'SVG XML 格式無效',
+		entityPolicy: 'preserveUnknown',
+	});
+	if (!root) {
+		throw new Error('SVG 內容不可為空');
 	}
 	return root;
 }

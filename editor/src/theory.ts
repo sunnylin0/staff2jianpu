@@ -1,4 +1,4 @@
-import type { CanonicalPitch, DurationValue, JianpuKeySegment, Part } from './types';
+import type { CanonicalPitch, DurationValue, JianpuKeySegment, NoteEvent, Part } from './types';
 
 export const STEPS: ReadonlyArray<CanonicalPitch['step']> = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 export const STEP_SEMITONES: Record<CanonicalPitch['step'], number> = {
@@ -10,6 +10,50 @@ export const STEP_SEMITONES: Record<CanonicalPitch['step'], number> = {
 	A: 9,
 	B: 11,
 };
+
+export const DURATION_QUARTER_BEATS: Record<DurationValue, number> = {
+	'1': 4,
+	'2': 2,
+	'4': 1,
+	'8': 0.5,
+	'16': 0.25,
+	'32': 0.125,
+	'64': 0.0625,
+};
+
+/** 解析速度記號拍位字串（例如 `'4'`、`'4.'`、`'8..'`）為四分音符拍數倍率。 */
+export function tempoBeatQuarters(beat: string): number {
+	const raw = beat.trim();
+	const dotMult = raw.endsWith('..') ? 1.75 : raw.endsWith('.') ? 1.5 : 1;
+	const base = raw.replace(/\.+$/, '') as DurationValue;
+	return (DURATION_QUARTER_BEATS[base] ?? 1) * dotMult;
+}
+
+/** 計算單一音符或休止事件換算成四分音符的拍數（含附點與連音比例）。 */
+export function eventQuarterBeats(
+	ev: Pick<NoteEvent, 'duration' | 'dots' | 'tuplet' | 'grace'>,
+	includeGrace = false,
+): number {
+	if (ev.grace && !includeGrace) return 0;
+	const baseQ = DURATION_QUARTER_BEATS[ev.duration] ?? 1;
+	const dotMult = ev.dots === 1 ? 1.5 : ev.dots === 2 ? 1.75 : 1;
+	const tupletMult =
+		ev.tuplet && ev.tuplet.actual > 0 && ev.tuplet.normal > 0 ? ev.tuplet.normal / ev.tuplet.actual : 1;
+	return baseQ * dotMult * tupletMult;
+}
+
+/** 依指定 PPQ（每四分音符刻度數）將單一事件轉換為整數 tick 長度。 */
+export function eventDurationTicks(
+	ev: Pick<NoteEvent, 'duration' | 'dots' | 'tuplet' | 'grace'>,
+	ppq: number,
+	options?: { includeGrace?: boolean; minNonZeroTicks?: number },
+): number {
+	const includeGrace = options?.includeGrace ?? false;
+	if (ev.grace && !includeGrace) return 0;
+	const ticks = Math.round(eventQuarterBeats(ev, includeGrace) * ppq);
+	const minTicks = options?.minNonZeroTicks ?? 0;
+	return minTicks > 0 ? Math.max(minTicks, ticks) : ticks;
+}
 
 const LETTERS = STEPS;
 const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]; // F C G D A E B

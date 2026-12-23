@@ -1,3 +1,10 @@
+import {
+	DEFAULT_ENCORE_STYLES,
+	buildJianpuProject,
+	createNoteEvent,
+	createPart,
+	createRestEvent,
+} from './project-builder';
 import { keyAlter } from './theory';
 import type {
 	BarLineLeft,
@@ -256,25 +263,6 @@ function applyOrnamentIndex(event: NoteEvent, symIdx: number): void {
 	} else if (symIdx === 32 || symIdx === 33) {
 		if (!event.articulations.includes('fermata')) event.articulations.push('fermata');
 	}
-}
-
-function makeRestNote(duration: DurationValue = '1', dots = 0): NoteEvent {
-	return {
-		type: 'rest',
-		pitches: [],
-		duration,
-		dots,
-		tuplet: null,
-		tieStart: false,
-		slurStart: [],
-		slurEnd: [],
-		articulations: [],
-		ornaments: [],
-		tremolo: 0,
-		techniques: [],
-		lyrics: [],
-		grace: false,
-	};
 }
 
 function parseTitlChunk(payload: Uint8Array, littleEndian: boolean): { title: string; composer: string } {
@@ -744,7 +732,7 @@ export function parseEncToProject(input: ArrayBuffer | Uint8Array, sourceName = 
 				const bucket = voiceBuckets.get(ev.voice) ?? [];
 
 				if (ev.etype === 0x80) {
-					const restEv = makeRestNote(duration, dots);
+					const restEv = createRestEvent(duration, dots);
 					restEv.tuplet = nextTupletFor(ev.voice, tupletByte);
 					bucket.push({ measureIdx: mi, voiceKey: ev.voice, tick: ev.tick, xPos, event: restEv });
 					voiceBuckets.set(ev.voice, bucket);
@@ -773,22 +761,15 @@ export function parseEncToProject(input: ArrayBuffer | Uint8Array, sourceName = 
 					continue;
 				}
 
-				const noteEv: NoteEvent = {
+				const noteEv = createNoteEvent({
 					type: 'note',
 					pitches: [pitch],
 					duration,
 					dots,
 					tuplet: nextTupletFor(ev.voice, tupletByte),
 					tieStart,
-					slurStart: [],
-					slurEnd: [],
-					articulations: [],
-					ornaments: [],
-					tremolo: 0,
-					techniques: [],
-					lyrics: [],
 					grace,
-				};
+				});
 				if (raw.length > 0x18 && ((raw[0x0e] ?? 0) & 0x80) !== 0) {
 					applyOrnamentIndex(noteEv, (raw[0x18] ?? 0) & 0x7f);
 				}
@@ -805,7 +786,7 @@ export function parseEncToProject(input: ArrayBuffer | Uint8Array, sourceName = 
 			const measNoteRefs: IndexedNote[] = [];
 
 			if (sortedVoiceIds.length === 0) {
-				voicesOut.push({ events: [makeRestNote(defaultRest.duration, defaultRest.dots)] });
+				voicesOut.push({ events: [createRestEvent(defaultRest.duration, defaultRest.dots)] });
 			} else {
 				for (const vid of sortedVoiceIds) {
 					const items = voiceBuckets.get(vid)!;
@@ -914,42 +895,22 @@ export function parseEncToProject(input: ArrayBuffer | Uint8Array, sourceName = 
 		}
 		const measures = partDataMap.get(pk) ?? [];
 		collapseMultiRests(measures, globalMeasures);
-		return {
+		return createPart({
 			id: allocateUniquePartId(baseName, staff, multiStaff, usedPartIds),
 			name,
-			octaveBase: 'C4',
-			octaveShift: 0,
-			jianpuKey: [{ from: 1, mode: 'follow' }],
 			measures,
-		};
+		});
 	});
 
-	return {
-		format: 'jianpu-project',
-		version: 1,
+	return buildJianpuProject({
 		meta: {
 			title,
 			composer,
 			source: sourceName,
 			sourceApp: 'Encore 5',
 		},
-		global: { measures: globalMeasures },
+		globalMeasures,
 		parts: partsOut,
-		texts: [],
-		styles: {
-			noteSize: 12.5,
-			measureNoSize: 7.5,
-			titleSize: 22.0,
-			partNameSize: 11.0,
-			composerSize: 10.0,
-			infoSize: 10.0,
-			lyricSize: 9.5,
-			footerSize: 8.0,
-		},
-		layout: {
-			paper: 'A4',
-			orientation: 'portrait',
-			lineBreakMode: 'source',
-		},
-	};
+		styles: DEFAULT_ENCORE_STYLES,
+	});
 }

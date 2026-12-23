@@ -1,13 +1,13 @@
 import './style.css';
 import type { AbcConversionResult } from './abc';
 import type { EditorSelection } from './editor';
+import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import {
 	getSortedJianpuKeySegments,
 	keySignatureLabel,
 	removePartJianpuKeySegment,
 	setPartJianpuKeySegment,
-} from './jianpu';
-import type { MidiImportResult, MidiQuantizeUnit } from './midi';
+} from './theory';
 import {
 	compareProjectSkeletons,
 	createBlankPart,

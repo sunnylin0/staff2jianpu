@@ -1,4 +1,5 @@
 import { measureBeats } from './jianpu';
+import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
 import {
 	jianpuToCanonicalPitch,
@@ -322,25 +323,6 @@ export function moveNoteSelection(
 	return sel;
 }
 
-function createBlankEvent(partial: Partial<NoteEvent> & { type: NoteEvent['type'] }): NoteEvent {
-	return {
-		type: partial.type,
-		pitches: partial.pitches ?? [],
-		duration: partial.duration ?? '4',
-		dots: partial.dots ?? 0,
-		tuplet: null,
-		tieStart: false,
-		slurStart: [],
-		slurEnd: [],
-		articulations: [],
-		ornaments: [],
-		tremolo: 0,
-		techniques: [],
-		lyrics: [],
-		grace: false,
-	};
-}
-
 /** 改寫選取音符（或單一和弦單音）簡譜級數 1–7，或傳入 0 轉為休止符；空小節可填入新音符。 */
 export function setPitchDegreeCommand(project: JianpuProject, sel: EditorSelection, degree: number): boolean {
 	if (sel.kind !== 'pitch') return false;
@@ -349,7 +331,7 @@ export function setPitchDegreeCommand(project: JianpuProject, sel: EditorSelecti
 	if (vCtx.events.length === 0 && sel.eventIdx === 0 && degree >= 1 && degree <= 7) {
 		const key = resolveJianpuKey(vCtx.part, vCtx.gm.no, vCtx.gm.key);
 		const nextPitch = jianpuToCanonicalPitch(degree, 0, key, 0, vCtx.part.octaveBase, vCtx.part.octaveShift);
-		vCtx.events.push(createBlankEvent({ type: 'note', pitches: [nextPitch], duration: '4' }));
+		vCtx.events.push(createNoteEvent({ type: 'note', pitches: [nextPitch], duration: '4' }));
 		return true;
 	}
 	const ev = vCtx.events[sel.eventIdx];
@@ -440,7 +422,7 @@ export function stepDurationCommand(project: JianpuProject, sel: EditorSelection
 	if (vCtx.events.length === 0 && sel.eventIdx === 0) {
 		const baseIdx = DURATION_ORDER.indexOf('4');
 		const nextIdx = Math.max(0, Math.min(DURATION_ORDER.length - 1, baseIdx + dir));
-		vCtx.events.push(createBlankEvent({ type: 'rest', duration: DURATION_ORDER[nextIdx]! }));
+		vCtx.events.push(createRestEvent(DURATION_ORDER[nextIdx]!));
 		return true;
 	}
 	const indices = sel.range && sel.range.length > 0 ? sel.range : [sel.eventIdx];
@@ -465,7 +447,7 @@ export function toggleDotCommand(project: JianpuProject, sel: EditorSelection): 
 	const vCtx = getTargetVoice(project, sel);
 	if (!vCtx) return false;
 	if (vCtx.events.length === 0 && sel.eventIdx === 0) {
-		vCtx.events.push(createBlankEvent({ type: 'rest', duration: '4', dots: 1 }));
+		vCtx.events.push(createRestEvent('4', 1));
 		return true;
 	}
 	const ev = vCtx.events[sel.eventIdx];

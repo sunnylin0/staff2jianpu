@@ -1,3 +1,4 @@
+import { createEmptyMeasure, createPart, ensureUniquePartId, slugPartId } from './project-builder';
 import { keySignatureLabel } from './theory';
 import type { JianpuProject, Part } from './types';
 
@@ -18,42 +19,18 @@ export interface SkeletonDiffReport {
 	differences: SkeletonDifference[];
 }
 
-function makeUniquePartId(existingIds: Set<string>, preferredId: string): string {
-	const clean = preferredId.trim() || 'part';
-	if (!existingIds.has(clean)) {
-		existingIds.add(clean);
-		return clean;
-	}
-	let suffix = existingIds.size + 1;
-	while (existingIds.has(`${clean}-${suffix}`)) {
-		suffix += 1;
-	}
-	const unique = `${clean}-${suffix}`;
-	existingIds.add(unique);
-	return unique;
-}
-
 /** 建立與目前專案全曲小節骨架對齊的空白分部。 */
 export function createBlankPart(project: JianpuProject, name?: string): Part {
 	const existingIds = new Set(project.parts.map((p) => p.id));
-	const id = makeUniquePartId(existingIds, `part-${project.parts.length + 1}`);
+	const id = slugPartId(`part-${project.parts.length + 1}`, project.parts.length, existingIds);
 	const partName = name?.trim() || `新分部 ${project.parts.length + 1}`;
-	return {
+	return createPart({
 		id,
 		name: partName,
-		octaveBase: 'C4',
-		octaveShift: 0,
-		jianpuKey: [{ from: 1, mode: 'follow' }],
 		showInScore: true,
 		showLyricsInScore: true,
-		measures: project.global.measures.map((gm) => ({
-			no: gm.no,
-			multiRest: null,
-			voices: [{ events: [] }],
-			dynamics: [],
-			texts: [],
-		})),
-	};
+		measures: project.global.measures.map((gm) => createEmptyMeasure(gm.no)),
+	});
 }
 
 /** 調整分部順序，將索引 `fromIdx` 移動至 `toIdx`；若索引無效或未變動則回傳 `false`。 */
@@ -170,7 +147,7 @@ export function mergeIncomingPartsIntoProject(target: JianpuProject, incoming: J
 
 	for (const srcPart of incoming.parts) {
 		const cloned = structuredClone(srcPart);
-		cloned.id = makeUniquePartId(existingIds, cloned.id || `part-${target.parts.length + 1}`);
+		cloned.id = ensureUniquePartId(cloned.id || `part-${target.parts.length + 1}`, existingIds);
 		cloned.name = cloned.name.trim() || `分部 ${target.parts.length + 1}`;
 		cloned.showInScore ??= true;
 		cloned.showLyricsInScore ??= true;

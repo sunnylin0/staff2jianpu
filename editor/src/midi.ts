@@ -1,4 +1,5 @@
-import { STEPS, STEP_SEMITONES, keyAlter } from './theory';
+import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
+import { STEPS, STEP_SEMITONES, eventDurationTicks, keyAlter, tempoBeatQuarters } from './theory';
 import type {
 	CanonicalPitch,
 	DurationValue,
@@ -25,16 +26,6 @@ export interface MidiImportOptions {
 }
 
 const EXPORT_PPQ = 480;
-
-const DURATION_QUARTER_MULT: Record<DurationValue, number> = {
-	'1': 4,
-	'2': 2,
-	'4': 1,
-	'8': 0.5,
-	'16': 0.25,
-	'32': 0.125,
-	'64': 0.0625,
-};
 
 // Krumhansl-Schmuckler 大調音級權重（C, C#, D, ..., B）
 const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -155,25 +146,6 @@ function writeUint32BE(v: number): [number, number, number, number] {
 	return [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
 }
 
-function beatFactorForQuarter(beat: string): number {
-	const raw = beat.trim();
-	const dotMult = raw.endsWith('..') ? 1.75 : raw.endsWith('.') ? 1.5 : 1;
-	const base = raw.replace(/\.+$/, '') as DurationValue;
-	const qMult = DURATION_QUARTER_MULT[base] ?? 1;
-	return qMult * dotMult;
-}
-
-function eventDurationTicks(ev: NoteEvent, ppq: number): number {
-	if (ev.grace) return 0;
-	const base = (DURATION_QUARTER_MULT[ev.duration] ?? 1) * ppq;
-	const dotMult = ev.dots === 2 ? 1.75 : ev.dots === 1 ? 1.5 : 1;
-	let ticks = base * dotMult;
-	if (ev.tuplet && ev.tuplet.actual > 0 && ev.tuplet.normal > 0) {
-		ticks = (ticks * ev.tuplet.normal) / ev.tuplet.actual;
-	}
-	return Math.max(1, Math.round(ticks));
-}
-
 function buildTrackChunk(events: Array<{ tick: number; data: number[] }>): Uint8Array {
 	events.sort((a, b) => a.tick - b.tick);
 	const body: number[] = [];
@@ -224,7 +196,7 @@ export function projectToMidiBytes(project: JianpuProject): Uint8Array {
 			prevKey = gm.key;
 		}
 		if (gm.tempo) {
-			const qBpm = Math.max(20, Math.min(360, gm.tempo.bpm * beatFactorForQuarter(gm.tempo.beat)));
+			const qBpm = Math.max(20, Math.min(360, gm.tempo.bpm * tempoBeatQuarters(gm.tempo.beat)));
 			const micros = Math.round(60_000_000 / qBpm);
 			if (micros !== prevTempoMicros) {
 				metaEvents.push({
@@ -255,7 +227,7 @@ export function projectToMidiBytes(project: JianpuProject): Uint8Array {
 			for (const voice of pm.voices) {
 				let vTick = barStart;
 				for (const ev of voice.events) {
-					const dur = eventDurationTicks(ev, EXPORT_PPQ);
+					const dur = eventDurationTicks(ev, EXPORT_PPQ, { minNonZeroTicks: 1 });
 					if (ev.type === 'note' && !ev.grace && ev.pitches.length > 0) {
 						for (const p of ev.pitches) {
 							const midi = canonicalToMidiPitch(p);
@@ -520,21 +492,15 @@ function emitSixteenthsAsEvents(
 		parts.push({ duration: found.duration, dots: found.dots });
 		rem -= found.sixteenths;
 	}
-	return parts.map((p, idx) => ({
-		type: isRest ? 'rest' : 'note',
-		pitches: isRest ? [] : pitches.map((pt) => ({ ...pt })),
-		duration: p.duration,
-		dots: p.dots,
-		tuplet: null,
-		grace: false,
-		tieStart: !isRest && (idx < parts.length - 1 || tieOutEnd),
-		slurStart: [],
-		slurEnd: [],
-		articulations: [],
-		tremolo: 0,
-		techniques: [],
-		lyrics: [],
-	}));
+	return parts.map((p, idx) =>
+		createNoteEvent({
+			type: isRest ? 'rest' : 'note',
+			pitches: isRest ? [] : pitches.map((pt) => ({ ...pt })),
+			duration: p.duration,
+			dots: p.dots,
+			tieStart: !isRest && (idx < parts.length - 1 || tieOutEnd),
+		}),
+	);
 }
 
 function quantizeStepSize(unit: MidiQuantizeUnit): number {
@@ -584,40 +550,12 @@ function buildQuantizedMeasureEvents(
 				for (let s = 0; s < 3; s++) {
 					const group = buckets[s]!;
 					if (group.length === 0) {
-						tripletNotes.push({
-							type: 'rest',
-							pitches: [],
-							duration: '8',
-							dots: 0,
-							tuplet,
-							grace: false,
-							tieStart: false,
-							slurStart: [],
-							slurEnd: [],
-							articulations: [],
-							tremolo: 0,
-							techniques: [],
-							lyrics: [],
-						});
+						tripletNotes.push(createNoteEvent({ type: 'rest', duration: '8', tuplet }));
 					} else {
 						const pitches = [...new Set(group.map((g) => g.pitch))]
 							.sort((a, b) => a - b)
 							.map((m) => midiPitchToCanonical(m, measureKey));
-						tripletNotes.push({
-							type: 'note',
-							pitches,
-							duration: '8',
-							dots: 0,
-							tuplet,
-							grace: false,
-							tieStart: false,
-							slurStart: [],
-							slurEnd: [],
-							articulations: [],
-							tremolo: 0,
-							techniques: [],
-							lyrics: [],
-						});
+						tripletNotes.push(createNoteEvent({ type: 'note', pitches, duration: '8', tuplet }));
 					}
 				}
 				perBeatEvents.push(tripletNotes);
@@ -835,37 +773,26 @@ export function midiBytesToProject(
 			};
 		});
 
-		return {
+		return createPart({
 			id: `part-${tIdx + 1}`,
 			name: track.name || `Part ${tIdx + 1}`,
 			octaveBase,
-			octaveShift: 0,
-			jianpuKey: [{ from: 1, mode: 'follow' }],
 			measures,
-		};
+		});
 	});
 
 	return {
 		inferredKey,
 		hasExplicitKey,
-		project: {
-			format: 'jianpu-project',
-			version: 1,
+		project: buildJianpuProject({
 			meta: {
 				title: sourceName.replace(/\.[^.]+$/, ''),
 				composer: '',
 				source: sourceName,
 				sourceApp: 'MIDI',
 			},
-			global: { measures: globalMeasures },
+			globalMeasures,
 			parts,
-			texts: [],
-			styles: {},
-			layout: {
-				paper: 'A4',
-				orientation: 'portrait',
-				lineBreakMode: 'source',
-			},
-		},
+		}),
 	};
 }

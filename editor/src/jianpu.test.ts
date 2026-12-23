@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { estimateTextWidth, measureBeats, renderPartPagesSvg } from './jianpu';
 import {
-	estimateTextWidth,
 	keySignatureLabel,
-	measureBeats,
 	pitchToJianpu,
 	removePartJianpuKeySegment,
-	renderPartPagesSvg,
 	resolveJianpuKey,
 	setPartJianpuKeySegment,
-} from './jianpu';
+} from './theory';
 import type { JianpuProject, NoteEvent } from './types';
 
 describe('pitchToJianpu', () => {
