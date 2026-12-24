@@ -1,6 +1,6 @@
 /** 將簡譜事件轉成共用的拍點元素；各圖形的占寬都在這裡以資料登記。 */
 import { DEFAULT_ACCIDENTAL_SIZE, DEFAULT_NOTE_SIZE } from '../styles';
-import { eventDurationTicks, pitchToJianpu } from '../theory';
+import { eventQuarterBeats, pitchToJianpu } from '../theory';
 import type { DurationValue, NoteEvent, Part } from '../types';
 import { BeatElement, type ElementPart } from './beat-element';
 import { estimateTextWidth, formatLyricDisplayText } from './text-metrics';
@@ -46,7 +46,7 @@ export class JianpuElement extends BeatElement {
 		eventIndex?: number;
 		multiRest?: number;
 	}) {
-		super(init.onset, init.weight, init.parts ?? []);
+		super(init.onset, init.weight, init.parts ?? [], init.kind === 'grace');
 		this.kind = init.kind;
 		this.event = init.event;
 		this.eventIndex = init.eventIndex;
@@ -194,14 +194,18 @@ export function buildJianpuElements(
 			return;
 		}
 
+		// 不取整數，避免五連音等累加後與其他聲部錯開
+		const ticks = eventQuarterBeats(event) * TICKS_PER_QUARTER;
+		const dashes = dashCount(event.duration, event.dots);
+		// 每拍一格；連音或複附點不足整拍時平均分配，不超過下一個音的起拍
+		const cellTicks = Math.min(TICKS_PER_QUARTER, ticks / (dashes + 1));
 		const lyrics = includeLyrics ? lyricParts(event, sizes.lyric) : [];
 		if (event.type === 'rest' && (event.duration === '1' || event.duration === '2')) {
-			const zeroCount = dashCount(event.duration, event.dots) + 1;
-			for (let i = 0; i < zeroCount; i += 1) {
+			for (let i = 0; i <= dashes; i += 1) {
 				elements.push(
 					new JianpuElement({
 						kind: 'rest0',
-						onset: onset + i * TICKS_PER_QUARTER,
+						onset: onset + i * cellTicks,
 						weight: 15,
 						parts: i === 0 ? [...digitParts, ...lyrics] : digitParts,
 						event,
@@ -216,12 +220,11 @@ export function buildJianpuElements(
 			elements.push(
 				new JianpuElement({ kind: 'note', onset, weight: noteWeight(event), parts, event, eventIndex }),
 			);
-			const dashes = dashCount(event.duration, event.dots);
 			for (let i = 1; i <= dashes; i += 1) {
 				elements.push(
 					new JianpuElement({
 						kind: 'dash',
-						onset: onset + i * TICKS_PER_QUARTER,
+						onset: onset + i * cellTicks,
 						weight: 14,
 						parts: [centeredPart('dash', 1.5 * noteScale)],
 						event,
@@ -230,7 +233,7 @@ export function buildJianpuElements(
 				);
 			}
 		}
-		onset += eventDurationTicks(event, TICKS_PER_QUARTER);
+		onset += ticks;
 	});
 
 	if (elements.length > 0) return elements;

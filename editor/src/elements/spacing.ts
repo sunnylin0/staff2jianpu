@@ -92,79 +92,177 @@ export function measureVoiceWeight(
 	return { total: sum(weights), lyric: sum(lyricPads) };
 }
 
+/** 相鄰數字的字寬含兩側空白，可互相重疊這麼多像素（預設字級）仍不會碰到筆畫。 */
+const SIDE_BEARING_OVERLAP = 1.5;
+
+/** 不同聲部相鄰拍點之間，每個四分音符的理想距離權重；取延長線的權重，不超過單一聲部自然的間距。 */
+const CROSS_VOICE_WEIGHT_PER_TICK = 14 / 192;
+
+const ONSET_TOLERANCE = 0.01;
+
+/** 兩個拍點之間的距離限制：`max(fixed + weight × 單位寬, min)`。 */
+interface DistanceRule {
+	/** 前一個拍點的索引；`-1` 為小節左緣。 */
+	from: number;
+	fixed: number;
+	weight: number;
+	min: number;
+}
+
+/** 一個拍點：同一起拍的所有元素，以及它與前面拍點的距離限制。 */
+interface BeatColumn {
+	onset: number;
+	elements: BeatElement[];
+	rules: DistanceRule[];
+}
+
+/** 合併所有聲部的起拍，依時間排序；前倚音各自成欄，排在同一起拍的主音之前。 */
+function mergeColumns(voices: ReadonlyArray<readonly BeatElement[]>): BeatColumn[] {
+	const sorted = voices
+		.flat()
+		.map((el, order) => ({ el, order }))
+		.sort((a, b) => {
+			const diff = a.el.onset - b.el.onset;
+			if (Math.abs(diff) > ONSET_TOLERANCE) return diff;
+			return Number(b.el.isLeading) - Number(a.el.isLeading) || a.order - b.order;
+		});
+	const columns: BeatColumn[] = [];
+	for (const { el } of sorted) {
+		const last = columns[columns.length - 1];
+		const sameBeat =
+			last &&
+			!el.isLeading &&
+			!last.elements[0]!.isLeading &&
+			Math.abs(el.onset - last.onset) <= ONSET_TOLERANCE;
+		if (sameBeat) last.elements.push(el);
+		else columns.push({ onset: el.onset, elements: [el], rules: [] });
+	}
+	return columns;
+}
+
+/** 音符圖層相鄰兩元素不重疊的最小距離；含左側記號者另留間隙。 */
+function minElementDistance(prev: BeatElement | undefined, el: BeatElement, noteScale: number): number {
+	const left = el.extent('note').left;
+	if (pushesLeft(el)) return minNoteDistance(prev ? prev.extent('note').right : null, left, noteScale);
+	if (!prev) return 0;
+	return Math.max(0, prev.extent('note', true).right + left - SIDE_BEARING_OVERLAP * noteScale);
+}
+
+/** 建立單一聲部內的距離限制，並回傳各聲部到小節右緣的限制。 */
+function addVoiceRules(
+	voice: readonly BeatElement[],
+	columns: BeatColumn[],
+	columnOf: ReadonlyMap<BeatElement, number>,
+	{ noteScale, lyricSize }: SpacingScale,
+): DistanceRule[] {
+	const wordGap = lyricWordGap(lyricSize);
+	const endRules: DistanceRule[] = [];
+	let prevLyric: { column: number; half: number } | null = null;
+	voice.forEach((el, i) => {
+		const column = columnOf.get(el)!;
+		const prev = voice[i - 1];
+		const rules = columns[column]!.rules;
+		rules.push({
+			from: prev ? columnOf.get(prev)! : -1,
+			fixed: marginOf(el, 'left', 'width') + (prev ? marginOf(prev, 'right', 'width') : 0),
+			weight: ((prev?.weight ?? 0) + el.weight) / 2,
+			min: minElementDistance(prev, el, noteScale),
+		});
+		const half = el.extent('lyric').left;
+		if (half > 0) {
+			// 歌詞可能跨過中間的拍點，直接限制前後兩個有歌詞的拍點
+			rules.push({
+				from: prevLyric ? prevLyric.column : -1,
+				fixed: 0,
+				weight: 0,
+				min: prevLyric ? prevLyric.half + wordGap + half : half + 1,
+			});
+			prevLyric = { column, half };
+			endRules.push({ from: column, fixed: 0, weight: 0, min: half + 1 });
+		}
+		if (i === voice.length - 1) {
+			endRules.push({ from: column, fixed: marginOf(el, 'right', 'width'), weight: el.weight / 2, min: 0 });
+		}
+	});
+	return endRules;
+}
+
+/** 相鄰拍點若不是同一聲部的前後音，依時間差補上距離，避免重疊或順序顛倒。 */
+function addCrossVoiceRules(
+	voices: ReadonlyArray<readonly BeatElement[]>,
+	columns: BeatColumn[],
+	columnOf: ReadonlyMap<BeatElement, number>,
+): void {
+	// 同一聲部的前後音即使隔著前倚音，距離也已由該聲部決定
+	const linked = new Set<string>();
+	for (const voice of voices) {
+		const beats = voice.filter((el) => !el.isLeading).map((el) => columnOf.get(el)!);
+		beats.slice(1).forEach((column, i) => linked.add(`${beats[i]}-${column}`));
+	}
+	let prev = -1;
+	columns.forEach((column, i) => {
+		if (column.elements[0]!.isLeading) return;
+		if (prev >= 0 && !linked.has(`${prev}-${i}`)) {
+			const ticks = column.onset - columns[prev]!.onset;
+			column.rules.push({ from: prev, fixed: 0, weight: ticks * CROSS_VOICE_WEIGHT_PER_TICK, min: 0 });
+		}
+		prev = i;
+	});
+}
+
+/** 元素在單位寬下自然分配到的寬度，含固定留白。 */
+export function naturalWidth(el: BeatElement, unit: number): number {
+	return marginOf(el, 'left', 'width') + el.weight * unit + marginOf(el, 'right', 'width');
+}
+
 /**
- * 將單一聲部的元素排進指定寬度，並把拍點中心寫入各元素的 `x`。
+ * 計算小節內所有聲部共用的拍點，並把中心位置寫入各元素的 `x`；同一起拍的 `x` 必定相同。
  *
+ * 每個拍點取所有距離限制的最大值，再以二分搜尋求出剛好填滿寬度的單位寬。
+ * 連最小距離都放不下時，等比例壓縮到指定寬度內。
+ *
+ * @param voices 各聲部依時間排序的元素
  * @param startX 可用區域左緣
  * @param width 可用寬度
- * @returns 各元素分配到的寬度
+ * @returns 每單位時值權重對應的寬度
  */
-export function layoutVoiceElements(
-	elements: readonly BeatElement[],
+export function layoutBeats(
+	voices: ReadonlyArray<readonly BeatElement[]>,
 	startX: number,
 	width: number,
-	{ noteScale, lyricSize }: SpacingScale,
-): number[] {
-	const wordGap = lyricWordGap(lyricSize);
-	const leftMargins = elements.map((el) => marginOf(el, 'left', 'width'));
-	const rightMargins = elements.map((el) => marginOf(el, 'right', 'width'));
-	const totalWeight = sum(elements.map((el) => el.weight));
-	const extraPads = new Array<number>(elements.length).fill(0);
-	let endPad = 0;
+	scale: SpacingScale,
+): number {
+	const columns = mergeColumns(voices);
+	if (columns.length === 0) return 0;
+	const columnOf = new Map(columns.flatMap((column, i) => column.elements.map((el) => [el, i] as const)));
+	const endRules = voices.flatMap((voice) => addVoiceRules(voice, columns, columnOf, scale));
+	addCrossVoiceRules(voices, columns, columnOf);
 
-	const place = (): number[] => {
-		const fixedSum = sum(leftMargins) + sum(rightMargins) + sum(extraPads) + endPad;
-		const maxFixed = width * 0.94;
-		const fixedScale = fixedSum > maxFixed && fixedSum > 0 ? maxFixed / fixedSum : 1;
-		const unit = Math.max(0, width - fixedSum * fixedScale) / Math.max(totalWeight, 1);
-		let x = startX;
-		return elements.map((el, i) => {
-			const left = (leftMargins[i]! + extraPads[i]!) * fixedScale;
-			const body = el.weight * unit;
-			const elWidth = left + body + rightMargins[i]! * fixedScale;
-			el.setX(x + left + body / 2);
-			x += elWidth;
-			return elWidth;
-		});
+	const farthest = (rules: DistanceRule[], xs: number[], unit: number): number =>
+		Math.max(
+			...rules.map((r) => (r.from < 0 ? 0 : xs[r.from]!) + Math.max(r.fixed + r.weight * unit, r.min)),
+		);
+	const solve = (unit: number): { xs: number[]; end: number } => {
+		const xs: number[] = [];
+		for (const column of columns) xs.push(farthest(column.rules, xs, unit));
+		return { xs, end: farthest(endRules, xs, unit) };
 	};
 
-	// 只在確實重疊時補足不夠的寬度，寬鬆的小節不多佔空間
-	for (let iter = 0; iter < 5; iter += 1) {
-		place();
-		let prevNote: { x: number; right: number } | null = null;
-		let prevLyric: { x: number; half: number } | null = null;
-		let shift = 0;
-		let changed = false;
-
-		elements.forEach((el, i) => {
-			let x = el.x + shift;
-			const pushTo = (minX: number): void => {
-				if (x >= minX) return;
-				const delta = minX - x;
-				extraPads[i] = extraPads[i]! + delta;
-				shift += delta;
-				x += delta;
-				changed = true;
-			};
-			const note = el.extent('note');
-			if (pushesLeft(el)) {
-				pushTo((prevNote?.x ?? startX) + minNoteDistance(prevNote?.right ?? null, note.left, noteScale));
-			}
-			const half = el.extent('lyric').left;
-			if (half > 0) {
-				pushTo(prevLyric ? prevLyric.x + prevLyric.half + wordGap + half : startX + half + 1);
-				prevLyric = { x, half };
-			}
-			prevNote = { x, right: note.right };
-		});
-
-		const lastLyric = prevLyric as { x: number; half: number } | null;
-		const overflow = lastLyric ? lastLyric.x + lastLyric.half + 1 - (startX + width) : 0;
-		if (overflow > 0) {
-			endPad += overflow;
-			changed = true;
+	let unit = 0;
+	let result = solve(0);
+	if (result.end < width) {
+		let high = 1;
+		while (solve(high).end < width) high *= 2;
+		for (let i = 0; i < 50; i += 1) {
+			const mid = (unit + high) / 2;
+			if (solve(mid).end <= width) unit = mid;
+			else high = mid;
 		}
-		if (!changed) break;
+		result = solve(unit);
 	}
-	return place();
+	const compression = result.end > width ? width / result.end : 1;
+	columns.forEach((column, i) => {
+		for (const el of column.elements) el.setX(startX + result.xs[i]! * compression);
+	});
+	return unit;
 }

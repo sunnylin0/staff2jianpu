@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DurationValue, NoteEvent } from '../types';
 import { BeatElement, type ElementPart } from './beat-element';
 import { buildJianpuElements, type JianpuElement, type JianpuSizes } from './jianpu-builder';
-import { layoutVoiceElements, measureVoiceWeight } from './spacing';
+import { layoutBeats, measureVoiceWeight, naturalWidth } from './spacing';
 
 const SIZES: JianpuSizes = { note: 12.5, chord: 12.5, accidental: 10.5, lyric: 9.5 };
 const SCALE = { noteScale: 1, lyricSize: 9.5 };
@@ -86,8 +86,8 @@ describe('間距計算只依占寬資料', () => {
 			[0, 48, 96].map((onset, i) => new BeatElement(onset, 9.8, i === 1 ? [part({}), ...extra] : [part({})]));
 		const plain = makeVoice([]);
 		const marked = makeVoice([part({ kind: 'arpeggio', dx: -18, width: 6, widthMode: 'left' })]);
-		layoutVoiceElements(plain, 0, 60, SCALE);
-		layoutVoiceElements(marked, 0, 60, SCALE);
+		layoutBeats([plain], 0, 60, SCALE);
+		layoutBeats([marked], 0, 60, SCALE);
 		expect(plain[1]!.x - plain[0]!.x).toBeLessThan(23);
 		// 前者右寬 4 + 間隙 1 + 左寬 18
 		expect(marked[1]!.x - marked[0]!.x).toBeGreaterThanOrEqual(22.9);
@@ -101,7 +101,88 @@ describe('間距計算只依占寬資料', () => {
 		const marked = makeVoice([
 			part({ kind: 'trill', dx: -40, width: 80, widthMode: 'none', layer: 'above' }),
 		]);
-		expect(layoutVoiceElements(marked, 0, 50, SCALE)).toEqual(layoutVoiceElements(plain, 0, 50, SCALE));
+		layoutBeats([plain], 0, 50, SCALE);
+		layoutBeats([marked], 0, 50, SCALE);
+		expect(marked.map((el) => el.x)).toEqual(plain.map((el) => el.x));
 		expect(measureVoiceWeight(marked, SCALE)).toEqual(measureVoiceWeight(plain, SCALE));
 	});
+});
+
+describe('拍點對齊', () => {
+	const xAt = (voice: JianpuElement[], onset: number): number =>
+		voice.find((el) => !el.isLeading && Math.abs(el.onset - onset) < 0.01)!.x;
+	const quintuplet = { tuplet: { actual: 5, normal: 4, id: 'q' } };
+	const triplet = { tuplet: { actual: 3, normal: 2, id: 't' } };
+
+	it('單聲部沒有碰撞時，依時值權重等比分配', () => {
+		const voice = build([ev('4', { dots: 1 }), ev('8'), ev('2')]);
+		layoutBeats([voice], 10, 200, SCALE);
+		// 權重 19、11.5、15、14；附點右側固定多留 2.8
+		const unit = (200 - 2.8) / 59.5;
+		const expected = [9.5 * unit, 24.75 * unit + 2.8, 38 * unit + 2.8, 52.5 * unit + 2.8];
+		voice.forEach((el, i) => expect(el.x).toBeCloseTo(10 + expected[i]!, 6));
+	});
+
+	it('不同節奏的聲部在同一起拍有相同的 x，且依時間遞增', () => {
+		const voices = [
+			build([ev('4'), ev('2'), ev('4')]),
+			build([...Array.from({ length: 5 }, () => ev('16', quintuplet)), ev('4'), ev('8'), ev('8'), ev('4')]),
+			build([ev('8', triplet), ev('8', triplet), ev('8', triplet), ev('2', { dots: 1 })]),
+		];
+		layoutBeats(voices, 0, 240, SCALE);
+		for (const onset of [0, 192, 384, 576]) {
+			const xs = voices.map((voice) => xAt(voice, onset));
+			expect(Math.max(...xs) - Math.min(...xs)).toBe(0);
+		}
+		const sorted = voices.flat().sort((a, b) => a.onset - b.onset);
+		sorted.slice(1).forEach((el, i) => {
+			const prev = sorted[i]!;
+			if (el.onset - prev.onset > 0.01) expect(el.x).toBeGreaterThan(prev.x);
+		});
+		expect(Math.max(...sorted.map((el) => el.x))).toBeLessThan(240);
+	});
+
+	it('前倚音排在主音之前，不影響其他聲部對齊主音', () => {
+		const upper = build([ev('4'), ev('16', { grace: true }), ev('4')]);
+		const lower = build([ev('4'), ev('4')]);
+		layoutBeats([upper, lower], 0, 80, SCALE);
+		expect(upper[2]!.x).toBe(lower[1]!.x);
+		expect(upper[1]!.x).toBeGreaterThan(upper[0]!.x);
+		expect(upper[1]!.x).toBeLessThan(upper[2]!.x);
+	});
+
+	it('延長線之後接前倚音時，不誤判為跨聲部而多留距離', () => {
+		// 雙附點全音符只畫部分延長線，最後一條延長線與下一個主音相隔超過一拍
+		const voice = build([ev('1', { dots: 2 }), ev('16', { grace: true }), ev('4')]);
+		const unit = layoutBeats([voice], 0, 400, SCALE);
+		const [dash, grace, main] = voice.slice(-3) as [JianpuElement, JianpuElement, JianpuElement];
+		expect(main.onset - dash.onset).toBeGreaterThan(192);
+		expect(main.x - dash.x).toBeCloseTo(
+			((dash.weight + main.weight) / 2) * unit + naturalWidth(grace, unit),
+			6,
+		);
+	});
+
+	it('歌詞跨過中間的拍點時仍保持最小距離', () => {
+		const word = (text: string) => ({ lyrics: [{ verse: 1, text, syllabic: 'single' as const }] });
+		const voice = build([ev('8', word('很長的歌詞')), ev('8'), ev('8', word('下一段歌詞')), ev('2')]);
+		layoutBeats([voice, build([ev('4'), ev('4'), ev('4')])], 0, 130, SCALE);
+		const needed = voice[0]!.extent('lyric').right + voice[2]!.extent('lyric').left;
+		expect(voice[2]!.x - voice[0]!.x).toBeGreaterThanOrEqual(needed);
+	});
+
+	it('放不下時等比例壓縮，不超出小節', () => {
+		const voices = [
+			build(Array.from({ length: 16 }, () => ev('16'))),
+			build([ev('4'), ev('4'), ev('4'), ev('4')]),
+		];
+		layoutBeats(voices, 5, 60, SCALE);
+		expect(voices.flat().every((el) => el.x >= 5 && el.x <= 65)).toBe(true);
+		expect(voices[1]![2]!.x).toBe(voices[0]![8]!.x);
+	});
+});
+
+it('連音內的延長線不超過下一個音的起拍', () => {
+	const elements = build([ev('2', { tuplet: { actual: 3, normal: 2, id: 'h' } }), ev('4')]);
+	expect(elements.map((el) => el.onset)).toEqual([0, 128, 256]);
 });

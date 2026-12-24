@@ -6,7 +6,7 @@ import {
 	UNDERLINE_MAP,
 	type JianpuSizes,
 } from './elements/jianpu-builder';
-import { layoutVoiceElements, measureVoiceWeight } from './elements/spacing';
+import { layoutBeats, measureVoiceWeight, naturalWidth } from './elements/spacing';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
 import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
 import {
@@ -1197,8 +1197,9 @@ function renderMeasureVoiceRow(params: {
 	partIndex: number;
 	measureNo: number;
 	effectiveKey: number;
-	elementX: number;
-	availVoiceWidth: number;
+	contentX: number;
+	contentWidth: number;
+	beatUnit: number;
 	rowBaselineY: number;
 	pageIdx: number;
 	lineIdx: number;
@@ -1218,8 +1219,9 @@ function renderMeasureVoiceRow(params: {
 		partIndex,
 		measureNo,
 		effectiveKey,
-		elementX: initElementX,
-		availVoiceWidth,
+		contentX,
+		contentWidth,
+		beatUnit,
 		rowBaselineY,
 		pageIdx,
 		lineIdx,
@@ -1233,7 +1235,6 @@ function renderMeasureVoiceRow(params: {
 		els,
 	} = params;
 	const { fontSize, noteScale, noteColor, augRadius, dashLen, dashStroke, ticksPerBeat } = scales;
-	let elementX = initElementX;
 	const prevAccByPitch = new Map<string, number>();
 	let onsetTicks = 0;
 	let tupletOrdinal = 0;
@@ -1241,17 +1242,11 @@ function renderMeasureVoiceRow(params: {
 	let voiceBottomY = rowBaselineY + 8 * noteScale;
 	const renderedRest0ArtEvents = new Set<number>();
 
-	const elementWidths = layoutVoiceElements(elements, elementX, availVoiceWidth, {
-		noteScale,
-		lyricSize: st.lyric.size,
-	});
-
 	elements.forEach((element, elIdx) => {
-		const elementWidth = elementWidths[elIdx]!;
 		const centerX = element.x;
 		if (element.kind === 'multi') {
-			const barLeftX = elementX + 4;
-			const barRightX = elementX + elementWidth - 4;
+			const barLeftX = contentX + 4;
+			const barRightX = contentX + contentWidth - 4;
 			els.push(
 				`<rect x="${barLeftX.toFixed(1)}" y="${(rowBaselineY - 6).toFixed(1)}" width="${Math.max(4, barRightX - barLeftX).toFixed(1)}" height="4" fill="${noteColor}" />`,
 			);
@@ -1272,7 +1267,7 @@ function renderMeasureVoiceRow(params: {
 				eventCenterXByIdx.set(element.eventIndex, centerX);
 			}
 			const nextMain = elements.slice(elIdx + 1).find((el) => el.kind === 'note');
-			const nextMainX = nextMain ? nextMain.x : centerX + Math.max(8, elementWidth);
+			const nextMainX = nextMain ? nextMain.x : centerX + Math.max(8, naturalWidth(element, beatUnit));
 			const graceSvg = renderGraceSvg(
 				centerX,
 				rowBaselineY,
@@ -1441,7 +1436,6 @@ function renderMeasureVoiceRow(params: {
 				beam: ev.beam,
 			});
 		}
-		elementX += elementWidth;
 	});
 
 	const maxUnderlineLevels = Math.max(0, ...placedNotes.map((p) => p.underlineLevels));
@@ -1628,8 +1622,13 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 
 	const contentOffset = renderMeasureSlotHeader(ctx, measureNo, noteScale);
 
-	const elementX = measureX0 + contentOffset;
-	const availVoiceWidth = Math.max(12, measureWidth - contentOffset - 4 * unit);
+	const contentX = measureX0 + contentOffset;
+	const contentWidth = Math.max(12, measureWidth - contentOffset - 4 * unit);
+	// 所有聲部一起計算拍點，同一起拍才會上下對齊
+	const beatUnit = layoutBeats(slot.voiceElements, contentX, contentWidth, {
+		noteScale,
+		lyricSize: st.lyric.size,
+	});
 	const eventCenterXByIdx = new Map<number, number>();
 	let maxSlotBottomY = baselineY + 8 * noteScale;
 
@@ -1641,8 +1640,9 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 			partIndex,
 			measureNo,
 			effectiveKey,
-			elementX,
-			availVoiceWidth,
+			contentX,
+			contentWidth,
+			beatUnit,
 			rowBaselineY: baselineY + voiceIdx * voiceGap,
 			pageIdx,
 			lineIdx,

@@ -154,3 +154,38 @@ describe('簡譜排版 SVG 基準', () => {
 		await expect(format(renderPartPagesSvg(project, 0))).toMatchFileSnapshot('./__baselines__/crowded.svg');
 	});
 });
+
+describe('分譜多聲部對齊', () => {
+	it('同一起拍的音符對齊，力度、歌詞、連結線與選取位置跟著拍點', () => {
+		const project = makeProject();
+		const tied = note('E', '4', { tieStart: true, ...lyric('風') });
+		const voices = [
+			[note('C', '4', { dots: 1 }), note('D', '8', sharp('D')), tied, note('E', '4')],
+			[note('G', '8'), note('A', '8'), note('G', '4'), note('F', '8'), note('E', '8'), note('D', '4')],
+		];
+		project.global.measures = [{ ...project.global.measures[0]!, no: 1, key: 0 }];
+		project.parts = [
+			{ ...project.parts[0]!, measures: [measure(1, voices, { dynamics: [{ at: 2, text: 'mf' }] })] },
+		];
+		const svg = renderPartPagesSvg(project, 0).join('');
+		const xOf = (voice: number, event: number): number => {
+			const tag = `data-select-type="pitch" data-measure-no="1" data-voice-idx="${voice}" data-event-idx="${event}"`;
+			const at = svg.indexOf(tag);
+			expect(at).toBeGreaterThan(-1);
+			return Number(/<text x="([^"]+)"/.exec(svg.slice(at))![1]);
+		};
+		expect(Math.abs(xOf(0, 0) - xOf(1, 0))).toBeLessThanOrEqual(0.1);
+		expect(Math.abs(xOf(0, 2) - xOf(1, 3))).toBeLessThanOrEqual(0.1);
+		expect(Math.abs(xOf(0, 3) - xOf(1, 5))).toBeLessThanOrEqual(0.1);
+		expect(xOf(0, 1)).toBeGreaterThan(xOf(1, 2));
+		expect(xOf(0, 1)).toBeLessThan(xOf(1, 3));
+
+		const textX = (text: string): number =>
+			Number(new RegExp(`<text x="([^"]+)"[^>]*>${text}</text>`).exec(svg)![1]);
+		expect(textX('風')).toBeCloseTo(xOf(0, 2), 1);
+		expect(textX('mf')).toBeCloseTo(xOf(0, 2), 1);
+		const curves = [...svg.matchAll(/<path d="M ?([\d.]+)[ ,][^"]*?([\d.]+)[ ,][\d.]+"/g)];
+		const middle = (xOf(0, 2) + xOf(0, 3)) / 2;
+		expect(curves.some((c) => Math.abs((Number(c[1]) + Number(c[2])) / 2 - middle) < 1)).toBe(true);
+	});
+});
