@@ -125,6 +125,7 @@ describe('Ticket 03 styles and layout domain', () => {
 			'expression',
 			'dynamics',
 			'lyric',
+			'chordName',
 			'articulation',
 			'inserted',
 			'footer',

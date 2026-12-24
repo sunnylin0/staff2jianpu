@@ -1,3 +1,4 @@
+import { musicXmlKindToSuffix, normalizeChordName, parseChordName, suffixToMusicXmlKind } from './chord-name';
 import { unzipSync } from 'fflate';
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
 import { eventDurationTicks, wholeFractionToDuration } from './theory';
@@ -148,6 +149,22 @@ function parseNoteDuration(
 	return { duration: estimated.duration, dots: estimated.dots, ticks };
 }
 
+/** 將 `<harmony>` 還原成和弦名稱；`<kind text>` 為來源實際顯示的文字，優先採用。 */
+function parseHarmony(node: XmlNode): string | null {
+	const accidental = (alter: string): string => ({ '1': '#', '-1': 'b' })[alter] ?? '';
+	const root = findChild(node, 'root');
+	const kind = findChild(node, 'kind');
+	const suffix = kind?.attrib['text'] ?? musicXmlKindToSuffix(childText(node, 'kind'));
+	const rootStep = root && findChild(root, 'root-step');
+	if (!root || !rootStep) return null;
+	if (rootStep.attrib['text'] === '') return normalizeChordName(suffix);
+	const bass = findChild(node, 'bass');
+	const bassText = bass ? `/${childText(bass, 'bass-step')}${accidental(childText(bass, 'bass-alter'))}` : '';
+	return normalizeChordName(
+		`${childText(root, 'root-step')}${accidental(childText(root, 'root-alter'))}${suffix}${bassText}`,
+	);
+}
+
 function parseLyrics(noteNode: XmlNode): LyricEntry[] {
 	const lyricNodes = findChildren(noteNode, 'lyric');
 	const out: LyricEntry[] = [];
@@ -256,6 +273,8 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 
 	let cursorTicks = 0;
 	let orderSeq = 0;
+	/** 各譜表等待下一個音符的和弦名稱。 */
+	const pendingChordNames = new Map<number, string>();
 
 	for (const child of measureNode.children) {
 		if (child.tag === 'attributes') {
@@ -309,6 +328,13 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			if (Number.isFinite(dur) && dur > 0) {
 				cursorTicks += dur;
 			}
+			continue;
+		}
+
+		if (child.tag === 'harmony') {
+			const staffNum = Number.parseInt(childText(child, 'staff') || '1', 10) || 1;
+			const name = parseHarmony(child);
+			if (name && !pendingChordNames.has(staffNum)) pendingChordNames.set(staffNum, name);
 			continue;
 		}
 
@@ -504,6 +530,11 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			tremolo,
 			lyrics: isRest ? [] : parseLyrics(child),
 		});
+		const chordName = pendingChordNames.get(staffNum);
+		if (chordName && !isGrace) {
+			ev.chordName = chordName;
+			pendingChordNames.delete(staffNum);
+		}
 
 		voiceBucket.items.push({ tick: noteStartTick, order: orderSeq++, event: ev });
 	}
@@ -713,6 +744,31 @@ function formatTempoBeatTags(tempo: { beat: string; bpm: number }): string[] {
 		`  <sound tempo="${safeBpm}"/>`,
 		'</direction>',
 	);
+	return lines;
+}
+
+function emitHarmonyXml(chordName: string): string[] {
+	const parsed = parseChordName(chordName);
+	if (!parsed) {
+		// 不是以音名開頭（如 N.C.）時，隱藏必填的根音，只保留文字
+		return [
+			'<harmony>',
+			'  <root><root-step text="">C</root-step></root>',
+			`  <kind text="${escapeXml(chordName)}">${chordName === 'N.C.' ? 'none' : 'other'}</kind>`,
+			'</harmony>',
+		];
+	}
+	const { root, rootAlter, suffix, bass } = parsed;
+	const alterTag = (tag: string, alter: number): string => (alter ? `<${tag}>${alter}</${tag}>` : '');
+	const lines = [
+		'<harmony>',
+		`  <root><root-step>${root}</root-step>${alterTag('root-alter', rootAlter)}</root>`,
+		`  <kind text="${escapeXml(suffix)}">${suffixToMusicXmlKind(suffix)}</kind>`,
+	];
+	if (bass) {
+		lines.push(`  <bass><bass-step>${bass.step}</bass-step>${alterTag('bass-alter', bass.alter)}</bass>`);
+	}
+	lines.push('</harmony>');
 	return lines;
 }
 
@@ -969,6 +1025,9 @@ export function projectToMusicXml(project: JianpuProject): string {
 						const ev = events[eIdx]!;
 						const ticks = noteEventDurationTicks(ev);
 						voiceTicks += ticks;
+						if (ev.chordName && !ev.grace) {
+							for (const hLine of emitHarmonyXml(ev.chordName)) lines.push(`      ${hLine}`);
+						}
 						for (const nLine of emitPitchNotesXml(
 							ev,
 							vIdx + 1,

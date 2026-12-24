@@ -1,3 +1,4 @@
+import { formatChordName } from './chord-name';
 import type { EditorSelection } from './editor';
 import {
 	GRACE_SIZE_RATIO,
@@ -16,7 +17,7 @@ import {
 	naturalWidth,
 	type SpacingScale,
 } from './elements/spacing';
-import { stackAbove, techniqueMetrics, type MarkBox } from './elements/marks';
+import { stackAbove, techniqueMetrics, textMarkWidth, type MarkBox } from './elements/marks';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
 import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
 import {
@@ -103,6 +104,22 @@ interface TopMark {
 	topY: number;
 }
 
+/** 同一行、同一分部上方的記號；和弦名稱、跳房線與調號須等整行音符畫完才能決定高度。 */
+interface RowTop {
+	/** 各聲部上方已占用的範圍，供指法錯開。 */
+	occupied: MarkBox[][];
+	marks: TopMark[];
+	finish: Array<(chordNameY: number) => void>;
+}
+
+const createRowTop = (): RowTop => ({ occupied: [], marks: [], finish: [] });
+
+/** 整行音符畫完後，把和弦名稱排在同一高度，再放置跳房線與調號。 */
+function finishRowTop(row: RowTop, noteScale: number): void {
+	const y = Math.min(...row.marks.map((mark) => mark.topY)) - 2.5 * noteScale;
+	for (const finish of row.finish) finish(y);
+}
+
 interface LineLayout {
 	slots: MeasureSlot[];
 	measureWidths: number[];
@@ -170,7 +187,13 @@ interface SlotTrackerState {
 
 /** 取出影響占寬的字級。 */
 function jianpuSizes(st: ResolvedStyles): JianpuSizes {
-	return { note: st.note.size, chord: st.chord.size, accidental: st.accidental.size, lyric: st.lyric.size };
+	return {
+		note: st.note.size,
+		chord: st.chord.size,
+		accidental: st.accidental.size,
+		lyric: st.lyric.size,
+		chordName: st.chordName.size,
+	};
 }
 
 function createMeasureSlot(
@@ -203,12 +226,17 @@ function createMeasureSlot(
 						keyScaleAlter,
 						sizes,
 						vIdx === 0 && !suppressLyrics,
+						vIdx === 0,
 					),
 				);
-	const voiceWeights = voiceElements.map((elements) =>
-		measureVoiceWeight(elements, { noteScale: sizes.note / DEFAULT_NOTE_SIZE, lyricSize: sizes.lyric }),
+	const scale: SpacingScale = { noteScale: sizes.note / DEFAULT_NOTE_SIZE, lyricSize: sizes.lyric };
+	const voiceWeights = voiceElements.map((elements) => measureVoiceWeight(elements, scale));
+	const hasChordName = partMeasure.voices[0]?.events.some((ev) => ev.chordName);
+	const totalWeight = Math.max(
+		...voiceWeights.map((w) => w.total),
+		// 較寬的和弦名稱會推開音符，依推開後的寬度分配，避免其餘音符被擠在一起
+		hasChordName ? mergedBeatsWidth(voiceElements, scale.noteScale, scale) / scale.noteScale : 0,
 	);
-	const totalWeight = Math.max(...voiceWeights.map((w) => w.total));
 	const lyricWeight = Math.max(...voiceWeights.map((w) => w.lyric));
 	const headerWeight =
 		(inlineTimeChange ? 12 : 0) +
@@ -311,6 +339,16 @@ function keyChangeHeight(slot: MeasureSlot, noteScale: number): number {
 	);
 }
 
+/** 和弦名稱列在行上方需要的高度，含整行為指法與弧線讓開的空間。 */
+function chordNameHeight(slots: readonly MeasureSlot[], size: number, noteScale: number): number {
+	const events = slots.flatMap((slot) => slot.partMeasure.voices[0]?.events ?? []);
+	if (!events.some((e) => e.chordName)) return 0;
+	const maxTechniques = Math.max(0, ...events.map((e) => e.techniques.length));
+	const hasArc = events.some((e) => e.tieStart || e.slurStart.length > 0 || e.slurEnd.length > 0);
+	const hasVolta = slots.some((slot) => slot.globalMeasure.volta);
+	return size + (2.5 + maxTechniques * 10 + (hasVolta ? 10 : 0)) * noteScale + (hasArc ? ARC_RISE : 0);
+}
+
 /** 指法往上錯開或頂高跳房線時，行上方需要多留的高度；依單位寬估計間距。 */
 function techniqueStackHeight(slot: MeasureSlot, unit: number, noteSize: number): number {
 	const { rowHeight } = techniqueMetrics(noteSize);
@@ -386,6 +424,7 @@ function computeLineLayoutMetrics(
 		20 * noteScale +
 		keyChangeSpace +
 		techniqueSpace +
+		chordNameHeight(lineSlots, styles.chordName.size, noteScale) +
 		(maxChord - 1) * (chordSize * 1.08 + 4) +
 		(hasSectionOrVolta ? Math.max(16, styles.section.size + 6) : 4) +
 		(hasTallTopMark ? 10 : 0);
@@ -963,8 +1002,7 @@ interface RenderMeasureSlotContext {
 	suppressLyrics?: boolean;
 	showSectionVolta?: boolean;
 	isLineStart: boolean;
-	/** 同一行、同一分部各聲部上方已占用的範圍。 */
-	occupiedAbove: MarkBox[][];
+	rowTop: RowTop;
 	slurEndpoints: Map<string, SlurTrackerEntry>;
 	pendingTieByPartVoice: Map<string, string>;
 	autoTieSeqRef: { val: number };
@@ -1762,6 +1800,34 @@ function renderMeasureAnnotationsAndLyrics(
 	}
 }
 
+/** 在音符正上方標示和弦名稱，回傳占用的範圍供跳房線與調號避開。 */
+function renderChordNames(
+	ctx: RenderMeasureSlotContext,
+	measureNo: number,
+	y: number,
+	eventCenterXByIdx: ReadonlyMap<number, number>,
+): TopMark[] {
+	const { slot, partIndex, st, selected, els } = ctx;
+	const marks: TopMark[] = [];
+	(slot.partMeasure.voices[0]?.events ?? []).forEach((ev, eventIdx) => {
+		const centerX = eventCenterXByIdx.get(eventIdx);
+		if (!ev.chordName || ev.grace || centerX === undefined) return;
+		const label = formatChordName(ev.chordName);
+		els.push(
+			wrapSelectableGroup(
+				`<text x="${centerX.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.chordName)}>${escapeXml(label)}</text>`,
+				{ kind: 'chordName', partIdx: partIndex, measureNo, voiceIdx: 0, eventIdx },
+				selected,
+			),
+		);
+		marks.push({
+			left: centerX - textMarkWidth('chordName', label, st.chordName.size) / 2,
+			topY: y - st.chordName.size * 0.8,
+		});
+	});
+	return marks;
+}
+
 /** 繪製跳房線與數字，有較高的記號時往上讓開；回傳線的高度，沒有跳房時為 `null`。 */
 function renderVolta(ctx: RenderMeasureSlotContext, topMarks: readonly TopMark[]): number | null {
 	const { slot, measureX0, measureWidth, baselineY, st, showSectionVolta = true, els } = ctx;
@@ -1882,10 +1948,12 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 	// 從前面小節延伸過來的弧線會經過本小節開頭
 	const topMarks: TopMark[] = [...slurEndpoints.values()]
 		.filter((entry) => entry.partIdx === partIndex && entry.start && !entry.end)
-		.map((entry) => ({
-			left: measureX0,
-			topY: Math.min(entry.start!.y, baselineY - fontSize * 0.9) - ARC_RISE,
-		}));
+		.map(({ start }) => {
+			// 跨行的弧線在本行另起一段，不能沿用前一行的高度
+			const sameLine = start!.pageIdx === pageIdx && start!.lineIdx === lineIdx;
+			const noteTop = baselineY - fontSize * 0.9;
+			return { left: measureX0, topY: (sameLine ? Math.min(start!.y, noteTop) : noteTop) - ARC_RISE };
+		});
 	let maxSlotBottomY = baselineY + 8 * noteScale;
 
 	slot.voiceElements.forEach((elements, voiceIdx) => {
@@ -1907,7 +1975,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 			selected,
 			eventCenterXByIdx,
 			topMarks,
-			occupiedAbove: (ctx.occupiedAbove[voiceIdx] ??= []),
+			occupiedAbove: (ctx.rowTop.occupied[voiceIdx] ??= []),
 			slurEndpoints,
 			pendingTieByPartVoice,
 			autoTieSeqRef,
@@ -1916,8 +1984,17 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		maxSlotBottomY = Math.max(maxSlotBottomY, voiceBottomY);
 	});
 
-	const voltaY = renderVolta(ctx, topMarks);
-	renderKeyChange(ctx, measureNo, topMarks, voltaY);
+	ctx.rowTop.marks.push(...topMarks);
+	const topIdx = els.length;
+	els.push('');
+	ctx.rowTop.finish.push((chordNameY) => {
+		const topEls: string[] = [];
+		const topCtx = { ...ctx, els: topEls };
+		const marks = [...topMarks, ...renderChordNames(topCtx, measureNo, chordNameY, eventCenterXByIdx)];
+		const voltaY = renderVolta(topCtx, marks);
+		renderKeyChange(topCtx, measureNo, marks, voltaY);
+		els[topIdx] = topEls.join('');
+	});
 	renderMeasureAnnotationsAndLyrics(ctx, measureNo, maxSlotBottomY, eventCenterXByIdx);
 
 	const rightBarX = measureX0 + measureWidth;
@@ -2415,7 +2492,7 @@ export function renderPartPagesSvg(
 			);
 
 			let cursorX = staffStartX;
-			const occupiedAbove: MarkBox[][] = [];
+			const rowTop = createRowTop();
 			for (const [slotIdx, slot] of line.slots.entries()) {
 				const measureWidth = line.measureWidths[slotIdx]!;
 				renderMeasureSlotBody({
@@ -2424,7 +2501,7 @@ export function renderPartPagesSvg(
 					partIndex,
 					slot,
 					isLineStart: slotIdx === 0,
-					occupiedAbove,
+					rowTop,
 					st,
 					lyCfg,
 					measureX0: cursorX,
@@ -2446,6 +2523,7 @@ export function renderPartPagesSvg(
 				});
 				cursorX += measureWidth;
 			}
+			finishRowTop(rowTop, noteScale);
 
 			const measureNoSvg = renderMeasureNumberSvg({
 				layout: lyCfg,
@@ -2650,7 +2728,7 @@ function renderScorePartRow(params: {
 	);
 
 	let cursorX = staffStartX;
-	const occupiedAbove: MarkBox[][] = [];
+	const rowTop = createRowTop();
 	for (const [slotIdx, slot] of line.slots.entries()) {
 		const measureWidth = line.measureWidths[slotIdx]!;
 		renderMeasureSlotBody({
@@ -2659,7 +2737,7 @@ function renderScorePartRow(params: {
 			partIndex,
 			slot,
 			isLineStart: slotIdx === 0,
-			occupiedAbove,
+			rowTop,
 			st,
 			lyCfg,
 			measureX0: cursorX,
@@ -2683,6 +2761,7 @@ function renderScorePartRow(params: {
 		});
 		cursorX += measureWidth;
 	}
+	finishRowTop(rowTop, st.note.size / DEFAULT_NOTE_SIZE);
 
 	if (rIdx === 0) {
 		const measureNoSvg = renderMeasureNumberSvg({

@@ -93,7 +93,10 @@ export function isSelectionActive(
 			selected.attr === candidate.attr
 		);
 	}
-	if (selected.kind === 'tie' && candidate.kind === 'tie') {
+	if (
+		(selected.kind === 'tie' && candidate.kind === 'tie') ||
+		(selected.kind === 'chordName' && candidate.kind === 'chordName')
+	) {
 		return (
 			selected.measureNo === candidate.measureNo &&
 			selected.voiceIdx === candidate.voiceIdx &&
@@ -144,7 +147,8 @@ export function encodeSelectionAttrs(target: EditorSelection, options?: Selectio
 		case 'articulation':
 			return `${prefix}data-select-type="articulation" data-measure-no="${target.measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-attr="${escapeXmlAttr(target.attr)}"`;
 		case 'tie':
-			return `${prefix}data-select-type="tie" data-measure-no="${target.measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}"`;
+		case 'chordName':
+			return `${prefix}data-select-type="${target.kind}" data-measure-no="${target.measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}"`;
 		case 'slur':
 			return `${prefix}data-select-type="slur" data-slur-id="${escapeXmlAttr(target.slurId)}"`;
 		case 'barline':
@@ -208,11 +212,12 @@ export function decodeSelectionFromElement(
 			if (measureNo === null || voiceIdx === null || eventIdx === null || !attr) return null;
 			return { kind: 'articulation', partIdx, measureNo, voiceIdx, eventIdx, attr };
 		}
-		case 'tie': {
+		case 'tie':
+		case 'chordName': {
 			const voiceIdx = parseFiniteIntAttr(el, 'data-voice-idx');
 			const eventIdx = parseFiniteIntAttr(el, 'data-event-idx');
 			if (measureNo === null || voiceIdx === null || eventIdx === null) return null;
-			return { kind: 'tie', partIdx, measureNo, voiceIdx, eventIdx };
+			return { kind: type, partIdx, measureNo, voiceIdx, eventIdx };
 		}
 		case 'slur': {
 			const slurId = el.getAttribute('data-slur-id') ?? '';
@@ -271,8 +276,9 @@ export function selectionToDomSelectors(sel: EditorSelection): string[] {
 				`[data-select-type="articulation"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${sel.eventIdx}"][data-attr="${escapeCssAttr(sel.attr)}"]`,
 			];
 		case 'tie':
+		case 'chordName':
 			return [
-				`[data-select-type="tie"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${sel.eventIdx}"]`,
+				`[data-select-type="${sel.kind}"][data-measure-no="${sel.measureNo}"][data-voice-idx="${sel.voiceIdx}"][data-event-idx="${sel.eventIdx}"]`,
 			];
 		case 'slur':
 			return [`[data-select-type="slur"][data-slur-id="${escapeCssAttr(sel.slurId)}"]`];

@@ -7,19 +7,26 @@ interface MarkDefinition {
 	layer: ElementLayer;
 	widthMode: WidthMode;
 	side: 'above' | 'below';
+	/** 實際字寬相對於估計值的倍率。 */
+	widthRatio: number;
 }
 
 export const MARKS = {
-	lyric: { layer: 'lyric', widthMode: 'both', side: 'below' },
-	chordName: { layer: 'chord', widthMode: 'both', side: 'above' },
-	technique: { layer: 'above', widthMode: 'none', side: 'above' },
+	lyric: { layer: 'lyric', widthMode: 'both', side: 'below', widthRatio: 1 },
+	// 粗體大寫字母比估計值寬
+	chordName: { layer: 'chord', widthMode: 'both', side: 'above', widthRatio: 1.2 },
+	technique: { layer: 'above', widthMode: 'none', side: 'above', widthRatio: 1 },
 } as const satisfies Record<string, MarkDefinition>;
 
 export type MarkKind = keyof typeof MARKS;
 
+export function textMarkWidth(kind: MarkKind, text: string, size: number): number {
+	return estimateTextWidth(text, size) * MARKS[kind].widthRatio;
+}
+
 /** 以拍點為中心的文字記號；多行文字取最寬的一行，沒有內容時不建立圖形。 */
 export function textMarkParts(kind: MarkKind, texts: readonly string[], size: number): ElementPart[] {
-	const width = Math.max(0, ...texts.map((text) => estimateTextWidth(text, size)));
+	const width = Math.max(0, ...texts.map((text) => textMarkWidth(kind, text, size)));
 	if (width === 0) return [];
 	const { layer, widthMode } = MARKS[kind];
 	return [{ kind, dx: -width / 2, width, widthMode, layer }];

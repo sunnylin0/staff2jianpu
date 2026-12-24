@@ -44,6 +44,8 @@ export interface NoteEvent {
 	tremolo: number;
 	techniques: string[];
 	lyrics: LyricEntry[];
+	/** 起拍處的和弦名稱，如 `Am7`；升降記號以 `#`、`b` 儲存。 */
+	chordName?: string;
 	grace: boolean;
 	beam?: 'auto' | 'break' | 'join';
 }
@@ -102,6 +104,7 @@ export type StyleCategoryKey =
 	| 'expression'
 	| 'dynamics'
 	| 'lyric'
+	| 'chordName'
 	| 'articulation'
 	| 'inserted'
 	| 'footer';

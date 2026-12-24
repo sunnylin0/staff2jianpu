@@ -187,6 +187,7 @@ const ctxSysBreakBtn = document.getElementById('ctx-sysbreak-btn') as HTMLButton
 const ctxPageBreakBtn = document.getElementById('ctx-pagebreak-btn') as HTMLButtonElement;
 const ctxWholeEventBtn = document.getElementById('ctx-whole-event-btn') as HTMLButtonElement;
 const ctxLyricBtn = document.getElementById('ctx-lyric-btn') as HTMLButtonElement;
+const ctxChordNameBtn = document.getElementById('ctx-chord-name-btn') as HTMLButtonElement;
 const ctxTextSizeBtn = document.getElementById('ctx-textsize-btn') as HTMLButtonElement;
 const ctxDeleteBtn = document.getElementById('ctx-delete-btn') as HTMLButtonElement;
 const ctxResetMeasureNoBtn = document.getElementById('ctx-reset-measure-no-btn') as HTMLButtonElement;
@@ -1502,6 +1503,7 @@ function syncContextMenuDom(st: WorkspaceSnapshot): void {
 	ctxSysBreakBtn.disabled = !menu.availability.measure;
 	ctxPageBreakBtn.disabled = !menu.availability.measure;
 	ctxLyricBtn.disabled = !menu.availability.lyric;
+	ctxChordNameBtn.disabled = !menu.availability.chordName;
 	ctxTextSizeBtn.disabled = !menu.availability.textSize;
 	ctxDeleteBtn.disabled = !menu.availability.delete;
 	ctxResetMeasureNoBtn.disabled = !menu.availability.resetMeasureNo;
@@ -1872,6 +1874,10 @@ contextMenu.addEventListener('click', (e) => {
 	}
 	if (btn === ctxLyricBtn) {
 		workspace.executeContextAction({ type: 'openLyric' });
+		return;
+	}
+	if (btn === ctxChordNameBtn) {
+		workspace.executeContextAction({ type: 'editChordName' });
 		return;
 	}
 	if (btn === ctxTextSizeBtn) {

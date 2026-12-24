@@ -1,3 +1,4 @@
+import { normalizeChordName } from './chord-name';
 import { measureBeats } from './jianpu';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
@@ -52,6 +53,7 @@ export type EditorSelection =
 			attr: string;
 	  }
 	| { kind: 'tie'; partIdx: number; measureNo: number; voiceIdx: number; eventIdx: number }
+	| { kind: 'chordName'; partIdx: number; measureNo: number; voiceIdx: number; eventIdx: number }
 	| { kind: 'slur'; partIdx: number; slurId: string }
 	| {
 			kind: 'lyric';
@@ -762,6 +764,12 @@ export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelect
 		return removed;
 	}
 
+	if (sel.kind === 'chordName') {
+		if (!ctx.ev.chordName) return false;
+		delete ctx.ev.chordName;
+		return true;
+	}
+
 	if (sel.kind === 'lyric') {
 		const before = ctx.ev.lyrics.length;
 		ctx.ev.lyrics = ctx.ev.lyrics.filter((ly) => ly.verse !== sel.verse);
@@ -910,6 +918,21 @@ export function setEventLyricCommand(
 	ctx.ev.lyrics = [...ctx.ev.lyrics.filter((ly) => ly.verse !== verse), entry].sort(
 		(a, b) => a.verse - b.verse,
 	);
+	return true;
+}
+
+/** 設定或清空音符起拍處的和弦名稱；只放在第一聲部，休止符也可以標示。 */
+export function setEventChordNameCommand(
+	project: JianpuProject,
+	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>,
+	rawInput: string,
+): boolean {
+	const ev = sel.voiceIdx === 0 ? getTargetEvent(project, sel)?.ev : undefined;
+	if (!ev || ev.grace) return false;
+	const name = normalizeChordName(rawInput);
+	if (name === (ev.chordName ?? null)) return false;
+	if (name) ev.chordName = name;
+	else delete ev.chordName;
 	return true;
 }
 

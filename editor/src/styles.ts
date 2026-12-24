@@ -138,6 +138,12 @@ export const STYLE_CATEGORIES: ReadonlyArray<StyleCategoryDef> = [
 		defaults: { size: 9.5, font: DEFAULT_SANS, color: '#111111', bold: false, italic: false },
 	},
 	{
+		key: 'chordName',
+		label: '和弦名稱',
+		defaults: { size: 10.0, font: DEFAULT_NUM, color: '#111111', bold: true, italic: false },
+	},
+
+	{
 		key: 'articulation',
 		label: '演奏記號',
 		defaults: { size: 12.5, font: DEFAULT_NUM, color: '#111111', bold: true, italic: false },

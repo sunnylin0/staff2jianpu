@@ -194,6 +194,12 @@ function formatBarRight(gm: GlobalMeasure, nextGm?: GlobalMeasure, isLineEnd = f
 	return nextRepeatStart ? '|:' : '|';
 }
 
+/** 和弦名稱寫在音符之前；開頭的位置符號會被 ABC 當成註記，須去除。 */
+function formatChordNamePrefix(ev: NoteEvent): string {
+	const name = sanitizeAbcQuoteText(ev.chordName ?? '').replace(/^[\^_<>@\s]+/, '');
+	return name ? `"${name}"` : '';
+}
+
 function formatRestAnnotation(ev: NoteEvent): string {
 	if (ev.lyrics.length === 0) return '';
 	const sorted = [...ev.lyrics].sort((a, b) => a.verse - b.verse);
@@ -403,6 +409,7 @@ function emitMeasureEvents(
 		activeTupletId = tup.nextTupletId;
 		let prefix = tup.prefix;
 		if (ev.slurStart.length > 0) prefix += '('.repeat(ev.slurStart.length);
+		prefix += formatChordNamePrefix(ev);
 		if (ev.type === 'rest') prefix += formatRestAnnotation(ev);
 
 		out += prefix;

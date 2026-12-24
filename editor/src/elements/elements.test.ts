@@ -5,7 +5,7 @@ import { buildJianpuElements, type JianpuElement, type JianpuSizes } from './jia
 import { MARKS, stackAbove, textMarkParts, type MarkBox } from './marks';
 import { distributeWidths, layoutBeats, measureVoiceWeight, mergedBeatsWidth, naturalWidth } from './spacing';
 
-const SIZES: JianpuSizes = { note: 12.5, chord: 12.5, accidental: 10.5, lyric: 9.5 };
+const SIZES: JianpuSizes = { note: 12.5, chord: 12.5, accidental: 10.5, lyric: 9.5, chordName: 10 };
 const SCALE = { noteScale: 1, lyricSize: 9.5 };
 const NATURAL = [0, 0, 0, 0, 0, 0, 0];
 
@@ -75,7 +75,7 @@ describe('簡譜元素', () => {
 	it('放大音符時，升降記號與附點的占寬一起放大', () => {
 		const sharp = ev('4', { dots: 1, pitches: [{ step: 'C', octave: 4, alter: 1 }] });
 		const [small] = build([sharp]);
-		const [large] = build([sharp], { note: 25, chord: 25, accidental: 21, lyric: 9.5 });
+		const [large] = build([sharp], { note: 25, chord: 25, accidental: 21, lyric: 9.5, chordName: 10 });
 		expect(large!.extent('note').left).toBeCloseTo(small!.extent('note').left * 2);
 		expect(large!.extent('note').right).toBeCloseTo(small!.extent('note').right * 2);
 	});
@@ -286,7 +286,7 @@ describe('記號登記表', () => {
 			return voice[1]!.x - voice[0]!.x;
 		};
 		const lyric = textMarkParts('lyric', [wide + wide], 9.5);
-		const chordName = textMarkParts('chordName', [wide + wide], 9.5);
+		const chordName = textMarkParts('chordName', [wide + wide], 9.5 / MARKS.chordName.widthRatio);
 		const accidental = part({ dx: -10, width: 5, widthMode: 'left' });
 		const plain = beats([], []);
 		expect(beats(chordName, chordName)).toBeGreaterThan(plain);

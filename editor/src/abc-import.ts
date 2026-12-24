@@ -1,3 +1,4 @@
+import { normalizeChordName } from './chord-name';
 import { buildJianpuProject, createEmptyMeasure, createNoteEvent, createPart } from './project-builder';
 import { STEPS, keyAlter, wholeFractionToDuration } from './theory';
 import type {
@@ -62,6 +63,7 @@ interface ParsedElem {
 	pitches?: ParsedPitchItem[];
 	gracenotes?: Array<{ pitch?: number; accidental?: string; duration?: number }>;
 	lyric?: ParsedLyricItem[];
+	chord?: Array<{ name?: string; position?: string }>;
 	decoration?: string[];
 	accidentals?: ParsedAccidentalItem[];
 	root?: string;
@@ -164,6 +166,12 @@ function diatonicPitchToCanonical(
 		alter = measureAlters.get(alterKey) ?? keyAlters[stepIdx] ?? 0;
 	}
 	return { step, octave, alter };
+}
+
+/** 取出和弦名稱；`"^文字"` 這類指定位置的是註記，不是和弦。 */
+function convertChordName(chords: ParsedElem['chord']): string | undefined {
+	const chord = chords?.find((item) => item.position === 'default');
+	return normalizeChordName((chord?.name ?? '').split('\n')[0]!) ?? undefined;
 }
 
 function convertLyrics(rawLyrics: ParsedLyricItem[] | undefined): LyricEntry[] {
@@ -400,6 +408,7 @@ function parseVoiceTimeline(
 				slurEnd,
 				articulations,
 				lyrics: isRest ? [] : convertLyrics(el.lyric),
+				chordName: convertChordName(el.chord),
 			}),
 		);
 

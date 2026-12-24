@@ -264,6 +264,47 @@ describe('Workspace deepened module', () => {
 		});
 	});
 
+	it('從右鍵選單設定、修改與刪除和弦名稱，並支援復原', () => {
+		const prompts: Array<string | null> = ['Am7', null, 'D/F♯'];
+		const initials: string[] = [];
+		const ws = createWorkspace({
+			promptText: (_title, initial) => {
+				initials.push(initial);
+				return prompts.shift() ?? null;
+			},
+		});
+		ws.loadProject(makeWorkspaceTestProject());
+		const target = { partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0 };
+		const chordName = (): string | undefined =>
+			ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.chordName;
+		const open = (kind: 'pitch' | 'chordName') =>
+			ws.openContextMenu({
+				partIdx: 0,
+				measureNo: 1,
+				hit: kind === 'pitch' ? { kind, pitchIdx: 0, ...target } : { kind, ...target },
+			})!;
+
+		expect(open('pitch').availability.chordName).toBe(true);
+		expect(ws.executeContextAction({ type: 'editChordName' })).toBe(true);
+		expect(chordName()).toBe('Am7');
+		expect(ws.getSnapshot().pagesSvg.join('')).toContain('>Am7<');
+
+		// 取消輸入時不變更
+		open('chordName');
+		expect(ws.executeContextAction({ type: 'editChordName' })).toBe(false);
+		expect(chordName()).toBe('Am7');
+		open('chordName');
+		expect(ws.executeContextAction({ type: 'editChordName' })).toBe(true);
+		expect(chordName()).toBe('D/F#');
+		expect(initials).toEqual(['', 'Am7', 'Am7']);
+
+		open('chordName');
+		expect(ws.executeContextAction({ type: 'deleteSelection' })).toBe(true);
+		expect(chordName()).toBeUndefined();
+		ws.undo();
+		expect(chordName()).toBe('D/F#');
+	});
+
 	it('computes context menu availability and executes prompt-driven skeleton/text actions cleanly', () => {
 		const prompts: Array<string | null> = ['3/4', '標註文字'];
 		const ws = createWorkspace({

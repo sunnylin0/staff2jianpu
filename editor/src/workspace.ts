@@ -23,6 +23,7 @@ import {
 	setAccidentalCommand,
 	setAnchoredTextSizeCommand,
 	setBeamCommand,
+	setEventChordNameCommand,
 	setEventLyricCommand,
 	setMeasureSkeletonCommand,
 	setPitchDegreeCommand,
@@ -143,6 +144,7 @@ export interface ContextMenuModel {
 		pitch: boolean;
 		measure: boolean;
 		lyric: boolean;
+		chordName: boolean;
 		textSize: boolean;
 		delete: boolean;
 		resetMeasureNo: boolean;
@@ -156,6 +158,7 @@ export type ContextMenuAction =
 	| { type: 'toggleSysBreak' }
 	| { type: 'togglePageBreak' }
 	| { type: 'openLyric' }
+	| { type: 'editChordName'; value?: string }
 	| { type: 'editTextSize'; size?: number | null }
 	| { type: 'toggleWholeEvent' }
 	| { type: 'deleteSelection' }
@@ -309,6 +312,19 @@ function isSingableLyricSelection(
 	const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
 	const ev = pm?.voices[0]?.events[sel.eventIdx];
 	return Boolean(ev && !ev.grace);
+}
+
+/** 可標示和弦名稱的選取：第一聲部的音符、休止符，或既有的和弦名稱。 */
+function chordNameTarget(
+	proj: JianpuProject | null,
+	sel: EditorSelection | null,
+): { sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>; ev: NoteEvent } | null {
+	if (!proj || !sel || (sel.kind !== 'pitch' && sel.kind !== 'lyric' && sel.kind !== 'chordName'))
+		return null;
+	if (sel.voiceIdx !== 0) return null;
+	const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+	const ev = pm?.voices[0]?.events[sel.eventIdx];
+	return ev && !ev.grace ? { sel, ev } : null;
 }
 
 function clampSelectionAfterDelete(proj: JianpuProject, sel: EditorSelection): EditorSelection | null {
@@ -1081,6 +1097,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				pitch: isPitch,
 				measure: hasMeasure,
 				lyric: isSingableLyricSelection(project, selection),
+				chordName: chordNameTarget(project, selection) !== null,
 				textSize: selection?.kind === 'text' && selection.source === 'inserted',
 				delete: selection !== null,
 				resetMeasureNo: hasMeasure && ly.measureNoPosition !== 'none',
@@ -1186,6 +1203,15 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				if (!isSingableLyricSelection(project, selection)) return finish(false);
 				openInlineEdit(selection, selection.kind === 'lyric' ? selection.verse : 1);
 				return finish(true);
+			}
+			case 'editChordName': {
+				const target = chordNameTarget(project, selection);
+				if (!target) return finish(false);
+				const raw =
+					action.value ??
+					host.promptText?.('設定和弦名稱（例如 Am7、F#m、G/B，留空清除）：', target.ev.chordName ?? '');
+				if (raw === null || raw === undefined) return finish(false);
+				return finish(mutate((proj) => setEventChordNameCommand(proj, target.sel, raw)));
 			}
 			case 'editTextSize': {
 				if (selection?.kind !== 'text' || selection.source !== 'inserted') return finish(false);
