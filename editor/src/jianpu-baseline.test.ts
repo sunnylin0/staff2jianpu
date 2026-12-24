@@ -305,7 +305,7 @@ describe('總譜拍點對齊', () => {
 			{ from: 2, mode: 'fixed', key: -1 },
 		];
 		const svg = renderScorePagesSvg(project).join('');
-		expect(svg).toContain('‖ 1 =');
+		expect(svg).toContain('>1 = F<');
 		for (const event of [0, 3]) {
 			expect(Math.abs(pitchX(svg, 0, 2, 0, event) - pitchX(svg, 1, 2, 0, event))).toBeLessThanOrEqual(0.1);
 		}
@@ -379,4 +379,83 @@ describe('最小寬斷行', () => {
 			for (const no of [1, 2, 3, 4, 5, 6]) expect(pages.join('')).toContain(`data-measure-no="${no}"`);
 		});
 	}
+});
+
+describe('轉調標示', () => {
+	/** 第 2 小節起轉為 D 調的單一分部專案。 */
+	function keyChangeProject(first: Partial<NoteEvent> = {}): JianpuProject {
+		const project = makeProject();
+		const template = project.parts[0]!;
+		const events = (): NoteEvent[] => [note('D', '4', first), note('E', '4'), note('G', '4'), note('A', '4')];
+		project.global.measures = [1, 2, 3].map((no) => ({
+			...project.global.measures[0]!,
+			no,
+			key: no >= 2 ? 2 : 0,
+		}));
+		project.parts = [{ ...template, measures: [1, 2, 3].map((no) => measure(no, [events()])) }];
+		return project;
+	}
+	const render = (project: JianpuProject): string => renderPartPagesSvg(project, 0).join('');
+	const label = (svg: string): { x: number; y: number } => {
+		const match = /<text x="([^"]+)" y="([^"]+)"[^>]*>1 = D<\/text>/.exec(svg)!;
+		return { x: Number(match[1]), y: Number(match[2]) };
+	};
+	const measureBox = (svg: string, no: number): { x: number; width: number; baseline: number } => {
+		const match = new RegExp(
+			`data-measure-no="${no}"[^>]*>\\s*<rect x="([^"]+)"[^>]*? width="([^"]+)"[^>]*data-baseline-y="([^"]+)"`,
+		).exec(svg)!;
+		return { x: Number(match[1]), width: Number(match[2]), baseline: Number(match[3]) };
+	};
+
+	it('放在小節左上方，不含雙小節線，也不占用小節內的寬度', () => {
+		const svg = render(keyChangeProject());
+		const box = measureBox(svg, 2);
+		expect(svg).not.toContain('‖');
+		expect(label(svg).x).toBeCloseTo(box.x + 2, 0);
+		// 小節線上緣為基線往上一個字級再加 2
+		expect(label(svg).y).toBeLessThan(box.baseline - 12.5 - 2);
+		expect(measureBox(svg, 3).width).toBeCloseTo(box.width, 1);
+	});
+
+	it('總譜中每個分部的小節上方各自標示', () => {
+		const project = keyChangeProject();
+		project.parts = [project.parts[0]!, { ...project.parts[0]!, id: 'k2', name: '第二分部' }];
+		expect(
+			renderScorePagesSvg(project)
+				.join('')
+				.match(/>1 = D</g),
+		).toHaveLength(2);
+	});
+
+	it('避開和弦、演奏記號、指法、弧線與跳房線', () => {
+		const plain = render(keyChangeProject());
+		const plainGap = measureBox(plain, 2).baseline - label(plain).y;
+		const pitches = (['D', 'F', 'A'] as const).map((step) => ({ step, octave: 4, alter: 0 }));
+		const cases: Partial<NoteEvent>[] = [
+			{ type: 'chord', pitches },
+			{ articulations: ['fermata'] },
+			{ techniques: ['輪指'] },
+			{ tieStart: true },
+		];
+		for (const extra of cases) {
+			const svg = render(keyChangeProject(extra));
+			expect(measureBox(svg, 2).baseline - label(svg).y).toBeGreaterThan(plainGap);
+		}
+		const project = keyChangeProject();
+		project.global.measures[1]!.volta = '1';
+		const svg = render(project);
+		expect(label(svg).y).toBeLessThan(measureBox(svg, 2).baseline - 12.5 - 14);
+	});
+
+	it('與段落標題上下錯開，在行首時避開小節號', () => {
+		const project = keyChangeProject();
+		project.global.measures[1]!.section = '二、慢板';
+		const svg = render(project);
+		const sectionY = Number(/y="([^"]+)"[^>]*>二、慢板</.exec(svg)![1]);
+		expect(label(svg).y - sectionY).toBeGreaterThan(9);
+
+		project.layout = { ...project.layout, lineBreakMode: 'fixed', barsPerLine: 1 };
+		const wrapped = render(project);
+		expect(label(wrapped).x).toBeGreaterThan(measureBox(wrapped, 2).x + 2);
+	});
 });

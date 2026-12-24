@@ -588,8 +588,8 @@ describe('renderPartPagesSvg', () => {
 		expect(svg).toContain('>3<'); // 三連音數字
 		expect(svg).toContain('<polygon'); // staccato 倒三角
 		expect(svg).toContain('>&gt;<'); // accent
-		// 第 2 小節切換為固定 1=C，應標示行內 ‖ 1 = C 與臨時升記號 ♯4
-		expect(svg).toContain('‖ 1 = C');
+		// 第 2 小節切換為固定 1=C，應在小節上方標示 1 = C 與臨時升記號 ♯4
+		expect(svg).toContain('>1 = C<');
 		expect(svg).toContain('♯');
 		// 跨行圓滑線 (2 段) + tieStart 連結線 (1 段) = 至少 3 條弧線（含 fermata 共 >= 4 個 <path>）
 		expect((svg.match(/<path d="M [^"]+ Q /g) ?? []).length).toBeGreaterThanOrEqual(4);

@@ -79,11 +79,21 @@ interface MeasureSlot {
 	weight: number;
 	rhythmWeight: number;
 	lyricWeight: number;
-	/** `weight` 中屬於小節開頭標示（轉調、拍號、反覆記號）的部分。 */
+	/** `weight` 中屬於小節開頭標示（拍號、反覆記號）的部分。 */
 	headerWeight: number;
-	inlineKeyLabel: string | null;
+	keyChangeLabel: string | null;
 	inlineTimeChange: boolean;
 	midLineRepeatStart: boolean;
+}
+
+const KEY_CHANGE_SIZE = 9.5;
+/** 弧線最高點高於端點音符頂端的距離。 */
+const ARC_RISE = 8;
+
+/** 音符上方已被占用的範圍，供轉調標示避開。 */
+interface TopMark {
+	left: number;
+	topY: number;
 }
 
 interface LineLayout {
@@ -166,9 +176,9 @@ function createMeasureSlot(
 ): MeasureSlot {
 	const effectiveKey = resolveJianpuKey(part, globalMeasure.no, globalMeasure.key);
 	const tsLabel = `${globalMeasure.time[0]}/${globalMeasure.time[1]}`;
-	const inlineKeyLabel =
+	const keyChangeLabel =
 		tracker.prevKey !== null && effectiveKey !== tracker.prevKey
-			? `‖ 1 = ${keySignatureLabel(effectiveKey)}`
+			? `1 = ${keySignatureLabel(effectiveKey)}`
 			: null;
 	const inlineTimeChange = tracker.prevTs !== null && tsLabel !== tracker.prevTs;
 	tracker.prevKey = effectiveKey;
@@ -193,10 +203,7 @@ function createMeasureSlot(
 	);
 	const totalWeight = Math.max(...voiceWeights.map((w) => w.total));
 	const lyricWeight = Math.max(...voiceWeights.map((w) => w.lyric));
-	const headerWeight =
-		(inlineKeyLabel ? 36 : 0) +
-		(inlineTimeChange ? 12 : 0) +
-		(globalMeasure.barLeft === 'repeatStart' ? 8 : 0);
+	const headerWeight = (inlineTimeChange ? 12 : 0) + (globalMeasure.barLeft === 'repeatStart' ? 8 : 0);
 	const weight = 8 + headerWeight + totalWeight;
 	const rhythmWeight = Math.max(8, weight - lyricWeight);
 	return {
@@ -207,7 +214,7 @@ function createMeasureSlot(
 		rhythmWeight,
 		lyricWeight,
 		headerWeight,
-		inlineKeyLabel,
+		keyChangeLabel,
 		inlineTimeChange,
 		midLineRepeatStart: false,
 	};
@@ -279,6 +286,17 @@ function buildExpandedScoreSlots(
 	return slots;
 }
 
+/** 轉調標示在行上方需要的高度，含為跳房線、指法與弧線讓開的空間。 */
+function keyChangeHeight(slot: MeasureSlot): number {
+	if (!slot.keyChangeLabel) return 0;
+	const events = slot.partMeasure.voices[0]?.events ?? [];
+	const maxTechniques = Math.max(0, ...events.map((e) => e.techniques.length));
+	const hasArc = events.some((e) => e.tieStart || e.slurStart.length > 0 || e.slurEnd.length > 0);
+	return (
+		KEY_CHANGE_SIZE + 2.5 + (slot.globalMeasure.volta ? 9 : 0) + maxTechniques * 10 + (hasArc ? ARC_RISE : 0)
+	);
+}
+
 function computeLineLayoutMetrics(
 	lineSlots: MeasureSlot[],
 	styles: ResolvedStyles,
@@ -326,8 +344,11 @@ function computeLineLayoutMetrics(
 		? 0
 		: Math.max(0, ...allEvents.flatMap((e) => e.lyrics.map((ly) => ly.verse)));
 
+	const keyChangeSpace = Math.max(0, ...lineSlots.map(keyChangeHeight));
+
 	const topSpace =
 		20 * noteScale +
+		keyChangeSpace +
 		(maxChord - 1) * (chordSize * 1.08 + 4) +
 		(hasSectionOrVolta ? Math.max(16, styles.section.size + 6) : 4) +
 		(hasTallTopMark ? 10 : 0);
@@ -880,6 +901,7 @@ interface RenderMeasureSlotContext {
 	invalidMeasures?: Set<number>;
 	suppressLyrics?: boolean;
 	showSectionVolta?: boolean;
+	isLineStart: boolean;
 	slurEndpoints: Map<string, SlurTrackerEntry>;
 	pendingTieByPartVoice: Map<string, string>;
 	autoTieSeqRef: { val: number };
@@ -917,12 +939,7 @@ function renderRestZeroText(centerX: number, baselineY: number, noteStyle: Eleme
 
 /** 小節開頭標示占用的單位數，須與 `renderMeasureSlotHeader` 的繪製位置一致。 */
 function measureHeaderUnits(slot: MeasureSlot, midLineRepeatStart: boolean): number {
-	return (
-		4 +
-		(midLineRepeatStart ? REPEAT_START_UNITS : 0) +
-		(slot.inlineKeyLabel ? 34 : 0) +
-		(slot.inlineTimeChange ? 11 : 0)
-	);
+	return 4 + (midLineRepeatStart ? REPEAT_START_UNITS : 0) + (slot.inlineTimeChange ? 11 : 0);
 }
 
 /**
@@ -955,7 +972,7 @@ function layoutMeasureBeats(
 }
 
 /**
- * 繪製單一小節左側標頭元素（段落標題、跳房線與數字、行中反覆線、段落內嵌調號與拍號變更），
+ * 繪製單一小節左側標頭元素（段落標題、跳房線與數字、行中反覆線、拍號變更），
  * 並計算後續聲部音符群組的水平起始位移量。
  *
  * @param ctx 單小節渲染上下文
@@ -966,7 +983,6 @@ function layoutMeasureBeats(
 function renderMeasureSlotHeader(ctx: RenderMeasureSlotContext, measureNo: number, noteScale: number): void {
 	const {
 		slot,
-		part,
 		partIndex,
 		measureX0,
 		measureWidth,
@@ -1019,17 +1035,6 @@ function renderMeasureSlotHeader(ctx: RenderMeasureSlotContext, measureNo: numbe
 			),
 		);
 		contentOffset += REPEAT_START_UNITS * unit;
-	}
-	if (slot.inlineKeyLabel) {
-		const kx = measureX0 + contentOffset;
-		const keyText = `<text x="${kx.toFixed(1)}" y="${(baselineY - 1).toFixed(1)}" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="#111">${escapeXml(slot.inlineKeyLabel)}</text>`;
-		const canDeleteSeg = measureNo > 1 && part.jianpuKey.some((s) => s.from === measureNo);
-		if (canDeleteSeg) {
-			els.push(wrapSelectableGroup(keyText, { kind: 'key', partIdx: partIndex, measureNo }, selected));
-		} else {
-			els.push(keyText);
-		}
-		contentOffset += 34 * unit;
 	}
 	if (slot.inlineTimeChange) {
 		const tsX = measureX0 + contentOffset;
@@ -1318,6 +1323,7 @@ function renderMeasureVoiceRow(params: {
 	scales: MeasureNoteScales;
 	selected: EditorSelection | null;
 	eventCenterXByIdx: Map<number, number>;
+	topMarks: TopMark[];
 	slurEndpoints: Map<string, SlurTrackerEntry>;
 	pendingTieByPartVoice: Map<string, string>;
 	autoTieSeqRef: { val: number };
@@ -1340,6 +1346,7 @@ function renderMeasureVoiceRow(params: {
 		scales,
 		selected,
 		eventCenterXByIdx,
+		topMarks,
 		slurEndpoints,
 		pendingTieByPartVoice,
 		autoTieSeqRef,
@@ -1389,6 +1396,7 @@ function renderMeasureVoiceRow(params: {
 				nextMainX,
 				st.accidental,
 			);
+			topMarks.push({ left: centerX - fontSize * 0.5, topY: rowBaselineY - fontSize * 1.4 });
 			if (element.eventIndex !== undefined) {
 				els.push(
 					wrapSelectableGroup(
@@ -1443,6 +1451,7 @@ function renderMeasureVoiceRow(params: {
 						},
 					);
 					if (artRes.svg) els.push(artRes.svg);
+					topMarks.push({ left: centerX - fontSize * 0.5, topY: artRes.topY });
 				}
 			} else {
 				els.push(rest0Text);
@@ -1522,6 +1531,12 @@ function renderMeasureVoiceRow(params: {
 			const techRes = renderTechniquesSvg(centerX, topY, ev, noteCtx);
 			if (techRes.svg) els.push(techRes.svg);
 			topY = techRes.topY;
+			const techniqueWidth = Math.max(0, ...ev.techniques.map((text) => estimateTextWidth(text, 8.5)));
+			const hasArc = ev.tieStart || ev.slurStart.length > 0 || ev.slurEnd.length > 0;
+			topMarks.push({
+				left: centerX - Math.max(fontSize * 0.5, techniqueWidth / 2),
+				topY: hasArc ? topY - ARC_RISE : topY,
+			});
 
 			trackEventTiesAndSlurs({
 				ev,
@@ -1668,6 +1683,33 @@ function renderMeasureAnnotationsAndLyrics(
 	}
 }
 
+/** 在小節左上方標示轉調；標示範圍內有較高的記號時往上讓開。 */
+function renderKeyChange(
+	ctx: RenderMeasureSlotContext,
+	measureNo: number,
+	topMarks: readonly TopMark[],
+): void {
+	const { slot, part, partIndex, measureX0, barTop, baselineY, st, lyCfg, isLineStart, selected, els } = ctx;
+	const label = slot.keyChangeLabel;
+	if (!label) return;
+	let x = measureX0 + 2;
+	if (isLineStart && lyCfg.measureNoPosition === 'lineStart') {
+		// 行首小節號以左側小節線為中心，標示從它的右邊開始
+		x = Math.max(x, measureX0 - 4 + estimateTextWidth(`(${measureNo})`, st.measureNo.size) / 2 + 4);
+	}
+	const right = x + estimateTextWidth(label, KEY_CHANGE_SIZE);
+	const y = Math.min(
+		barTop - 6,
+		slot.globalMeasure.volta ? baselineY - st.note.size - 17 : Infinity,
+		...topMarks.filter((mark) => mark.left < right).map((mark) => mark.topY - 3),
+	);
+	const text = `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="Arial, sans-serif" font-size="${KEY_CHANGE_SIZE}" font-weight="700" fill="#111">${escapeXml(label)}</text>`;
+	const canDeleteSeg = measureNo > 1 && part.jianpuKey.some((s) => s.from === measureNo);
+	els.push(
+		canDeleteSeg ? wrapSelectableGroup(text, { kind: 'key', partIdx: partIndex, measureNo }, selected) : text,
+	);
+}
+
 /**
  * 繪製單一小節外框、標頭（調拍／反覆／段落／跳房）、多聲部內容、底部附註歌詞與右側小節線，
  * 並回寫包含 `data-at0-x` 與 `data-baseline-y` 的底層透明感應矩形。
@@ -1734,6 +1776,13 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 	renderMeasureSlotHeader(ctx, measureNo, noteScale);
 
 	const eventCenterXByIdx = new Map<number, number>();
+	// 從前面小節延伸過來的弧線會經過本小節開頭
+	const topMarks: TopMark[] = [...slurEndpoints.values()]
+		.filter((entry) => entry.partIdx === partIndex && entry.start && !entry.end)
+		.map((entry) => ({
+			left: measureX0,
+			topY: Math.min(entry.start!.y, baselineY - fontSize * 0.9) - ARC_RISE,
+		}));
 	let maxSlotBottomY = baselineY + 8 * noteScale;
 
 	slot.voiceElements.forEach((elements, voiceIdx) => {
@@ -1754,6 +1803,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 			scales,
 			selected,
 			eventCenterXByIdx,
+			topMarks,
 			slurEndpoints,
 			pendingTieByPartVoice,
 			autoTieSeqRef,
@@ -1762,6 +1812,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		maxSlotBottomY = Math.max(maxSlotBottomY, voiceBottomY);
 	});
 
+	renderKeyChange(ctx, measureNo, topMarks);
 	renderMeasureAnnotationsAndLyrics(ctx, measureNo, maxSlotBottomY, eventCenterXByIdx);
 
 	const rightBarX = measureX0 + measureWidth;
@@ -2266,6 +2317,7 @@ export function renderPartPagesSvg(
 					part,
 					partIndex,
 					slot,
+					isLineStart: slotIdx === 0,
 					st,
 					lyCfg,
 					measureX0: cursorX,
@@ -2361,7 +2413,10 @@ function collectMeasureMetrics(
 			weight,
 			rhythmWeight,
 			lyricWeight,
-			minWidth: (headerUnits + MEASURE_END_UNITS) * headerUnit + minContentWidth(slots, scale),
+			minWidth: Math.max(
+				(headerUnits + MEASURE_END_UNITS) * headerUnit + minContentWidth(slots, scale),
+				...slots.map((s) => estimateTextWidth(s.keyChangeLabel ?? '', KEY_CHANGE_SIZE) + 4),
+			),
 			midLineExtra: barLeft === 'repeatStart' ? REPEAT_START_UNITS * headerUnit : 0,
 			hasPageBreak: slots.some((s) => Boolean(s.partMeasure.pageBreak)),
 			hasManualTrue: slots.some((s) => s.partMeasure.manualBreak === true),
@@ -2495,6 +2550,7 @@ function renderScorePartRow(params: {
 			part,
 			partIndex,
 			slot,
+			isLineStart: slotIdx === 0,
 			st,
 			lyCfg,
 			measureX0: cursorX,
