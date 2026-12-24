@@ -1,0 +1,106 @@
+/**
+ * abcjs 6.7.3 內部模組的最小型別宣告，只列出 staff-builder.ts 用到的部分。
+ * 內部模組沒有語意化版本保護，升級 abcjs 前須逐一核對。
+ */
+
+declare module 'abcjs/src/parse/abc_parse.js' {
+	export interface ParsedStaff {
+		clef: unknown;
+		voices: unknown[][];
+	}
+	export interface ParsedTune {
+		formatting: Record<string, unknown>;
+		lines: Array<{ staff?: ParsedStaff[] }>;
+		getMeterFraction(): { num: number; den: number };
+	}
+	export default class Parse {
+		parse(abc: string): void;
+		getTune(): ParsedTune;
+		getWarnings(): string[] | undefined;
+	}
+}
+
+declare module 'abcjs/src/write/creation/abstract-engraver.js' {
+	export interface AbcRelativeElement {
+		dx: number;
+		w: number;
+	}
+	export interface AbcAbsoluteElement {
+		type: string;
+		w: number;
+		extraw: number;
+		heads: AbcRelativeElement[];
+		setX(x: number): void;
+	}
+	export interface AbcVoiceElement {
+		children: AbcAbsoluteElement[];
+	}
+	export interface AbcStaffGroup {
+		startx: number;
+		height: number;
+		voices: AbcVoiceElement[];
+		setWidth(width: number): void;
+		setHeight(): void;
+	}
+	export default class AbstractEngraver {
+		constructor(getTextSize: unknown, tuneNumber: number, options: Record<string, unknown>);
+		measureLength: number;
+		setStemHeight(heightInPixels: number): void;
+		createABCLine(staffs: unknown[], tempo: unknown, lineIndex: number): AbcStaffGroup;
+	}
+}
+
+declare module 'abcjs/src/write/layout/voice.js' {
+	export default function layoutVoice(voice: unknown): void;
+}
+
+declare module 'abcjs/src/write/layout/set-upper-and-lower-elements.js' {
+	export default function setUpperAndLowerElements(renderer: unknown, staffGroup: unknown): void;
+}
+
+declare module 'abcjs/src/write/draw/staff-group.js' {
+	export default function drawStaffGroup(
+		renderer: unknown,
+		staffGroup: unknown,
+		selectables: unknown,
+		lineNumber: number,
+	): void;
+}
+
+declare module 'abcjs/src/write/draw/selectables.js' {
+	export default class Selectables {
+		constructor(paper: unknown, selectTypes: boolean | undefined, tuneNumber: number);
+	}
+}
+
+declare module 'abcjs/src/write/renderer.js' {
+	export default class Renderer {
+		constructor(paper: unknown);
+		spacing: { stemHeight: number };
+		initVerticalSpace(): void;
+	}
+}
+
+declare module 'abcjs/src/write/helpers/classes.js' {
+	export default class Classes {
+		constructor(options: { shouldAddClasses: boolean });
+		incrLine(): void;
+	}
+}
+
+declare module 'abcjs/src/write/helpers/get-font-and-attr.js' {
+	export default class GetFontAndAttr {
+		constructor(formatting: unknown, classes: unknown);
+	}
+}
+
+declare module 'abcjs/src/write/helpers/get-text-size.js' {
+	export default class GetTextSize {
+		constructor(getFontAndAttr: unknown, paper: unknown);
+	}
+}
+
+declare module 'abcjs/src/write/helpers/spacing.js' {
+	const spacing: { STEP: number };
+	export default spacing;
+}

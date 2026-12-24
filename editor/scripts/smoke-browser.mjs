@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { build } from 'vite';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const DIST_DIR = path.join(ROOT, 'dist');
@@ -83,6 +84,64 @@ function startStaticServer(distDir, mountPrefix = MOUNT_PREFIX) {
 			});
 		});
 	});
+}
+
+/** 已載入的 JS 是否包含 abcjs 的音符圖形資料，用來確認 abcjs 只在需要時載入。 */
+function hasLoadedAbcjs(distDir, requestedAssets) {
+	return requestedAssets.some(
+		(r) =>
+			r.path.endsWith('.js') &&
+			readFileSync(path.join(distDir, r.path.slice(MOUNT_PREFIX.length)), 'utf8').includes('noteheads.quarter'),
+	);
+}
+
+/** 以正式建置設定另外打包五線譜探測頁，不影響 `dist/`。 */
+async function buildStaffProbe(outDir) {
+	await build({
+		configFile: path.join(ROOT, 'vite.config.ts'),
+		logLevel: 'warn',
+		build: {
+			outDir,
+			copyPublicDir: false,
+			rollupOptions: { input: path.join(ROOT, 'editor', 'scripts', 'staff-probe.html') },
+		},
+	});
+}
+
+/**
+ * 驗證 abcjs 內部模組在正式建置與子路徑下可動態載入，且音符頭中心落在指定的 x。
+ *
+ * @param client 已連線的瀏覽器分頁
+ * @param probeDir 探測頁建置產物目錄
+ */
+async function verifyStaffProbe(client, probeDir) {
+	const { server, url, requestedAssets, unexpectedErrors } = await startStaticServer(probeDir, MOUNT_PREFIX);
+	try {
+		await client.send('Page.navigate', { url: `${url}scripts/staff-probe.html` });
+		await waitUntil(
+			() => client.eval("typeof window.runStaffProbe === 'function'"),
+			10000,
+			'staff probe page',
+		);
+		if (hasLoadedAbcjs(probeDir, requestedAssets)) throw new Error('尚未使用五線譜就載入了 abcjs');
+		const res = await client.eval('window.runStaffProbe()');
+		if (!hasLoadedAbcjs(probeDir, requestedAssets)) throw new Error('探測頁未載入 abcjs 內部模組');
+		if (unexpectedErrors.length > 0) {
+			throw new Error(`五線譜探測頁資源載入失敗：${JSON.stringify(unexpectedErrors)}`);
+		}
+		// 最後一個和弦有三個音符頭，共用同一個 x
+		const expected = [...res.expected, res.expected.at(-1), res.expected.at(-1)];
+		const maxError = Math.max(...expected.map((x, i) => Math.abs(x - res.centers[i])));
+		if (res.centers.length !== expected.length || !(maxError <= 0.1)) {
+			throw new Error(`五線譜音符頭未對齊指定位置：${JSON.stringify(res)}`);
+		}
+		if (res.beams < 1 || res.tripletText !== '3' || res.hasNaN) {
+			throw new Error(`五線譜符槓或三連音繪製異常：${JSON.stringify(res)}`);
+		}
+		return maxError;
+	} finally {
+		server.close();
+	}
 }
 
 class CdpClient {
@@ -223,6 +282,11 @@ async function main() {
 	);
 	const tempDir = mkdtempSync(path.join(os.tmpdir(), 'jianpu-e2e-'));
 	let cleanupBrowser = () => {};
+	const probeDir = path.join(tempDir, 'staff-probe');
+	const probeBuild = buildStaffProbe(probeDir).then(
+		() => null,
+		(err) => err,
+	);
 
 	try {
 		const { client, cleanup } = await launchBrowserAndConnect(browserExe, url);
@@ -331,6 +395,9 @@ async function main() {
 		})()`);
 		await waitUntil(() => client.eval("document.querySelectorAll('#canvas svg').length > 0"), 5000, 'score view');
 
+		if (hasLoadedAbcjs(DIST_DIR, requestedAssets)) {
+			throw new Error('純簡譜操作不應載入 abcjs');
+		}
 		await client.eval("document.getElementById('toggle-staff-btn').click()");
 		await waitUntil(
 			() => client.eval("document.querySelectorAll('#staff-svg-host svg').length > 0"),
@@ -441,17 +508,24 @@ async function main() {
 				`缺少子路徑字型或 WASM 200 載入紀錄（font=${loadedFont}, wasm=${loadedWasm}）`,
 			);
 		}
+
+		// 6. 驗證五線譜轉接模組（abcjs 內部模組）的打包與定位
+		const probeBuildError = await probeBuild;
+		if (probeBuildError) throw probeBuildError;
+		const staffMaxError = await verifyStaffProbe(client, probeDir);
+
 		const exceptions = client.events.filter((e) => e.method === 'Runtime.exceptionThrown');
 		if (exceptions.length > 0) {
 			throw new Error(`瀏覽器發生執行期例外：${JSON.stringify(exceptions[0])}`);
 		}
 
 		console.log(
-			`瀏覽器 E2E 煙霧測試通過（子路徑 ${MOUNT_PREFIX}、SVG 頁數：${svgCount}、字型／WASM／五線譜／總譜／SVG & PDF Worker 輸出均正常）`,
+			`瀏覽器 E2E 煙霧測試通過（子路徑 ${MOUNT_PREFIX}、SVG 頁數：${svgCount}、字型／WASM／五線譜／總譜／SVG & PDF Worker 輸出均正常；五線譜轉接模組定位誤差 ${staffMaxError.toFixed(3)}）`,
 		);
 	} finally {
 		cleanupBrowser();
 		server.close();
+		await probeBuild;
 		rmSync(tempDir, { recursive: true, force: true });
 	}
 }

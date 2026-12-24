@@ -22,6 +22,28 @@ export default tseslint.config(
 		},
 	},
 	{
+		files: ['editor/src/**/*.ts'],
+		ignores: ['editor/src/elements/staff-builder.ts'],
+		rules: {
+			'@typescript-eslint/no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							group: ['abcjs/src/*', 'abcjs/src/**'],
+							message: 'abcjs 內部模組只能由 elements/staff-builder.ts 引用（見 ADR-0006）。',
+						},
+						{
+							group: ['**/staff-builder'],
+							allowTypeImports: true,
+							message: 'staff-builder 會帶入 abcjs，請以 import() 動態載入。',
+						},
+					],
+				},
+			],
+		},
+	},
+	{
 		files: ['editor/src/abc.ts'],
 		rules: {
 			'no-restricted-imports': [

@@ -9,7 +9,7 @@ importers:
   .:
     dependencies:
       abcjs:
-        specifier: ^6.7.3
+        specifier: 6.7.3
         version: 6.7.3
       fflate:
         specifier: ^0.8.4
