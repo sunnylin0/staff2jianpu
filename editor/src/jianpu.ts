@@ -1,4 +1,13 @@
 import type { EditorSelection } from './editor';
+import {
+	buildJianpuElements,
+	JianpuElement,
+	resolveEventDigits,
+	UNDERLINE_MAP,
+	type JianpuSizes,
+} from './elements/jianpu-builder';
+import { layoutVoiceElements, measureVoiceWeight } from './elements/spacing';
+import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
 import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
 import {
 	DEFAULT_ACCIDENTAL_SIZE,
@@ -14,11 +23,9 @@ import { eventDurationTicks, keyAlter, keySignatureLabel, pitchToJianpu, resolve
 import type {
 	BarLineLeft,
 	BarLineRight,
-	DurationValue,
 	ElementStyle,
 	GlobalMeasure,
 	JianpuProject,
-	LyricEntry,
 	MetaField,
 	NoteEvent,
 	Part,
@@ -27,12 +34,6 @@ import type {
 
 export const DEFAULT_PAGE_TEXT_X = 0.1;
 export const DEFAULT_PAGE_TEXT_Y = 0.92;
-
-/** 依歌詞音節與延音狀態格式化譜面顯示字串。 */
-export function formatLyricDisplayText(ly: LyricEntry): string {
-	if (ly.extend) return '_';
-	return ly.syllabic === 'begin' || ly.syllabic === 'middle' ? `${ly.text}-` : ly.text;
-}
 
 function svgColor(color: string): string {
 	const safe = sanitizeColor(color);
@@ -53,306 +54,20 @@ function stylesLineAdvance(sz: number): number {
 	return Math.max(10, sz + 3);
 }
 
-const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const;
-
-const UNDERLINE_MAP: Record<DurationValue, number> = {
-	'1': 0,
-	'2': 0,
-	'4': 0,
-	'8': 1,
-	'16': 2,
-	'32': 3,
-	'64': 4,
-};
-
 function formatSpacedTitle(title: string): string {
 	const trimmed = title.trim();
 	if (trimmed.length === 2) return `${trimmed[0]}\u3000${trimmed[1]}`;
 	return trimmed || '（未命名）';
 }
 
-function dashCount(duration: DurationValue, dots: number): number {
-	if (duration === '1') return dots > 0 ? 5 : 3;
-	if (duration === '2') return dots > 0 ? 2 : 1;
-	return 0;
-}
-
 export function measureBeats(events: NoteEvent[]): number {
 	return events.reduce((acc, ev) => acc + eventDurationTicks(ev, 192), 0) / 192;
-}
-
-interface Token {
-	kind: 'note' | 'dash' | 'rest0' | 'multi' | 'grace';
-	weight: number;
-	leftPadWeight?: number;
-	rightPadWeight?: number;
-	lyricPadWeight?: number;
-	hasAccidental?: boolean;
-	hasTrailingDot?: boolean;
-	lyricHalfWidth?: number;
-	event?: NoteEvent;
-	eventIndex?: number;
-	multiRest?: number;
-}
-
-interface ResolvedPitchDigit {
-	pitch: NoteEvent['pitches'][number];
-	digit: ReturnType<typeof pitchToJianpu>;
-	accidentalText: string;
-}
-
-const NARROW_GLYPHS = new Set("iIl1|!.,;:'`- ");
-const WIDE_GLYPHS = new Set('mwMW@#%&');
-const ACCIDENTAL_WIDTH_RATIO = 0.5;
-
-/** 依字型大小確定性估算文字像素寬度（供前置/歌詞剛體排版使用）。 */
-export function estimateTextWidth(text: string, fontSize: number): number {
-	let units = 0;
-	for (const ch of text) {
-		const cp = ch.codePointAt(0) ?? 0;
-		if (cp > 0xff) {
-			units += 1.0;
-		} else if (NARROW_GLYPHS.has(ch)) {
-			units += 0.36;
-		} else if (WIDE_GLYPHS.has(ch)) {
-			units += 0.82;
-		} else {
-			units += 0.56;
-		}
-	}
-	return units * fontSize;
-}
-
-function accidentalLeftExtent(kind: Token['kind'], noteSize: number, accSize: number): number {
-	if (kind === 'grace') {
-		const graceSize = noteSize * 0.68;
-		const graceAccSize = accSize * (8.0 / DEFAULT_ACCIDENTAL_SIZE);
-		return graceSize * 0.36 + graceAccSize * ACCIDENTAL_WIDTH_RATIO;
-	}
-	return noteSize * 0.36 + accSize * ACCIDENTAL_WIDTH_RATIO;
-}
-
-function tokenRightExtent(
-	hasTrailingDot: boolean,
-	kind: Token['kind'],
-	fontSize: number,
-	chordSize: number,
-): number {
-	const noteScale = fontSize / DEFAULT_NOTE_SIZE;
-	if (hasTrailingDot) return fontSize * 0.45 + 1.1 * noteScale;
-	if (kind === 'dash') return 1.5 * noteScale;
-	if (kind === 'grace') return fontSize * 0.68 * 0.34;
-	return Math.max(fontSize, chordSize) * 0.34;
-}
-
-function eventMaxLyricWidth(ev: NoteEvent, lyricSize: number): number {
-	if (ev.lyrics.length === 0) return 0;
-	let maxW = 0;
-	for (const ly of ev.lyrics) {
-		const displayText = formatLyricDisplayText(ly);
-		const w = estimateTextWidth(displayText, lyricSize);
-		if (w > maxW) maxW = w;
-	}
-	return maxW;
-}
-
-function resolveEventDigits(
-	ev: NoteEvent,
-	effectiveKey: number,
-	octaveBase: string,
-	octaveShift: number,
-	keyScaleAlter: number[],
-	prevAccByPitch: Map<string, number> | null,
-): ResolvedPitchDigit[] {
-	if (ev.type === 'rest' || ev.pitches.length === 0) return [];
-	return ev.pitches.map((pitch) => {
-		const digit = pitchToJianpu(pitch, effectiveKey, octaveBase, octaveShift);
-		let accidentalText = digit.accidental;
-		if (prevAccByPitch !== null) {
-			const letterIdx = LETTERS.indexOf(pitch.step);
-			const pitchKey = `${pitch.step}${pitch.octave}`;
-			const prevAlter = prevAccByPitch.get(pitchKey);
-			if (
-				accidentalText === '' &&
-				prevAlter !== undefined &&
-				prevAlter !== pitch.alter &&
-				pitch.alter === (keyScaleAlter[letterIdx] ?? 0)
-			) {
-				accidentalText = '♮';
-			}
-			prevAccByPitch.set(pitchKey, pitch.alter);
-		}
-		return { pitch, digit, accidentalText };
-	});
-}
-
-function buildTokensForEvents(
-	events: NoteEvent[],
-	effectiveKey: number,
-	part: Part,
-	keyScaleAlter: number[],
-	lyricSize = 9.5,
-	noteSize = DEFAULT_NOTE_SIZE,
-	accidentalSize = DEFAULT_ACCIDENTAL_SIZE,
-	includeLyrics = true,
-): Token[] {
-	const tokens: Token[] = [];
-	const prevAccByPitch = new Map<string, number>();
-	const lyricWordGap = Math.max(2.5, lyricSize * 0.34);
-	const noteScale = noteSize / DEFAULT_NOTE_SIZE;
-
-	const leftDeficitWeight = (kind: Token['kind'], baseW: number, hasAcc: boolean): number => {
-		if (!hasAcc) return 0;
-		const leftExt = accidentalLeftExtent(kind, noteSize, accidentalSize);
-		const prev = tokens[tokens.length - 1];
-		const minDist = prev
-			? tokenRightExtent(Boolean(prev.hasTrailingDot), prev.kind, noteSize, noteSize) +
-				1.0 * noteScale +
-				leftExt
-			: 0.8 * noteScale + leftExt;
-		const naturalDist = (prev ? prev.weight / 2 : 0) + baseW / 2;
-		// 以行寬壓縮比 1.15 換算缺少的像素寬度，寬音符（如二分／全音符）自然足夠則不額外撐寬
-		return Math.max(0, (minDist * 1.15) / noteScale - naturalDist);
-	};
-
-	events.forEach((ev, eventIndex) => {
-		if (ev.grace) {
-			const digits = resolveEventDigits(
-				ev,
-				effectiveKey,
-				part.octaveBase,
-				part.octaveShift,
-				keyScaleAlter,
-				null,
-			);
-			const hasAcc = digits.some((d) => d.accidentalText !== '');
-			const leftPadWeight = 3.5 + leftDeficitWeight('grace', 7.5, hasAcc);
-			tokens.push({
-				kind: 'grace',
-				weight: 7.5 + leftPadWeight,
-				leftPadWeight,
-				hasAccidental: hasAcc,
-				lyricHalfWidth: 0,
-				event: ev,
-				eventIndex,
-			});
-			return;
-		}
-		if (ev.type === 'rest' && (ev.duration === '1' || ev.duration === '2')) {
-			const baseBeats = ev.duration === '1' ? 4 : 2;
-			const zeroCount = ev.dots > 0 ? Math.round(baseBeats * 1.5) : baseBeats;
-			const firstLyricHalf = includeLyrics ? eventMaxLyricWidth(ev, lyricSize) / 2 : 0;
-			for (let i = 0; i < zeroCount; i += 1) {
-				tokens.push({
-					kind: 'rest0',
-					weight: 15,
-					lyricHalfWidth: i === 0 ? firstLyricHalf : 0,
-					event: ev,
-					eventIndex,
-				});
-			}
-			return;
-		}
-		const digits = resolveEventDigits(
-			ev,
-			effectiveKey,
-			part.octaveBase,
-			part.octaveShift,
-			keyScaleAlter,
-			prevAccByPitch,
-		);
-		const hasAcc = digits.some((d) => d.accidentalText !== '');
-		const hasTrailingDot = ev.dots > 0 && ev.duration !== '1' && ev.duration !== '2';
-		const rightPadWeight = hasTrailingDot ? 3.5 : 0;
-		const lyricHalfWidth = includeLyrics ? eventMaxLyricWidth(ev, lyricSize) / 2 : 0;
-		const underlineLevels = UNDERLINE_MAP[ev.duration];
-		const baseWeight =
-			underlineLevels === 0
-				? ev.dots > 0
-					? 19
-					: 15
-				: underlineLevels === 1
-					? 11.5
-					: underlineLevels === 2
-						? 9.8
-						: 8.6;
-		const leftPadWeight = leftDeficitWeight('note', baseWeight + rightPadWeight, hasAcc);
-		tokens.push({
-			kind: 'note',
-			weight: baseWeight + rightPadWeight + leftPadWeight,
-			leftPadWeight,
-			rightPadWeight,
-			hasAccidental: hasAcc,
-			hasTrailingDot,
-			lyricHalfWidth,
-			event: ev,
-			eventIndex,
-		});
-		const dashes = dashCount(ev.duration, ev.dots);
-		for (let i = 0; i < dashes; i += 1) {
-			tokens.push({ kind: 'dash', weight: 14, lyricHalfWidth: 0, event: ev, eventIndex });
-		}
-	});
-
-	if (tokens.length === 0) return [{ kind: 'rest0', weight: 16, lyricHalfWidth: 0, eventIndex: 0 }];
-
-	// 將歌詞雙向剛體所需的超額間距換算為線權重（補償 1.15 行寬壓縮係數），供 auto 自動斷行與小節配置使用
-	if (includeLyrics) {
-		const lineWeightRatio = 1.35;
-		let simX = 0;
-		let lastLyricIdx = -1;
-		tokens.forEach((tk, idx) => {
-			const center = simX + tk.weight / 2;
-			const lHalf = (tk.lyricHalfWidth ?? 0) * lineWeightRatio;
-			if (lHalf > 0) {
-				let extra = 0;
-				if (lastLyricIdx === -1) {
-					if (center < lHalf + 1) extra = lHalf + 1 - center;
-				} else {
-					const prevCenter =
-						tokens.slice(0, lastLyricIdx).reduce((acc, t) => acc + t.weight, 0) +
-						tokens[lastLyricIdx]!.weight / 2;
-					const prevHalf = (tokens[lastLyricIdx]!.lyricHalfWidth ?? 0) * lineWeightRatio;
-					const needed = prevHalf + lyricWordGap * lineWeightRatio + lHalf;
-					if (center - prevCenter < needed) extra = needed - (center - prevCenter);
-				}
-				if (extra > 0) {
-					tk.lyricPadWeight = extra;
-					tk.weight += extra;
-				}
-				lastLyricIdx = idx;
-			}
-			simX += tk.weight;
-		});
-		if (lastLyricIdx >= 0) {
-			const lastTk = tokens[lastLyricIdx]!;
-			const trailingAfter = tokens.slice(lastLyricIdx + 1).reduce((acc, t) => acc + t.weight, 0);
-			const rightNeed =
-				(lastTk.lyricHalfWidth ?? 0) * lineWeightRatio + 1 - (lastTk.weight / 2 + trailingAfter);
-			if (rightNeed > 0) {
-				lastTk.lyricPadWeight = (lastTk.lyricPadWeight ?? 0) + rightNeed;
-				lastTk.weight += rightNeed;
-			}
-			// 確保整小節最小總寬至少能容納全部歌詞＋詞間距＋剛體，避免自動斷行過度壓縮
-			const lyricCount = tokens.filter((t) => (t.lyricHalfWidth ?? 0) > 0).length;
-			const totalLyricWidth = tokens.reduce((acc, t) => acc + (t.lyricHalfWidth ?? 0) * 2, 0);
-			const minSpanWeight = (totalLyricWidth + Math.max(0, lyricCount - 1) * lyricWordGap + 24) * 1.25;
-			const curWeightSum = tokens.reduce((acc, t) => acc + t.weight, 0);
-			if (curWeightSum < minSpanWeight) {
-				const deficit = minSpanWeight - curWeightSum;
-				lastTk.lyricPadWeight = (lastTk.lyricPadWeight ?? 0) + deficit;
-				lastTk.weight += deficit;
-			}
-		}
-	}
-
-	return tokens;
 }
 
 interface MeasureSlot {
 	globalMeasure: GlobalMeasure;
 	partMeasure: PartMeasure;
-	voiceTokens: Token[][];
+	voiceElements: JianpuElement[][];
 	weight: number;
 	rhythmWeight: number;
 	lyricWeight: number;
@@ -413,14 +128,17 @@ interface SlotTrackerState {
 	prevTs: string | null;
 }
 
+/** 取出影響占寬的字級。 */
+function jianpuSizes(st: ResolvedStyles): JianpuSizes {
+	return { note: st.note.size, chord: st.chord.size, accidental: st.accidental.size, lyric: st.lyric.size };
+}
+
 function createMeasureSlot(
 	globalMeasure: GlobalMeasure,
 	partMeasure: PartMeasure,
 	part: Part,
 	tracker: SlotTrackerState,
-	lyricSize: number,
-	noteSize: number,
-	accidentalSize: number,
+	sizes: JianpuSizes,
 	suppressLyrics = false,
 ): MeasureSlot {
 	const effectiveKey = resolveJianpuKey(part, globalMeasure.no, globalMeasure.key);
@@ -434,40 +152,34 @@ function createMeasureSlot(
 	tracker.prevTs = tsLabel;
 
 	const keyScaleAlter = keyAlter(effectiveKey);
-	const voiceTokens =
+	const voiceElements =
 		partMeasure.multiRest && partMeasure.multiRest > 1
-			? [[{ kind: 'multi' as const, weight: 64, multiRest: partMeasure.multiRest }]]
+			? [[new JianpuElement({ kind: 'multi', onset: 0, weight: 64, multiRest: partMeasure.multiRest })]]
 			: (partMeasure.voices.length > 0 ? partMeasure.voices : [{ events: [] }]).map((v, vIdx) =>
-					buildTokensForEvents(
+					buildJianpuElements(
 						v.events,
 						effectiveKey,
 						part,
 						keyScaleAlter,
-						lyricSize,
-						noteSize,
-						accidentalSize,
+						sizes,
 						vIdx === 0 && !suppressLyrics,
 					),
 				);
-	const tokenTotalWeight = Math.max(
-		...voiceTokens.map((vt) => vt.reduce((acc, token) => acc + token.weight, 0)),
+	const voiceWeights = voiceElements.map((elements) =>
+		measureVoiceWeight(elements, { noteScale: sizes.note / DEFAULT_NOTE_SIZE, lyricSize: sizes.lyric }),
 	);
-	const lyricWeight = suppressLyrics
-		? 0
-		: Math.max(
-				0,
-				...voiceTokens.map((vt) => vt.reduce((acc, token) => acc + (token.lyricPadWeight ?? 0), 0)),
-			);
+	const totalWeight = Math.max(...voiceWeights.map((w) => w.total));
+	const lyricWeight = Math.max(...voiceWeights.map((w) => w.lyric));
 	const extraWeight =
 		(inlineKeyLabel ? 36 : 0) +
 		(inlineTimeChange ? 12 : 0) +
 		(globalMeasure.barLeft === 'repeatStart' ? 8 : 0);
-	const weight = 8 + extraWeight + tokenTotalWeight;
+	const weight = 8 + extraWeight + totalWeight;
 	const rhythmWeight = Math.max(8, weight - lyricWeight);
 	return {
 		globalMeasure,
 		partMeasure,
-		voiceTokens,
+		voiceElements,
 		weight,
 		rhythmWeight,
 		lyricWeight,
@@ -477,13 +189,7 @@ function createMeasureSlot(
 	};
 }
 
-function buildVisibleSlots(
-	globalMeasures: GlobalMeasure[],
-	part: Part,
-	lyricSize = 9.5,
-	noteSize = DEFAULT_NOTE_SIZE,
-	accidentalSize = DEFAULT_ACCIDENTAL_SIZE,
-): MeasureSlot[] {
+function buildVisibleSlots(globalMeasures: GlobalMeasure[], part: Part, sizes: JianpuSizes): MeasureSlot[] {
 	const byNo = new Map<number, PartMeasure>();
 	for (const m of part.measures) byNo.set(m.no, m);
 
@@ -498,18 +204,7 @@ function buildVisibleSlots(
 			dynamics: [],
 			texts: [],
 		};
-		slots.push(
-			createMeasureSlot(
-				globalMeasure,
-				partMeasure,
-				part,
-				tracker,
-				lyricSize,
-				noteSize,
-				accidentalSize,
-				false,
-			),
-		);
+		slots.push(createMeasureSlot(globalMeasure, partMeasure, part, tracker, sizes, false));
 		i += partMeasure.multiRest && partMeasure.multiRest > 1 ? partMeasure.multiRest : 1;
 	}
 	return slots;
@@ -519,9 +214,7 @@ function buildVisibleSlots(
 function buildExpandedScoreSlots(
 	globalMeasures: GlobalMeasure[],
 	part: Part,
-	lyricSize: number,
-	noteSize: number,
-	accidentalSize: number,
+	sizes: JianpuSizes,
 ): MeasureSlot[] {
 	const byNo = new Map<number, PartMeasure>();
 	for (const m of part.measures) byNo.set(m.no, m);
@@ -557,18 +250,7 @@ function buildExpandedScoreSlots(
 				texts: [],
 			};
 		}
-		slots.push(
-			createMeasureSlot(
-				globalMeasure,
-				effectivePm,
-				part,
-				tracker,
-				lyricSize,
-				noteSize,
-				accidentalSize,
-				suppressLyrics,
-			),
-		);
+		slots.push(createMeasureSlot(globalMeasure, effectivePm, part, tracker, sizes, suppressLyrics));
 	}
 	return slots;
 }
@@ -587,7 +269,7 @@ function computeLineLayoutMetrics(
 
 	const allEvents = lineSlots.flatMap((s) => s.partMeasure.voices.flatMap((v) => v.events));
 	const maxChord = Math.max(1, ...allEvents.map((e) => Math.max(1, e.pitches.length)));
-	const maxVoices = Math.max(1, ...lineSlots.map((s) => s.voiceTokens.length));
+	const maxVoices = Math.max(1, ...lineSlots.map((s) => s.voiceElements.length));
 	const hasSectionOrVolta = lineSlots.some((s) => s.globalMeasure.section || s.globalMeasure.volta);
 	const hasTuplet = allEvents.some((e) => Boolean(e.tuplet));
 	const hasTallTopMark = allEvents.some(
@@ -957,7 +639,7 @@ function renderTechniquesSvg(
 	return { svg: parts.join(''), topY };
 }
 
-function renderGraceTokenSvg(
+function renderGraceSvg(
 	centerX: number,
 	baselineY: number,
 	fontSize: number,
@@ -1033,115 +715,6 @@ function formatFooterOctaveText(part: Part): string {
 		.filter((s) => s.mode === 'fixed')
 		.map((s) => `m.${s.from} 起固定 1=${keySignatureLabel(s.key ?? 0)}`);
 	return fixedSegs.length > 0 ? `${base}${shift} · ${fixedSegs.join('、')}` : `${base}${shift}`;
-}
-
-/** 整合前置（升降／倚音）、後置（附點）與置中雙向（多段歌詞）剛體計算音符中心與寬度。 */
-function computeVoiceTokenLayout(
-	voiceToks: Token[],
-	tokenX: number,
-	availVoiceWidth: number,
-	fontSize: number,
-	chordSize: number,
-	lyricSize: number,
-	accidentalSize: number,
-): { centers: number[]; widths: number[] } {
-	const n = voiceToks.length;
-	const noteScale = fontSize / DEFAULT_NOTE_SIZE;
-	const lyricWordGap = Math.max(2.5, lyricSize * 0.34);
-
-	const baseLeftRods = voiceToks.map((tk) => (tk.kind === 'grace' ? 3.5 * noteScale : 0));
-	const rightRods = voiceToks.map((tk) => (tk.hasTrailingDot ? 2.8 * noteScale : 0));
-	const bodyWeights = voiceToks.map((tk) =>
-		Math.max(1, tk.weight - (tk.leftPadWeight ?? 0) - (tk.rightPadWeight ?? 0) - (tk.lyricPadWeight ?? 0)),
-	);
-	const totalBodyWeight = bodyWeights.reduce((a, b) => a + b, 0);
-
-	const opticalPads = new Array<number>(n).fill(0);
-	let rightBarPad = 0;
-
-	const solvePass = (): { centers: number[]; widths: number[] } => {
-		const fixedSum =
-			baseLeftRods.reduce((a, b) => a + b, 0) +
-			rightRods.reduce((a, b) => a + b, 0) +
-			opticalPads.reduce((a, b) => a + b, 0) +
-			rightBarPad;
-		const maxRods = availVoiceWidth * 0.94;
-		const rodScale = fixedSum > maxRods && fixedSum > 0 ? maxRods / fixedSum : 1;
-		const bodyUnit = Math.max(0, availVoiceWidth - fixedSum * rodScale) / Math.max(totalBodyWeight, 1);
-
-		const centers: number[] = [];
-		const widths: number[] = [];
-		let simX = tokenX;
-		for (let i = 0; i < n; i += 1) {
-			const lPad = (baseLeftRods[i]! + opticalPads[i]!) * rodScale;
-			const rPad = rightRods[i]! * rodScale;
-			const bW = bodyWeights[i]! * bodyUnit;
-			const w = lPad + bW + rPad;
-			widths.push(w);
-			centers.push(simX + lPad + bW / 2);
-			simX += w;
-		}
-		return { centers, widths };
-	};
-
-	// 僅在相鄰字寬確實重疊時依實算字距補齊短缺寬度，寬鬆小節不額外多佔空間
-	for (let iter = 0; iter < 5; iter += 1) {
-		const { centers } = solvePass();
-		let prevNoteCx: number | null = null;
-		let prevRightExt = 0;
-		let lastLyricHalf = 0;
-		let lastLyricCx: number | null = null;
-		let accumShift = 0;
-		let changed = false;
-
-		for (let i = 0; i < n; i += 1) {
-			const tk = voiceToks[i]!;
-			let cx: number = centers[i]! + accumShift;
-
-			if (tk.hasAccidental) {
-				const leftExt = accidentalLeftExtent(tk.kind, fontSize, accidentalSize);
-				const minCx: number =
-					prevNoteCx === null
-						? tokenX + 0.8 * noteScale + leftExt
-						: prevNoteCx + prevRightExt + 1.0 * noteScale + leftExt;
-				if (cx < minCx) {
-					const delta: number = minCx - cx;
-					opticalPads[i] = (opticalPads[i] ?? 0) + delta;
-					accumShift += delta;
-					cx += delta;
-					changed = true;
-				}
-			}
-
-			const lHalf = tk.lyricHalfWidth ?? 0;
-			if (lHalf > 0) {
-				const minLyricCx: number =
-					lastLyricCx === null ? tokenX + lHalf + 1 : lastLyricCx + lastLyricHalf + lyricWordGap + lHalf;
-				if (cx < minLyricCx) {
-					const delta: number = minLyricCx - cx;
-					opticalPads[i] = (opticalPads[i] ?? 0) + delta;
-					accumShift += delta;
-					cx += delta;
-					changed = true;
-				}
-				lastLyricCx = cx;
-				lastLyricHalf = lHalf;
-			}
-
-			prevNoteCx = cx;
-			prevRightExt = tokenRightExtent(Boolean(tk.hasTrailingDot), tk.kind, fontSize, chordSize);
-		}
-		if (lastLyricCx !== null) {
-			const overflow = lastLyricCx + lastLyricHalf + 1 - (tokenX + availVoiceWidth);
-			if (overflow > 0) {
-				rightBarPad += overflow;
-				changed = true;
-			}
-		}
-		if (!changed) break;
-	}
-
-	return solvePass();
 }
 
 /** 依版面設定、兩層偏移向量與外框樣式繪製每行行首或行尾之小節號 SVG 群組（含透明互動熱區）。 */
@@ -1318,7 +891,7 @@ function renderMeasureSlotHeader(
 		);
 	}
 
-	let tokenOffset = 4 * unit;
+	let contentOffset = 4 * unit;
 	if (slot.midLineRepeatStart) {
 		els.push(
 			wrapBarlineSvg(
@@ -1332,10 +905,10 @@ function renderMeasureSlotHeader(
 				partIndex,
 			),
 		);
-		tokenOffset += 8 * unit;
+		contentOffset += 8 * unit;
 	}
 	if (slot.inlineKeyLabel) {
-		const kx = measureX0 + tokenOffset;
+		const kx = measureX0 + contentOffset;
 		const keyText = `<text x="${kx.toFixed(1)}" y="${(baselineY - 1).toFixed(1)}" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="#111">${escapeXml(slot.inlineKeyLabel)}</text>`;
 		const canDeleteSeg = measureNo > 1 && part.jianpuKey.some((s) => s.from === measureNo);
 		if (canDeleteSeg) {
@@ -1343,10 +916,10 @@ function renderMeasureSlotHeader(
 		} else {
 			els.push(keyText);
 		}
-		tokenOffset += 34 * unit;
+		contentOffset += 34 * unit;
 	}
 	if (slot.inlineTimeChange) {
-		const tsX = measureX0 + tokenOffset;
+		const tsX = measureX0 + contentOffset;
 		els.push(
 			`<text x="${(tsX + 3.5).toFixed(1)}" y="${(baselineY - 5).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">${slot.globalMeasure.time[0]}</text>`,
 		);
@@ -1356,9 +929,9 @@ function renderMeasureSlotHeader(
 		els.push(
 			`<text x="${(tsX + 3.5).toFixed(1)}" y="${(baselineY + 4).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">${slot.globalMeasure.time[1]}</text>`,
 		);
-		tokenOffset += 11 * unit;
+		contentOffset += 11 * unit;
 	}
-	return tokenOffset;
+	return contentOffset;
 }
 
 /**
@@ -1618,13 +1191,13 @@ function renderVoiceMainNoteDigits(params: {
  * @returns 該聲部完成繪製後的底部 Y 座標
  */
 function renderMeasureVoiceRow(params: {
-	voiceToks: Token[];
+	elements: JianpuElement[];
 	voiceIdx: number;
 	part: Part;
 	partIndex: number;
 	measureNo: number;
 	effectiveKey: number;
-	tokenX: number;
+	elementX: number;
 	availVoiceWidth: number;
 	rowBaselineY: number;
 	pageIdx: number;
@@ -1639,13 +1212,13 @@ function renderMeasureVoiceRow(params: {
 	els: string[];
 }): number {
 	const {
-		voiceToks,
+		elements,
 		voiceIdx,
 		part,
 		partIndex,
 		measureNo,
 		effectiveKey,
-		tokenX: initTokenX,
+		elementX: initElementX,
 		availVoiceWidth,
 		rowBaselineY,
 		pageIdx,
@@ -1660,7 +1233,7 @@ function renderMeasureVoiceRow(params: {
 		els,
 	} = params;
 	const { fontSize, noteScale, noteColor, augRadius, dashLen, dashStroke, ticksPerBeat } = scales;
-	let tokenX = initTokenX;
+	let elementX = initElementX;
 	const prevAccByPitch = new Map<string, number>();
 	let onsetTicks = 0;
 	let tupletOrdinal = 0;
@@ -1668,22 +1241,17 @@ function renderMeasureVoiceRow(params: {
 	let voiceBottomY = rowBaselineY + 8 * noteScale;
 	const renderedRest0ArtEvents = new Set<number>();
 
-	const { centers: tokenCenters, widths: tokenWidths } = computeVoiceTokenLayout(
-		voiceToks,
-		tokenX,
-		availVoiceWidth,
-		fontSize,
-		st.chord.size,
-		st.lyric.size,
-		st.accidental.size,
-	);
+	const elementWidths = layoutVoiceElements(elements, elementX, availVoiceWidth, {
+		noteScale,
+		lyricSize: st.lyric.size,
+	});
 
-	voiceToks.forEach((token, tkIdx) => {
-		const tokenWidth = tokenWidths[tkIdx]!;
-		const centerX = tokenCenters[tkIdx]!;
-		if (token.kind === 'multi') {
-			const barLeftX = tokenX + 4;
-			const barRightX = tokenX + tokenWidth - 4;
+	elements.forEach((element, elIdx) => {
+		const elementWidth = elementWidths[elIdx]!;
+		const centerX = element.x;
+		if (element.kind === 'multi') {
+			const barLeftX = elementX + 4;
+			const barRightX = elementX + elementWidth - 4;
 			els.push(
 				`<rect x="${barLeftX.toFixed(1)}" y="${(rowBaselineY - 6).toFixed(1)}" width="${Math.max(4, barRightX - barLeftX).toFixed(1)}" height="4" fill="${noteColor}" />`,
 			);
@@ -1694,30 +1262,28 @@ function renderMeasureVoiceRow(params: {
 				`<line x1="${barRightX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
 			);
 			els.push(
-				`<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="${noteColor}">${token.multiRest}</text>`,
+				`<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="${noteColor}">${element.multiRest}</text>`,
 			);
-		} else if (token.kind === 'grace' && token.event) {
-			if (token.eventIndex !== undefined && (voiceIdx === 0 || !eventCenterXByIdx.has(token.eventIndex))) {
-				eventCenterXByIdx.set(token.eventIndex, centerX);
+		} else if (element.kind === 'grace' && element.event) {
+			if (
+				element.eventIndex !== undefined &&
+				(voiceIdx === 0 || !eventCenterXByIdx.has(element.eventIndex))
+			) {
+				eventCenterXByIdx.set(element.eventIndex, centerX);
 			}
-			let nextMainX = centerX + Math.max(8, tokenWidth);
-			for (let j = tkIdx + 1; j < voiceToks.length; j += 1) {
-				if (voiceToks[j]?.kind === 'note') {
-					nextMainX = tokenCenters[j]!;
-					break;
-				}
-			}
-			const graceSvg = renderGraceTokenSvg(
+			const nextMain = elements.slice(elIdx + 1).find((el) => el.kind === 'note');
+			const nextMainX = nextMain ? nextMain.x : centerX + Math.max(8, elementWidth);
+			const graceSvg = renderGraceSvg(
 				centerX,
 				rowBaselineY,
 				fontSize,
-				token.event,
+				element.event,
 				effectiveKey,
 				part,
 				nextMainX,
 				st.accidental,
 			);
-			if (token.eventIndex !== undefined) {
+			if (element.eventIndex !== undefined) {
 				els.push(
 					wrapSelectableGroup(
 						graceSvg,
@@ -1726,7 +1292,7 @@ function renderMeasureVoiceRow(params: {
 							partIdx: partIndex,
 							measureNo,
 							voiceIdx,
-							eventIdx: token.eventIndex,
+							eventIdx: element.eventIndex,
 							pitchIdx: 0,
 						},
 						selected,
@@ -1735,11 +1301,11 @@ function renderMeasureVoiceRow(params: {
 			} else {
 				els.push(graceSvg);
 			}
-		} else if (token.kind === 'rest0') {
+		} else if (element.kind === 'rest0') {
 			const rest0Text = renderRestZeroText(centerX, rowBaselineY, st.note);
-			if (token.eventIndex !== undefined) {
-				if (voiceIdx === 0 && !eventCenterXByIdx.has(token.eventIndex)) {
-					eventCenterXByIdx.set(token.eventIndex, centerX);
+			if (element.eventIndex !== undefined) {
+				if (voiceIdx === 0 && !eventCenterXByIdx.has(element.eventIndex)) {
+					eventCenterXByIdx.set(element.eventIndex, centerX);
 				}
 				els.push(
 					wrapSelectableGroup(
@@ -1749,24 +1315,24 @@ function renderMeasureVoiceRow(params: {
 							partIdx: partIndex,
 							measureNo,
 							voiceIdx,
-							eventIdx: token.eventIndex,
+							eventIdx: element.eventIndex,
 							pitchIdx: 0,
 						},
 						selected,
 					),
 				);
-				if (token.event && !renderedRest0ArtEvents.has(token.eventIndex)) {
-					renderedRest0ArtEvents.add(token.eventIndex);
+				if (element.event && !renderedRest0ArtEvents.has(element.eventIndex)) {
+					renderedRest0ArtEvents.add(element.eventIndex);
 					const artRes = renderArticulationsAndTremolo(
 						centerX,
 						rowBaselineY - fontSize * 0.9,
-						token.event,
+						element.event,
 						st.articulation,
 						{
 							partIdx: partIndex,
 							measureNo,
 							voiceIdx,
-							evIdx: token.eventIndex,
+							evIdx: element.eventIndex,
 							selected,
 						},
 					);
@@ -1775,10 +1341,10 @@ function renderMeasureVoiceRow(params: {
 			} else {
 				els.push(rest0Text);
 			}
-		} else if (token.kind === 'dash') {
+		} else if (element.kind === 'dash') {
 			const dashY = rowBaselineY - fontSize * 0.35;
 			const dashLine = `<line x1="${(centerX - dashLen).toFixed(1)}" y1="${dashY.toFixed(1)}" x2="${(centerX + dashLen).toFixed(1)}" y2="${dashY.toFixed(1)}" stroke="${noteColor}" stroke-width="${dashStroke}" />`;
-			if (token.eventIndex !== undefined) {
+			if (element.eventIndex !== undefined) {
 				els.push(
 					wrapSelectableGroup(
 						dashLine,
@@ -1787,7 +1353,7 @@ function renderMeasureVoiceRow(params: {
 							partIdx: partIndex,
 							measureNo,
 							voiceIdx,
-							eventIdx: token.eventIndex,
+							eventIdx: element.eventIndex,
 							pitchIdx: 0,
 						},
 						selected,
@@ -1796,9 +1362,9 @@ function renderMeasureVoiceRow(params: {
 			} else {
 				els.push(dashLine);
 			}
-		} else if (token.event) {
-			const ev = token.event;
-			const evIdx = token.eventIndex ?? 0;
+		} else if (element.event) {
+			const ev = element.event;
+			const evIdx = element.eventIndex ?? 0;
 			if (voiceIdx === 0 || !eventCenterXByIdx.has(evIdx)) eventCenterXByIdx.set(evIdx, centerX);
 			const underlineLevels = UNDERLINE_MAP[ev.duration];
 			const beatIndex = Math.floor(onsetTicks / ticksPerBeat);
@@ -1875,7 +1441,7 @@ function renderMeasureVoiceRow(params: {
 				beam: ev.beam,
 			});
 		}
-		tokenX += tokenWidth;
+		elementX += elementWidth;
 	});
 
 	const maxUnderlineLevels = Math.max(0, ...placedNotes.map((p) => p.underlineLevels));
@@ -2060,22 +1626,22 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		`<rect x="${measureX0.toFixed(1)}" y="${hitTop.toFixed(1)}" width="${measureWidth.toFixed(1)}" height="${hitHeight.toFixed(1)}" ${rectFillAttr} />`,
 	);
 
-	const tokenOffset = renderMeasureSlotHeader(ctx, measureNo, noteScale);
+	const contentOffset = renderMeasureSlotHeader(ctx, measureNo, noteScale);
 
-	const tokenX = measureX0 + tokenOffset;
-	const availVoiceWidth = Math.max(12, measureWidth - tokenOffset - 4 * unit);
+	const elementX = measureX0 + contentOffset;
+	const availVoiceWidth = Math.max(12, measureWidth - contentOffset - 4 * unit);
 	const eventCenterXByIdx = new Map<number, number>();
 	let maxSlotBottomY = baselineY + 8 * noteScale;
 
-	slot.voiceTokens.forEach((voiceToks, voiceIdx) => {
+	slot.voiceElements.forEach((elements, voiceIdx) => {
 		const voiceBottomY = renderMeasureVoiceRow({
-			voiceToks,
+			elements,
 			voiceIdx,
 			part,
 			partIndex,
 			measureNo,
 			effectiveKey,
-			tokenX,
+			elementX,
 			availVoiceWidth,
 			rowBaselineY: baselineY + voiceIdx * voiceGap,
 			pageIdx,
@@ -2342,7 +1908,6 @@ interface PageRenderShell {
 	fontSize: number;
 	noteScale: number;
 	chordSize: number;
-	lyricSize: number;
 	voiceGap: number;
 	footerReserve: number;
 	pageTopBodyY: (pageNo: number) => number;
@@ -2402,7 +1967,6 @@ function createPageRenderShell(project: JianpuProject): PageRenderShell {
 	const fontSize = st.note.size;
 	const noteScale = fontSize / DEFAULT_NOTE_SIZE;
 	const chordSize = st.chord.size;
-	const lyricSize = st.lyric.size;
 	const hasSubtitle = Boolean(project.meta.subtitle?.trim());
 	const subtitleExtraY = hasSubtitle ? Math.max(12, st.subtitle.size + 4) : 0;
 	const pageTopBodyY = (pgNo: number): number => {
@@ -2423,7 +1987,6 @@ function createPageRenderShell(project: JianpuProject): PageRenderShell {
 		fontSize,
 		noteScale,
 		chordSize,
-		lyricSize,
 		voiceGap,
 		footerReserve,
 		pageTopBodyY,
@@ -2523,23 +2086,12 @@ export function renderPartPagesSvg(
 	const invalidMeasures = options?.invalidMeasures;
 
 	const shell = createPageRenderShell(project);
-	const {
-		st,
-		lyCfg,
-		pageWidth,
-		pageHeight,
-		marginLeft,
-		marginRight,
-		fontSize,
-		noteScale,
-		lyricSize,
-		voiceGap,
-	} = shell;
+	const { st, lyCfg, pageWidth, pageHeight, marginLeft, marginRight, fontSize, noteScale, voiceGap } = shell;
 	const staffStartX = marginLeft + 18;
 	const staffEndX = pageWidth - marginRight;
 	const usableWidth = Math.max(80, staffEndX - staffStartX);
 
-	const slots = buildVisibleSlots(project.global.measures, part, lyricSize, fontSize, st.accidental.size);
+	const slots = buildVisibleSlots(project.global.measures, part, jianpuSizes(st));
 	const allLines = buildLines(slots, usableWidth, st, lyCfg);
 	const pagesLines = paginateByHeight(
 		allLines,
@@ -3008,7 +2560,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 	const invalidMeasuresByPart = options?.invalidMeasuresByPart;
 
 	const shell = createPageRenderShell(project);
-	const { st, lyCfg, pageWidth, pageHeight, marginLeft, marginRight, fontSize, noteScale, lyricSize } = shell;
+	const { st, lyCfg, pageWidth, pageHeight, marginLeft, marginRight, noteScale } = shell;
 
 	const labelSize = Math.min(st.partName.size, 10);
 	const maxLabelW = activeParts.reduce(
@@ -3024,7 +2576,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		part,
 		partIndex,
 		suppressLyrics: part.showLyricsInScore === false,
-		slots: buildExpandedScoreSlots(project.global.measures, part, lyricSize, fontSize, st.accidental.size),
+		slots: buildExpandedScoreSlots(project.global.measures, part, jianpuSizes(st)),
 	}));
 
 	const syncMeasureMetrics = collectSyncMeasureMetrics(expandedByPart, project.global.measures.length);

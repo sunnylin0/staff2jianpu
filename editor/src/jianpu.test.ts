@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { estimateTextWidth, measureBeats, renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
+import { estimateTextWidth } from './elements/text-metrics';
+import { measureBeats, renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import {
 	keySignatureLabel,
 	pitchToJianpu,

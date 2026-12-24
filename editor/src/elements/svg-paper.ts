@@ -1,5 +1,5 @@
-import { estimateTextWidth } from '../jianpu';
 import { escapeXml } from '../xml';
+import { estimateTextWidth } from './text-metrics';
 
 type SvgAttrs = Record<string, string | number | undefined>;
 

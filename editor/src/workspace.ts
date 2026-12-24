@@ -1,3 +1,4 @@
+import { formatLyricDisplayText } from './elements/text-metrics';
 import {
 	EditorHistory,
 	addChordToneCommand,
@@ -38,13 +39,7 @@ import {
 	type BeatValidationIssue,
 	type EditorSelection,
 } from './editor';
-import {
-	DEFAULT_PAGE_TEXT_X,
-	DEFAULT_PAGE_TEXT_Y,
-	formatLyricDisplayText,
-	renderPartPagesSvg,
-	renderScorePagesSvg,
-} from './jianpu';
+import { DEFAULT_PAGE_TEXT_X, DEFAULT_PAGE_TEXT_Y, renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import {
 	buildPlaybackTimeline,
 	type PlaybackCursorSlice,
