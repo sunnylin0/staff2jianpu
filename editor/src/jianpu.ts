@@ -140,7 +140,8 @@ interface PlacedNoteMeta {
 	centerX: number;
 	underlineLevels: number;
 	beatIndex: number;
-	isTuplet: boolean;
+	/** 連音括弧顯示的數字；不屬於連音時為 `null`。 */
+	tupletActual: number | null;
 	tupletKey: string | null;
 	beam?: 'auto' | 'break' | 'join';
 }
@@ -178,7 +179,7 @@ export interface RenderScoreOptions {
 function sameUnderlineGroup(a: PlacedNoteMeta, b: PlacedNoteMeta): boolean {
 	if (b.beam === 'break') return false;
 	if (b.beam === 'join') return true;
-	if (a.isTuplet || b.isTuplet) {
+	if (a.tupletActual !== null || b.tupletActual !== null) {
 		return a.tupletKey !== null && a.tupletKey === b.tupletKey;
 	}
 	return a.beatIndex === b.beatIndex;
@@ -1252,10 +1253,12 @@ function renderVoiceUnderlinesAndTuplets(params: {
 		}
 	}
 
+	// 同一小節的連音括弧排在同一高度
+	const ty = voiceBottomY + 4 * noteScale;
 	let tupletIdx = 0;
 	while (tupletIdx < placedNotes.length) {
 		const first = placedNotes[tupletIdx]!;
-		if (!first.isTuplet || !first.tupletKey) {
+		if (first.tupletActual === null || !first.tupletKey) {
 			tupletIdx += 1;
 			continue;
 		}
@@ -1266,13 +1269,12 @@ function renderVoiceUnderlinesAndTuplets(params: {
 		const last = placedNotes[endIdx]!;
 		const tx0 = first.centerX - halfDigit;
 		const tx1 = last.centerX + halfDigit;
-		const ty = voiceBottomY + 4 * noteScale;
 		const midX = (tx0 + tx1) / 2;
 		els.push(
 			`<path d="M ${tx0.toFixed(1)} ${(ty - 3 * noteScale).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5 * noteScale).toFixed(1)} M ${(midX + 5 * noteScale).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3 * noteScale).toFixed(1)}" fill="none" stroke="${noteColor}" stroke-width="0.7" />`,
 		);
 		els.push(
-			`<text x="${midX.toFixed(1)}" y="${(ty + 2.5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="${scaled(8.5, noteScale)}" font-style="italic" font-weight="700" fill="${noteColor}">3</text>`,
+			`<text x="${midX.toFixed(1)}" y="${(ty + 2.5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="${scaled(8.5, noteScale)}" font-style="italic" font-weight="700" fill="${noteColor}">${first.tupletActual}</text>`,
 		);
 		voiceBottomY = ty + 5 * noteScale;
 		tupletIdx = endIdx + 1;
@@ -1646,7 +1648,7 @@ function renderMeasureVoiceRow(params: {
 				centerX,
 				underlineLevels,
 				beatIndex,
-				isTuplet: Boolean(ev.tuplet),
+				tupletActual: ev.tuplet?.actual ?? null,
 				tupletKey,
 				beam: ev.beam,
 			});

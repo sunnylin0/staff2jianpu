@@ -613,3 +613,31 @@ describe('力度', () => {
 		expect(layout(true)).toEqual(layout(false));
 	});
 });
+
+describe('連音數字', () => {
+	it('分譜與總譜的括弧顯示實際的連音數，同一小節排在同一高度', () => {
+		const project = makeProject();
+		const tuplet = (actual: number, normal: number): NoteEvent[] =>
+			Array.from({ length: actual }, () => note('C', '16', { tuplet: { actual, normal, id: `t${actual}` } }));
+		project.parts = [project.parts[0]!];
+		project.parts[0]!.measures.forEach((m) => {
+			m.multiRest = null;
+			m.voices = [{ events: [note('C', '4')] }];
+		});
+		project.parts[0]!.measures[0]!.voices[0]!.events = [
+			...tuplet(5, 4),
+			...tuplet(6, 4),
+			...tuplet(3, 2),
+			...tuplet(12, 8),
+		];
+		for (const pages of [renderPartPagesSvg(project, 0), renderScorePagesSvg(project)]) {
+			const numbers = [
+				...pages
+					.join('')
+					.matchAll(/y="([^"]+)" [^>]*font-style="italic" font-weight="700"[^>]*>(\d+)<\/text>/g),
+			];
+			expect(numbers.map((m) => m[2])).toEqual(['5', '6', '3', '12']);
+			expect(new Set(numbers.map((m) => m[1])).size).toBe(1);
+		}
+	});
+});
