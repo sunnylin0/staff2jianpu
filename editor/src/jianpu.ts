@@ -1,5 +1,6 @@
 import type { EditorSelection } from './editor';
 import {
+	GRACE_SIZE_RATIO,
 	buildJianpuElements,
 	JianpuElement,
 	resolveEventDigits,
@@ -15,6 +16,7 @@ import {
 	naturalWidth,
 	type SpacingScale,
 } from './elements/spacing';
+import { stackAbove, techniqueMetrics, type MarkBox } from './elements/marks';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
 import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
 import {
@@ -79,14 +81,19 @@ interface MeasureSlot {
 	weight: number;
 	rhythmWeight: number;
 	lyricWeight: number;
-	/** `weight` 中屬於小節開頭標示（拍號、反覆記號）的部分。 */
+	/** `weight` 中屬於小節首尾標示（拍號、反覆記號）的部分。 */
 	headerWeight: number;
 	keyChangeLabel: string | null;
 	inlineTimeChange: boolean;
 	midLineRepeatStart: boolean;
 }
 
-const KEY_CHANGE_SIZE = 9.5;
+/** 預設音符字級下的固定尺寸，換算成目前字級。 */
+const scaled = (value: number, noteScale: number): number => Number((value * noteScale).toFixed(2));
+
+const keyChangeSize = (noteScale: number): number => scaled(9.5, noteScale);
+/** 跳房線高於音符頂端的距離。 */
+const voltaRise = (noteScale: number): number => 14 * noteScale;
 /** 弧線最高點高於端點音符頂端的距離。 */
 const ARC_RISE = 8;
 
@@ -203,7 +210,10 @@ function createMeasureSlot(
 	);
 	const totalWeight = Math.max(...voiceWeights.map((w) => w.total));
 	const lyricWeight = Math.max(...voiceWeights.map((w) => w.lyric));
-	const headerWeight = (inlineTimeChange ? 12 : 0) + (globalMeasure.barLeft === 'repeatStart' ? 8 : 0);
+	const headerWeight =
+		(inlineTimeChange ? 12 : 0) +
+		(globalMeasure.barLeft === 'repeatStart' ? REPEAT_START_UNITS : 0) +
+		(globalMeasure.barRight === 'repeatEnd' ? REPEAT_END_UNITS : 0);
 	const weight = 8 + headerWeight + totalWeight;
 	const rhythmWeight = Math.max(8, weight - lyricWeight);
 	return {
@@ -287,14 +297,39 @@ function buildExpandedScoreSlots(
 }
 
 /** 轉調標示在行上方需要的高度，含為跳房線、指法與弧線讓開的空間。 */
-function keyChangeHeight(slot: MeasureSlot): number {
+function keyChangeHeight(slot: MeasureSlot, noteScale: number): number {
 	if (!slot.keyChangeLabel) return 0;
 	const events = slot.partMeasure.voices[0]?.events ?? [];
 	const maxTechniques = Math.max(0, ...events.map((e) => e.techniques.length));
 	const hasArc = events.some((e) => e.tieStart || e.slurStart.length > 0 || e.slurEnd.length > 0);
 	return (
-		KEY_CHANGE_SIZE + 2.5 + (slot.globalMeasure.volta ? 9 : 0) + maxTechniques * 10 + (hasArc ? ARC_RISE : 0)
+		keyChangeSize(noteScale) +
+		2.5 +
+		(slot.globalMeasure.volta ? 9 * noteScale : 0) +
+		maxTechniques * 10 * noteScale +
+		(hasArc ? ARC_RISE : 0)
 	);
+}
+
+/** 指法往上錯開或頂高跳房線時，行上方需要多留的高度；依單位寬估計間距。 */
+function techniqueStackHeight(slot: MeasureSlot, unit: number, noteSize: number): number {
+	const { rowHeight } = techniqueMetrics(noteSize);
+	// 跳房線要再往上讓開指法
+	const hasTechnique = slot.partMeasure.voices[0]?.events.some((e) => e.techniques.length > 0);
+	const voltaSpace = slot.globalMeasure.volta && hasTechnique ? rowHeight : 0;
+	let distance = Infinity;
+	let prevHalf = 0;
+	let prevWeight = 0;
+	for (const el of slot.voiceElements[0] ?? []) {
+		distance += ((prevWeight + el.weight) / 2) * unit;
+		prevWeight = el.weight;
+		const half = (el.parts.find((part) => part.kind === 'technique')?.width ?? 0) / 2;
+		if (half === 0) continue;
+		if (prevHalf + half > distance) return voltaSpace + rowHeight;
+		prevHalf = half;
+		distance = 0;
+	}
+	return voltaSpace;
 }
 
 function computeLineLayoutMetrics(
@@ -344,18 +379,20 @@ function computeLineLayoutMetrics(
 		? 0
 		: Math.max(0, ...allEvents.flatMap((e) => e.lyrics.map((ly) => ly.verse)));
 
-	const keyChangeSpace = Math.max(0, ...lineSlots.map(keyChangeHeight));
+	const keyChangeSpace = Math.max(0, ...lineSlots.map((s) => keyChangeHeight(s, noteScale)));
+	const techniqueSpace = Math.max(0, ...lineSlots.map((s) => techniqueStackHeight(s, widths.unit, fontSize)));
 
 	const topSpace =
 		20 * noteScale +
 		keyChangeSpace +
+		techniqueSpace +
 		(maxChord - 1) * (chordSize * 1.08 + 4) +
 		(hasSectionOrVolta ? Math.max(16, styles.section.size + 6) : 4) +
 		(hasTallTopMark ? 10 : 0);
 	const bottomSpace =
 		22 +
 		(maxVoices - 1) * voiceGap +
-		(hasTuplet ? 12 : 0) +
+		(hasTuplet ? 12 * noteScale : 0) +
 		(maxDynamicsSize > 0 ? maxDynamicsSize + 3.5 : 0) +
 		(maxExprSize > 0 ? maxExprSize + 4 : 0) +
 		maxVerses * (lyricSize + layout.lyricSpacing);
@@ -402,9 +439,22 @@ const minHeaderUnit = (noteScale: number): number => noteScale / LINE_COMPRESSIO
 const REPEAT_START_UNITS = 8;
 const MIN_CONTENT_WIDTH = 12;
 const MEASURE_END_UNITS = 4;
+const REPEAT_END_UNITS = 8;
+/** 反覆結束的圓點左緣到小節線的距離，另加與音符的間隙。 */
+const REPEAT_END_WIDTH = 9.2;
 
-function spacingScale(st: ResolvedStyles): SpacingScale {
-	return { noteScale: st.note.size / DEFAULT_NOTE_SIZE, lyricSize: st.lyric.size };
+/** 小節右緣保留的寬度；反覆結束的圓點畫在小節線左側，須另外保留。 */
+function measureEndWidth(slot: MeasureSlot, headerUnit: number): number {
+	if (slot.globalMeasure.barRight !== 'repeatEnd') return MEASURE_END_UNITS * headerUnit;
+	return Math.max((MEASURE_END_UNITS + REPEAT_END_UNITS) * headerUnit, REPEAT_END_WIDTH);
+}
+
+function spacingScale(st: ResolvedStyles, slot: MeasureSlot): SpacingScale {
+	return {
+		noteScale: st.note.size / DEFAULT_NOTE_SIZE,
+		lyricSize: st.lyric.size,
+		clearEnd: slot.globalMeasure.barRight === 'repeatEnd',
+	};
 }
 
 /** 一個小節的所有聲部不重疊所需的寬度，不含開頭標示。 */
@@ -697,18 +747,27 @@ function wrapMetaSvg(
 }
 
 /** 繪製音符上方指法／技巧記號並加上可點選外框標記。 */
+/** 由下往上堆疊指法文字；與鄰近音符的記號或指法重疊時再往上錯開。 */
 function renderTechniquesSvg(
 	centerX: number,
 	startTopY: number,
 	ev: NoteEvent,
+	noteSize: number,
+	occupied: MarkBox[],
 	ctx: SelectableNoteCtx,
 ): { svg: string; topY: number } {
-	if (ev.techniques.length === 0) return { svg: '', topY: startTopY };
+	const { size, rowHeight, gap } = techniqueMetrics(noteSize);
 	const parts: string[] = [];
 	let topY = startTopY;
 	ev.techniques.forEach((tech, tIdx) => {
-		const y = topY - 2;
-		const inner = `<text x="${centerX.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-family="'Microsoft JhengHei', sans-serif" font-size="8.5" fill="#333">${escapeXml(tech)}</text>`;
+		const half = (estimateTextWidth(tech, size) + gap) / 2;
+		const bottom = stackAbove(occupied, {
+			left: centerX - half,
+			right: centerX + half,
+			bottom: topY,
+			height: rowHeight,
+		});
+		const inner = `<text x="${centerX.toFixed(1)}" y="${(bottom - 2 * gap).toFixed(1)}" text-anchor="middle" font-family="'Microsoft JhengHei', sans-serif" font-size="${size}" fill="#333">${escapeXml(tech)}</text>`;
 		parts.push(
 			wrapSelectableGroup(
 				inner,
@@ -723,7 +782,7 @@ function renderTechniquesSvg(
 				ctx.selected,
 			),
 		);
-		topY -= 10;
+		topY = bottom - rowHeight;
 	});
 	return { svg: parts.join(''), topY };
 }
@@ -738,7 +797,7 @@ function renderGraceSvg(
 	targetMainX: number,
 	accStyle: ElementStyle,
 ): string {
-	const graceSize = Number((fontSize * 0.68).toFixed(1));
+	const graceSize = Number((fontSize * GRACE_SIZE_RATIO).toFixed(1));
 	const graceY = baselineY - fontSize * 0.48;
 	const parts: string[] = [];
 	if (ev.type === 'rest' || ev.pitches.length === 0) {
@@ -850,7 +909,9 @@ function renderMeasureNumberSvg(params: {
 	const baseOffset =
 		position === 'lineStart' ? layout.measureNoOffset.lineStart : layout.measureNoOffset.lineEnd;
 	const anchorOffset = slot.partMeasure.measureNoOffset;
-	const defaultY = slot.globalMeasure.volta ? Math.min(barTop - 4, baselineY - noteSize - 18) : barTop - 4;
+	const defaultY = slot.globalMeasure.volta
+		? Math.min(barTop - 4, baselineY - noteSize - voltaRise(noteSize / DEFAULT_NOTE_SIZE) - 4)
+		: barTop - 4;
 	const x = (position === 'lineStart' ? leftBarX : rightBarX) + baseOffset.dx + (anchorOffset?.dx ?? 0);
 	const y = defaultY + baseOffset.dy + (anchorOffset?.dy ?? 0);
 
@@ -902,6 +963,8 @@ interface RenderMeasureSlotContext {
 	suppressLyrics?: boolean;
 	showSectionVolta?: boolean;
 	isLineStart: boolean;
+	/** 同一行、同一分部各聲部上方已占用的範圍。 */
+	occupiedAbove: MarkBox[][];
 	slurEndpoints: Map<string, SlurTrackerEntry>;
 	pendingTieByPartVoice: Map<string, string>;
 	autoTieSeqRef: { val: number };
@@ -954,14 +1017,20 @@ function layoutMeasureBeats(
 	unit: number,
 	st: ResolvedStyles,
 ): MeasureBeatLayout {
-	const scale = spacingScale(st);
+	const scale = spacingScale(st, slots[0]!);
 	const headerUnits = Math.max(...slots.map((slot) => measureHeaderUnits(slot, slot.midLineRepeatStart)));
-	const totalUnits = headerUnits + MEASURE_END_UNITS;
+	const totalUnits =
+		headerUnits +
+		MEASURE_END_UNITS +
+		(slots[0]!.globalMeasure.barRight === 'repeatEnd' ? REPEAT_END_UNITS : 0);
 	// 寬度吃緊時先縮小標示的留白，把空間留給音符
 	const spareUnit = (measureWidth - minContentWidth(slots, scale)) / totalUnits;
 	const headerUnit = Math.min(unit, Math.max(minHeaderUnit(scale.noteScale), spareUnit));
 	const contentX = measureX0 + headerUnits * headerUnit;
-	const contentWidth = Math.max(MIN_CONTENT_WIDTH, measureWidth - totalUnits * headerUnit);
+	const contentWidth = Math.max(
+		MIN_CONTENT_WIDTH,
+		measureWidth - headerUnits * headerUnit - measureEndWidth(slots[0]!, headerUnit),
+	);
 	const beatUnit = layoutBeats(
 		slots.flatMap((slot) => slot.voiceElements),
 		contentX,
@@ -972,7 +1041,7 @@ function layoutMeasureBeats(
 }
 
 /**
- * 繪製單一小節左側標頭元素（段落標題、跳房線與數字、行中反覆線、拍號變更），
+ * 繪製單一小節左側標頭元素（段落標題、行中反覆線、拍號變更），
  * 並計算後續聲部音符群組的水平起始位移量。
  *
  * @param ctx 單小節渲染上下文
@@ -985,7 +1054,6 @@ function renderMeasureSlotHeader(ctx: RenderMeasureSlotContext, measureNo: numbe
 		slot,
 		partIndex,
 		measureX0,
-		measureWidth,
 		beats: { headerUnit: unit },
 		lineY,
 		baselineY,
@@ -1010,16 +1078,6 @@ function renderMeasureSlotHeader(ctx: RenderMeasureSlotContext, measureNo: numbe
 			),
 		);
 	}
-	if (showSectionVolta && slot.globalMeasure.volta) {
-		const vy = baselineY - fontSize - 14;
-		els.push(
-			`<path d="M ${(measureX0 + 1).toFixed(1)} ${(vy + 6).toFixed(1)} V ${vy.toFixed(1)} H ${(measureX0 + measureWidth - 3).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.7" />`,
-		);
-		els.push(
-			`<text x="${(measureX0 + 4).toFixed(1)}" y="${(vy + 8).toFixed(1)}" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#111">${escapeXml(slot.globalMeasure.volta)}.</text>`,
-		);
-	}
-
 	let contentOffset = 4 * unit;
 	if (slot.midLineRepeatStart) {
 		els.push(
@@ -1039,13 +1097,13 @@ function renderMeasureSlotHeader(ctx: RenderMeasureSlotContext, measureNo: numbe
 	if (slot.inlineTimeChange) {
 		const tsX = measureX0 + contentOffset;
 		els.push(
-			`<text x="${(tsX + 3.5).toFixed(1)}" y="${(baselineY - 5).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">${slot.globalMeasure.time[0]}</text>`,
+			`<text x="${(tsX + 3.5 * noteScale).toFixed(1)}" y="${(baselineY - 5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(7.5, noteScale)}" font-weight="700" fill="#111">${slot.globalMeasure.time[0]}</text>`,
 		);
 		els.push(
-			`<line x1="${tsX.toFixed(1)}" y1="${(baselineY - 3.5).toFixed(1)}" x2="${(tsX + 7).toFixed(1)}" y2="${(baselineY - 3.5).toFixed(1)}" stroke="#111" stroke-width="0.6" />`,
+			`<line x1="${tsX.toFixed(1)}" y1="${(baselineY - 3.5 * noteScale).toFixed(1)}" x2="${(tsX + 7 * noteScale).toFixed(1)}" y2="${(baselineY - 3.5 * noteScale).toFixed(1)}" stroke="#111" stroke-width="0.6" />`,
 		);
 		els.push(
-			`<text x="${(tsX + 3.5).toFixed(1)}" y="${(baselineY + 4).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">${slot.globalMeasure.time[1]}</text>`,
+			`<text x="${(tsX + 3.5 * noteScale).toFixed(1)}" y="${(baselineY + 4 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(7.5, noteScale)}" font-weight="700" fill="#111">${slot.globalMeasure.time[1]}</text>`,
 		);
 	}
 }
@@ -1172,15 +1230,15 @@ function renderVoiceUnderlinesAndTuplets(params: {
 		const last = placedNotes[endIdx]!;
 		const tx0 = first.centerX - halfDigit;
 		const tx1 = last.centerX + halfDigit;
-		const ty = voiceBottomY + 4;
+		const ty = voiceBottomY + 4 * noteScale;
 		const midX = (tx0 + tx1) / 2;
 		els.push(
-			`<path d="M ${tx0.toFixed(1)} ${(ty - 3).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5).toFixed(1)} M ${(midX + 5).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3).toFixed(1)}" fill="none" stroke="${noteColor}" stroke-width="0.7" />`,
+			`<path d="M ${tx0.toFixed(1)} ${(ty - 3 * noteScale).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5 * noteScale).toFixed(1)} M ${(midX + 5 * noteScale).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3 * noteScale).toFixed(1)}" fill="none" stroke="${noteColor}" stroke-width="0.7" />`,
 		);
 		els.push(
-			`<text x="${midX.toFixed(1)}" y="${(ty + 2.5).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="8.5" font-style="italic" font-weight="700" fill="${noteColor}">3</text>`,
+			`<text x="${midX.toFixed(1)}" y="${(ty + 2.5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="${scaled(8.5, noteScale)}" font-style="italic" font-weight="700" fill="${noteColor}">3</text>`,
 		);
-		voiceBottomY = ty + 5;
+		voiceBottomY = ty + 5 * noteScale;
 		tupletIdx = endIdx + 1;
 	}
 
@@ -1324,6 +1382,8 @@ function renderMeasureVoiceRow(params: {
 	selected: EditorSelection | null;
 	eventCenterXByIdx: Map<number, number>;
 	topMarks: TopMark[];
+	/** 同一行、同一聲部上方已占用的範圍，供指法錯開。 */
+	occupiedAbove: MarkBox[];
 	slurEndpoints: Map<string, SlurTrackerEntry>;
 	pendingTieByPartVoice: Map<string, string>;
 	autoTieSeqRef: { val: number };
@@ -1347,6 +1407,7 @@ function renderMeasureVoiceRow(params: {
 		selected,
 		eventCenterXByIdx,
 		topMarks,
+		occupiedAbove,
 		slurEndpoints,
 		pendingTieByPartVoice,
 		autoTieSeqRef,
@@ -1358,6 +1419,8 @@ function renderMeasureVoiceRow(params: {
 	let tupletOrdinal = 0;
 	const placedNotes: PlacedNoteMeta[] = [];
 	let voiceBottomY = rowBaselineY + 8 * noteScale;
+	/** 指法須等所有音符與演奏記號的高度確定後才能放置。 */
+	const pendingTops: Array<{ ev: NoteEvent; centerX: number; topY: number; noteCtx: SelectableNoteCtx }> = [];
 	const renderedRest0ArtEvents = new Set<number>();
 
 	elements.forEach((element, elIdx) => {
@@ -1366,16 +1429,16 @@ function renderMeasureVoiceRow(params: {
 			const barLeftX = contentX + 4;
 			const barRightX = contentX + contentWidth - 4;
 			els.push(
-				`<rect x="${barLeftX.toFixed(1)}" y="${(rowBaselineY - 6).toFixed(1)}" width="${Math.max(4, barRightX - barLeftX).toFixed(1)}" height="4" fill="${noteColor}" />`,
+				`<rect x="${barLeftX.toFixed(1)}" y="${(rowBaselineY - 6 * noteScale).toFixed(1)}" width="${Math.max(4, barRightX - barLeftX).toFixed(1)}" height="${scaled(4, noteScale)}" fill="${noteColor}" />`,
 			);
 			els.push(
-				`<line x1="${barLeftX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barLeftX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
+				`<line x1="${barLeftX.toFixed(1)}" y1="${(rowBaselineY - 9 * noteScale).toFixed(1)}" x2="${barLeftX.toFixed(1)}" y2="${(rowBaselineY + noteScale).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
 			);
 			els.push(
-				`<line x1="${barRightX.toFixed(1)}" y1="${(rowBaselineY - 9).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(rowBaselineY + 1).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
+				`<line x1="${barRightX.toFixed(1)}" y1="${(rowBaselineY - 9 * noteScale).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(rowBaselineY + noteScale).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
 			);
 			els.push(
-				`<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="${noteColor}">${element.multiRest}</text>`,
+				`<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(10, noteScale)}" font-weight="700" fill="${noteColor}">${element.multiRest}</text>`,
 			);
 		} else if (element.kind === 'grace' && element.event) {
 			if (
@@ -1386,6 +1449,13 @@ function renderMeasureVoiceRow(params: {
 			}
 			const nextMain = elements.slice(elIdx + 1).find((el) => el.kind === 'note');
 			const nextMainX = nextMain ? nextMain.x : centerX + Math.max(8, naturalWidth(element, beatUnit));
+			const graceSize = fontSize * GRACE_SIZE_RATIO;
+			occupiedAbove.push({
+				left: centerX - graceSize * 0.34,
+				right: nextMainX,
+				top: rowBaselineY - fontSize * 0.48 - graceSize * 1.15,
+				bottom: rowBaselineY,
+			});
 			const graceSvg = renderGraceSvg(
 				centerX,
 				rowBaselineY,
@@ -1528,30 +1598,13 @@ function renderMeasureVoiceRow(params: {
 			if (artRes.svg) els.push(artRes.svg);
 			topY = artRes.topY;
 
-			const techRes = renderTechniquesSvg(centerX, topY, ev, noteCtx);
-			if (techRes.svg) els.push(techRes.svg);
-			topY = techRes.topY;
-			const techniqueWidth = Math.max(0, ...ev.techniques.map((text) => estimateTextWidth(text, 8.5)));
-			const hasArc = ev.tieStart || ev.slurStart.length > 0 || ev.slurEnd.length > 0;
-			topMarks.push({
-				left: centerX - Math.max(fontSize * 0.5, techniqueWidth / 2),
-				topY: hasArc ? topY - ARC_RISE : topY,
+			occupiedAbove.push({
+				left: centerX - fontSize * 0.4,
+				right: centerX + fontSize * 0.4,
+				top: topY,
+				bottom: rowBaselineY,
 			});
-
-			trackEventTiesAndSlurs({
-				ev,
-				partIndex,
-				voiceIdx,
-				evIdx,
-				measureNo,
-				pageIdx,
-				lineIdx,
-				centerX,
-				topY,
-				slurEndpoints,
-				pendingTieByPartVoice,
-				autoTieSeqRef,
-			});
+			pendingTops.push({ ev, centerX, topY, noteCtx });
 
 			placedNotes.push({
 				centerX,
@@ -1563,6 +1616,32 @@ function renderMeasureVoiceRow(params: {
 			});
 		}
 	});
+
+	for (const { ev, centerX, topY: noteTopY, noteCtx } of pendingTops) {
+		const { svg, topY } = renderTechniquesSvg(centerX, noteTopY, ev, fontSize, occupiedAbove, noteCtx);
+		if (svg) els.push(svg);
+		const { size } = techniqueMetrics(fontSize);
+		const techniqueWidth = Math.max(0, ...ev.techniques.map((text) => estimateTextWidth(text, size)));
+		const hasArc = ev.tieStart || ev.slurStart.length > 0 || ev.slurEnd.length > 0;
+		topMarks.push({
+			left: centerX - Math.max(fontSize * 0.5, techniqueWidth / 2),
+			topY: hasArc ? topY - ARC_RISE : topY,
+		});
+		trackEventTiesAndSlurs({
+			ev,
+			partIndex,
+			voiceIdx,
+			evIdx: noteCtx.evIdx,
+			measureNo,
+			pageIdx,
+			lineIdx,
+			centerX,
+			topY,
+			slurEndpoints,
+			pendingTieByPartVoice,
+			autoTieSeqRef,
+		});
+	}
 
 	const maxUnderlineLevels = Math.max(0, ...placedNotes.map((p) => p.underlineLevels));
 	return renderVoiceUnderlinesAndTuplets({
@@ -1683,13 +1762,35 @@ function renderMeasureAnnotationsAndLyrics(
 	}
 }
 
+/** 繪製跳房線與數字，有較高的記號時往上讓開；回傳線的高度，沒有跳房時為 `null`。 */
+function renderVolta(ctx: RenderMeasureSlotContext, topMarks: readonly TopMark[]): number | null {
+	const { slot, measureX0, measureWidth, baselineY, st, showSectionVolta = true, els } = ctx;
+	const { volta } = slot.globalMeasure;
+	if (!showSectionVolta || !volta) return null;
+	const noteScale = st.note.size / DEFAULT_NOTE_SIZE;
+	const label = `${volta}.`;
+	const size = scaled(8, noteScale);
+	const labelRight = measureX0 + 4 + estimateTextWidth(label, size) + 2 * noteScale;
+	const y = Math.min(
+		baselineY - st.note.size - voltaRise(noteScale),
+		// 數字寫在線的下方，開頭處要多留數字的高度
+		...topMarks.map((mark) => mark.topY - (mark.left < labelRight ? 10 : 2) * noteScale),
+	);
+	els.push(
+		`<path d="M ${(measureX0 + 1).toFixed(1)} ${(y + 6 * noteScale).toFixed(1)} V ${y.toFixed(1)} H ${(measureX0 + measureWidth - 3).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.7" />`,
+		`<text x="${(measureX0 + 4).toFixed(1)}" y="${(y + 8 * noteScale).toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111">${escapeXml(label)}</text>`,
+	);
+	return y;
+}
+
 /** 在小節左上方標示轉調；標示範圍內有較高的記號時往上讓開。 */
 function renderKeyChange(
 	ctx: RenderMeasureSlotContext,
 	measureNo: number,
 	topMarks: readonly TopMark[],
+	voltaY: number | null,
 ): void {
-	const { slot, part, partIndex, measureX0, barTop, baselineY, st, lyCfg, isLineStart, selected, els } = ctx;
+	const { slot, part, partIndex, measureX0, barTop, st, lyCfg, isLineStart, selected, els } = ctx;
 	const label = slot.keyChangeLabel;
 	if (!label) return;
 	let x = measureX0 + 2;
@@ -1697,13 +1798,15 @@ function renderKeyChange(
 		// 行首小節號以左側小節線為中心，標示從它的右邊開始
 		x = Math.max(x, measureX0 - 4 + estimateTextWidth(`(${measureNo})`, st.measureNo.size) / 2 + 4);
 	}
-	const right = x + estimateTextWidth(label, KEY_CHANGE_SIZE);
+	const noteScale = st.note.size / DEFAULT_NOTE_SIZE;
+	const size = keyChangeSize(noteScale);
+	const right = x + estimateTextWidth(label, size) + 3 * noteScale;
 	const y = Math.min(
 		barTop - 6,
-		slot.globalMeasure.volta ? baselineY - st.note.size - 17 : Infinity,
+		(voltaY ?? Infinity) - 3,
 		...topMarks.filter((mark) => mark.left < right).map((mark) => mark.topY - 3),
 	);
-	const text = `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="Arial, sans-serif" font-size="${KEY_CHANGE_SIZE}" font-weight="700" fill="#111">${escapeXml(label)}</text>`;
+	const text = `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111">${escapeXml(label)}</text>`;
 	const canDeleteSeg = measureNo > 1 && part.jianpuKey.some((s) => s.from === measureNo);
 	els.push(
 		canDeleteSeg ? wrapSelectableGroup(text, { kind: 'key', partIdx: partIndex, measureNo }, selected) : text,
@@ -1804,6 +1907,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 			selected,
 			eventCenterXByIdx,
 			topMarks,
+			occupiedAbove: (ctx.occupiedAbove[voiceIdx] ??= []),
 			slurEndpoints,
 			pendingTieByPartVoice,
 			autoTieSeqRef,
@@ -1812,7 +1916,8 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		maxSlotBottomY = Math.max(maxSlotBottomY, voiceBottomY);
 	});
 
-	renderKeyChange(ctx, measureNo, topMarks);
+	const voltaY = renderVolta(ctx, topMarks);
+	renderKeyChange(ctx, measureNo, topMarks, voltaY);
 	renderMeasureAnnotationsAndLyrics(ctx, measureNo, maxSlotBottomY, eventCenterXByIdx);
 
 	const rightBarX = measureX0 + measureWidth;
@@ -2310,6 +2415,7 @@ export function renderPartPagesSvg(
 			);
 
 			let cursorX = staffStartX;
+			const occupiedAbove: MarkBox[][] = [];
 			for (const [slotIdx, slot] of line.slots.entries()) {
 				const measureWidth = line.measureWidths[slotIdx]!;
 				renderMeasureSlotBody({
@@ -2318,6 +2424,7 @@ export function renderPartPagesSvg(
 					partIndex,
 					slot,
 					isLineStart: slotIdx === 0,
+					occupiedAbove,
 					st,
 					lyCfg,
 					measureX0: cursorX,
@@ -2385,11 +2492,11 @@ function collectMeasureMetrics(
 	rows: ReadonlyArray<readonly MeasureSlot[]>,
 	st: ResolvedStyles,
 ): MeasureMetric[] {
-	const scale = spacingScale(st);
-	const { noteScale } = scale;
+	const noteScale = st.note.size / DEFAULT_NOTE_SIZE;
 	const headerUnit = minHeaderUnit(noteScale);
 	return (rows[0] ?? []).map((first, mIdx) => {
 		const slots = rows.map((row) => row[mIdx]!);
+		const scale = spacingScale(st, first);
 		// 小節開頭標示由所有分部共用寬度，與內容分開取最大值再相加
 		const maxHeader = Math.max(...slots.map((s) => s.headerWeight));
 		const lyricWeight = Math.max(...slots.map((s) => s.lyricWeight));
@@ -2414,8 +2521,8 @@ function collectMeasureMetrics(
 			rhythmWeight,
 			lyricWeight,
 			minWidth: Math.max(
-				(headerUnits + MEASURE_END_UNITS) * headerUnit + minContentWidth(slots, scale),
-				...slots.map((s) => estimateTextWidth(s.keyChangeLabel ?? '', KEY_CHANGE_SIZE) + 4),
+				headerUnits * headerUnit + measureEndWidth(first, headerUnit) + minContentWidth(slots, scale),
+				...slots.map((s) => estimateTextWidth(s.keyChangeLabel ?? '', keyChangeSize(noteScale)) + 4),
 			),
 			midLineExtra: barLeft === 'repeatStart' ? REPEAT_START_UNITS * headerUnit : 0,
 			hasPageBreak: slots.some((s) => Boolean(s.partMeasure.pageBreak)),
@@ -2543,6 +2650,7 @@ function renderScorePartRow(params: {
 	);
 
 	let cursorX = staffStartX;
+	const occupiedAbove: MarkBox[][] = [];
 	for (const [slotIdx, slot] of line.slots.entries()) {
 		const measureWidth = line.measureWidths[slotIdx]!;
 		renderMeasureSlotBody({
@@ -2551,6 +2659,7 @@ function renderScorePartRow(params: {
 			partIndex,
 			slot,
 			isLineStart: slotIdx === 0,
+			occupiedAbove,
 			st,
 			lyCfg,
 			measureX0: cursorX,

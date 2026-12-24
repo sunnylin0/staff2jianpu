@@ -1,5 +1,5 @@
 /** 小節內水平間距計算：純函式，只讀取元素的占寬資料，不認識個別記號，也不產生 SVG。 */
-import type { BeatElement, ElementPart } from './beat-element';
+import type { BeatElement, ElementLayer, ElementPart } from './beat-element';
 
 /** 行寬容許壓縮到 1/1.15，換算線權重時要先補回。 */
 export const LINE_COMPRESSION = 1.15;
@@ -9,7 +9,12 @@ export interface SpacingScale {
 	/** 音符字級相對於預設值的倍率。 */
 	noteScale: number;
 	lyricSize: number;
+	/** 小節右緣是否要完整容納最後一個音符，用於右側緊接反覆圓點的小節。 */
+	clearEnd?: boolean;
 }
+
+/** 文字可能跨過中間拍點的圖層，直接限制前後兩個有文字的拍點。 */
+const TEXT_LAYERS: readonly ElementLayer[] = ['lyric', 'chord'];
 
 const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
 
@@ -153,11 +158,11 @@ function addVoiceRules(
 	voice: readonly BeatElement[],
 	columns: BeatColumn[],
 	columnOf: ReadonlyMap<BeatElement, number>,
-	{ noteScale, lyricSize }: SpacingScale,
+	{ noteScale, lyricSize, clearEnd = false }: SpacingScale,
 ): DistanceRule[] {
 	const wordGap = lyricWordGap(lyricSize);
 	const endRules: DistanceRule[] = [];
-	let prevLyric: { column: number; half: number } | null = null;
+	const prevText = new Map<ElementLayer, { column: number; half: number }>();
 	voice.forEach((el, i) => {
 		const column = columnOf.get(el)!;
 		const prev = voice[i - 1];
@@ -168,20 +173,26 @@ function addVoiceRules(
 			weight: ((prev?.weight ?? 0) + el.weight) / 2,
 			min: minElementDistance(prev, el, noteScale),
 		});
-		const half = el.extent('lyric').left;
-		if (half > 0) {
-			// 歌詞可能跨過中間的拍點，直接限制前後兩個有歌詞的拍點
+		for (const layer of TEXT_LAYERS) {
+			const half = el.extent(layer).left;
+			if (half === 0) continue;
+			const before = prevText.get(layer);
 			rules.push({
-				from: prevLyric ? prevLyric.column : -1,
+				from: before ? before.column : -1,
 				fixed: 0,
 				weight: 0,
-				min: prevLyric ? prevLyric.half + wordGap + half : half + 1,
+				min: before ? before.half + wordGap + half : half + 1,
 			});
-			prevLyric = { column, half };
+			prevText.set(layer, { column, half });
 			endRules.push({ from: column, fixed: 0, weight: 0, min: half + 1 });
 		}
 		if (i === voice.length - 1) {
-			endRules.push({ from: column, fixed: marginOf(el, 'right', 'width'), weight: el.weight / 2, min: 0 });
+			endRules.push({
+				from: column,
+				fixed: marginOf(el, 'right', 'width'),
+				weight: el.weight / 2,
+				min: clearEnd ? el.extent('note').right : 0,
+			});
 		}
 	});
 	return endRules;

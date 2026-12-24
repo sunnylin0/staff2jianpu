@@ -3,12 +3,14 @@ import { DEFAULT_ACCIDENTAL_SIZE, DEFAULT_NOTE_SIZE } from '../styles';
 import { eventQuarterBeats, pitchToJianpu } from '../theory';
 import type { DurationValue, NoteEvent, Part } from '../types';
 import { BeatElement, type ElementPart } from './beat-element';
-import { estimateTextWidth, formatLyricDisplayText } from './text-metrics';
+import { techniqueMetrics, textMarkParts } from './marks';
+import { formatLyricDisplayText } from './text-metrics';
 
 const TICKS_PER_QUARTER = 192;
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const;
 const ACCIDENTAL_WIDTH_RATIO = 0.5;
-const GRACE_SIZE_RATIO = 0.68;
+/** 倚音相對於主音的字級比例。 */
+export const GRACE_SIZE_RATIO = 0.68;
 
 export const UNDERLINE_MAP: Record<DurationValue, number> = {
 	'1': 0,
@@ -159,15 +161,6 @@ function trailingDotPart(noteSize: number): ElementPart {
 	};
 }
 
-/** 多段歌詞取最寬的一段；沒有歌詞時不建立圖形。 */
-function lyricParts(ev: NoteEvent, lyricSize: number): ElementPart[] {
-	const width = Math.max(
-		0,
-		...ev.lyrics.map((ly) => estimateTextWidth(formatLyricDisplayText(ly), lyricSize)),
-	);
-	return width > 0 ? [centeredPart('lyric', width / 2, 'lyric')] : [];
-}
-
 /**
  * 將單一聲部的事件轉成依序排列的簡譜元素；延長線與長休止的 `0` 每拍各為一個元素。
  *
@@ -218,7 +211,9 @@ export function buildJianpuElements(
 		// 每拍一格；連音或複附點不足整拍時平均分配，不超過下一個音的起拍
 		const cellTicks = Math.min(TICKS_PER_QUARTER, ticks / (dashes + 1));
 		const weightScale = tupletWeightScale(event, dashes + 1);
-		const lyrics = includeLyrics ? lyricParts(event, sizes.lyric) : [];
+		const lyrics = includeLyrics
+			? textMarkParts('lyric', event.lyrics.map(formatLyricDisplayText), sizes.lyric)
+			: [];
 		if (event.type === 'rest' && (event.duration === '1' || event.duration === '2')) {
 			for (let i = 0; i <= dashes; i += 1) {
 				elements.push(
@@ -235,6 +230,7 @@ export function buildJianpuElements(
 		} else {
 			const isLong = event.duration === '1' || event.duration === '2';
 			const parts = [...(event.pitches.length > 1 ? chordParts : digitParts), ...lyrics];
+			parts.push(...textMarkParts('technique', event.techniques, techniqueMetrics(sizes.note).size));
 			if (event.dots > 0 && !isLong) parts.push(trailingDotPart(sizes.note));
 			if (hasAccidental) parts.push(accidentalPart(sizes.note, sizes.accidental));
 			elements.push(

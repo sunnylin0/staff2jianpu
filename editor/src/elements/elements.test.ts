@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DurationValue, NoteEvent } from '../types';
 import { BeatElement, type ElementPart } from './beat-element';
 import { buildJianpuElements, type JianpuElement, type JianpuSizes } from './jianpu-builder';
+import { MARKS, stackAbove, textMarkParts, type MarkBox } from './marks';
 import { distributeWidths, layoutBeats, measureVoiceWeight, mergedBeatsWidth, naturalWidth } from './spacing';
 
 const SIZES: JianpuSizes = { note: 12.5, chord: 12.5, accidental: 10.5, lyric: 9.5 };
@@ -263,5 +264,47 @@ describe('連音權重', () => {
 		const voice = build([ev('8', triplet), ev('8', triplet), ev('8', triplet), ev('8'), ev('8'), ev('8')]);
 		layoutBeats([voice], 0, 200, SCALE);
 		expect(voice[1]!.x - voice[0]!.x).toBeLessThan(voice[5]!.x - voice[4]!.x);
+	});
+});
+
+describe('記號登記表', () => {
+	it('歌詞與和弦名稱左右都占寬，指法不占寬度', () => {
+		expect(MARKS.lyric.widthMode).toBe('both');
+		expect(MARKS.chordName.widthMode).toBe('both');
+		expect(MARKS.technique.widthMode).toBe('none');
+		const el = new BeatElement(0, 15, textMarkParts('technique', ['輪指'], 8.5));
+		expect(el.parts[0]!.width).toBe(17);
+		expect(el.extent('above')).toEqual({ left: 0, right: 0 });
+		expect(textMarkParts('lyric', [], 9.5)).toEqual([]);
+	});
+
+	it('同一層的文字保持距離，不同高度的記號不互相推開', () => {
+		const wide = '很長的文字';
+		const beats = (first: ElementPart[], second: ElementPart[]): number => {
+			const voice = [new BeatElement(0, 15, first), new BeatElement(192, 15, second)];
+			layoutBeats([voice], 0, 120, SCALE);
+			return voice[1]!.x - voice[0]!.x;
+		};
+		const lyric = textMarkParts('lyric', [wide + wide], 9.5);
+		const chordName = textMarkParts('chordName', [wide + wide], 9.5);
+		const accidental = part({ dx: -10, width: 5, widthMode: 'left' });
+		const plain = beats([], []);
+		expect(beats(chordName, chordName)).toBeGreaterThan(plain);
+		expect(beats(lyric, lyric)).toBeCloseTo(beats(chordName, chordName), 5);
+
+		const voice = [
+			new BeatElement(0, 15, [part({}), ...lyric]),
+			new BeatElement(192, 15, [part({}), accidental]),
+		];
+		// 歌詞再寬，也不影響到下一個音升降記號所需的距離
+		layoutBeats([voice], 0, mergedBeatsWidth([voice], 0, SCALE), SCALE);
+		expect(voice[1]!.x - voice[0]!.x).toBeCloseTo(4 + 1 + 10, 5);
+	});
+
+	it('重疊時往上錯開到第一個空位，不重疊時留在原處', () => {
+		const occupied: MarkBox[] = [];
+		const place = (left: number): number =>
+			stackAbove(occupied, { left, right: left + 17, bottom: 0, height: 10 });
+		expect([place(0), place(10), place(20), place(100)]).toEqual([0, -10, 0, 0]);
 	});
 });

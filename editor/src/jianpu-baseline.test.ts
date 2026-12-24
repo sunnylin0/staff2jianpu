@@ -459,3 +459,138 @@ describe('轉調標示', () => {
 		expect(label(wrapped).x).toBeGreaterThan(measureBox(wrapped, 2).x + 2);
 	});
 });
+
+describe('記號的占寬、錯層與縮放', () => {
+	const project = (
+		events: NoteEvent[],
+		globalExtra: Partial<GlobalMeasure> = {},
+		count = 3,
+	): JianpuProject => {
+		const base = makeProject();
+		const numbers = Array.from({ length: count }, (_, i) => i + 1);
+		base.global.measures = numbers.map((no) => ({
+			...base.global.measures[0]!,
+			no,
+			...(no === 2 ? globalExtra : {}),
+		}));
+		base.parts = [
+			{ ...base.parts[0]!, measures: numbers.map((no) => measure(no, [structuredClone(events)])) },
+		];
+		return base;
+	};
+	const withNoteSize = (target: JianpuProject, size: number): JianpuProject => ({
+		...target,
+		styles: { ...target.styles, note: { size } },
+	});
+	const quarters = (extra: Partial<NoteEvent> = {}): NoteEvent[] =>
+		(['C', 'D', 'E', 'F'] as const).map((step) => note(step, '4', extra));
+	const techniqueTexts = (svg: string, text: string): Array<{ x: number; y: number; size: number }> =>
+		[
+			...svg.matchAll(new RegExp(`<text x="([^"]+)" y="([^"]+)"[^>]*font-size="([^"]+)"[^>]*>${text}<`, 'g')),
+		].map((m) => ({ x: Number(m[1]), y: Number(m[2]), size: Number(m[3]) }));
+	const digits = (svg: string): number[] =>
+		[...svg.matchAll(/<text x="([^"]+)" y="[^"]+" text-anchor="middle"[^>]*>[1-7]<\/text>/g)].map((m) =>
+			Number(m[1]),
+		);
+
+	it('反覆結束的圓點不壓到最後一個音符，放大或擁擠時亦然', () => {
+		const eighths = [...quarters(), ...quarters()].map((ev) => ({ ...ev, duration: '8' as const }));
+		for (const size of [9, 12.5, 18]) {
+			for (const events of [quarters(), eighths, quarters({ dots: 1 })]) {
+				const svg = renderPartPagesSvg(
+					withNoteSize(project(events, { barRight: 'repeatEnd' }, 12), size),
+					0,
+				).join('');
+				const group = svg.slice(svg.indexOf('data-measure-no="2"'), svg.indexOf('data-measure-no="3"'));
+				const dotLeft =
+					Math.max(
+						...[...group.matchAll(/<circle cx="([^"]+)"[^>]*r="1.1" fill="#111"/g)].map((m) => Number(m[1])),
+					) - 1.1;
+				expect(Math.max(...digits(group)) + size * 0.34).toBeLessThan(dotLeft);
+			}
+		}
+	});
+
+	it('相鄰指法重疊時往上錯開一層，不推動音符', () => {
+		const sixteenths = [...quarters(), ...quarters(), ...quarters(), ...quarters()].map((ev) => ({
+			...ev,
+			duration: '16' as const,
+		}));
+		const plain = renderPartPagesSvg(project(sixteenths), 0).join('');
+		const marked = renderPartPagesSvg(
+			project(sixteenths.map((ev) => ({ ...ev, techniques: ['輪指'] }))),
+			0,
+		).join('');
+		expect(digits(marked)).toEqual(digits(plain));
+		const texts = techniqueTexts(marked, '輪指').slice(0, 16);
+		expect(new Set(texts.map((t) => t.y)).size).toBe(2);
+		texts.forEach((a, i) =>
+			texts.slice(i + 1).forEach((b) => {
+				expect(Math.abs(a.x - b.x) >= 17 || Math.abs(a.y - b.y) >= 9.9).toBe(true);
+			}),
+		);
+	});
+
+	it('指法夠寬鬆時維持在同一層，並避開鄰音的延長記號', () => {
+		const loose = techniqueTexts(
+			renderPartPagesSvg(project(quarters({ techniques: ['挑'] })), 0).join(''),
+			'挑',
+		);
+		expect(new Set(loose.map((t) => t.y)).size).toBe(1);
+
+		const heightAboveBaseline = (neighbour: Partial<NoteEvent>): number => {
+			const events = Array.from({ length: 16 }, (_, i) =>
+				note('C', '16', i === 0 ? { techniques: ['輪指'] } : i === 1 ? neighbour : {}),
+			);
+			const svg = renderPartPagesSvg(project(events), 0).join('');
+			return Number(/data-baseline-y="([^"]+)"/.exec(svg)![1]) - techniqueTexts(svg, '輪指')[0]!.y;
+		};
+		expect(heightAboveBaseline({ articulations: ['fermata'] })).toBeCloseTo(heightAboveBaseline({}) + 10, 0);
+	});
+
+	it('跳房線與數字往上讓開指法', () => {
+		const events = [...quarters(), ...quarters()].map((ev) => ({
+			...ev,
+			duration: '16' as const,
+			techniques: ['輪指'],
+		}));
+		const svg = renderPartPagesSvg(project(events, { volta: '1', time: [2, 4] }, 8), 0).join('');
+		const lineY = Number(/<path d="M \S+ \S+ V (\S+) H/.exec(svg)![1]);
+		const labelY = Number(/y="([^"]+)"[^>]*>1\.</.exec(svg)![1]);
+		const start = svg.indexOf('class="measure-group', svg.indexOf('class="measure-group') + 1);
+		const group = svg.slice(start, svg.indexOf('class="measure-group', start + 1));
+		const texts = techniqueTexts(group, '輪指');
+		expect(texts).toHaveLength(8);
+		expect(Math.min(...texts.map((t) => t.y)) - 8.5).toBeGreaterThan(lineY);
+		expect(texts[0]!.y - 8.5).toBeGreaterThanOrEqual(labelY);
+	});
+
+	it('指法、調號、拍號、跳房與連音數字隨音符字級縮放', () => {
+		const events = [
+			note('C', '8', { ...triplet, techniques: ['挑'] }),
+			note('D', '8', triplet),
+			note('E', '8', triplet),
+			note('G', '4'),
+		];
+		const source = project(events, { key: 2, time: [2, 4], volta: '9' });
+		const sizeOf = (svg: string, text: string, italic = false): number =>
+			Number(
+				new RegExp(`font-size="([^"]+)"${italic ? ' font-style="italic"' : ''}[^>]*>${text}<`).exec(svg)![1],
+			);
+		const base = renderPartPagesSvg(source, 0).join('');
+		const large = renderPartPagesSvg(withNoteSize(source, 25), 0).join('');
+		for (const [text, size, italic] of [
+			['挑', 8.5],
+			['1 = D', 9.5],
+			['9\\.', 8],
+			['3', 8.5, true],
+		] as const) {
+			expect(sizeOf(base, text, italic)).toBe(size);
+			expect(sizeOf(large, text, italic)).toBe(size * 2);
+		}
+		const timeSize = (svg: string): number =>
+			Number(/font-size="([^"]+)" font-weight="700" fill="#111">2<\/text>\s*<line/.exec(svg)![1]);
+		expect(timeSize(base)).toBe(7.5);
+		expect(timeSize(large)).toBe(15);
+	});
+});
