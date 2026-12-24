@@ -95,6 +95,8 @@ const scaled = (value: number, noteScale: number): number => Number((value * not
 const keyChangeSize = (noteScale: number): number => scaled(9.5, noteScale);
 /** 跳房線高於音符頂端的距離。 */
 const voltaRise = (noteScale: number): number => 14 * noteScale;
+/** 數字左緣到中心的距離，相對於音符字級。 */
+const DIGIT_HALF_WIDTH = 0.25;
 /** 弧線最高點高於端點音符頂端的距離。 */
 const ARC_RISE = 8;
 
@@ -109,10 +111,12 @@ interface RowTop {
 	/** 各聲部上方已占用的範圍，供指法錯開。 */
 	occupied: MarkBox[][];
 	marks: TopMark[];
+	/** 和弦名稱列目前的右緣；名稱可能超出小節線，後面小節的跳房線與調號也要避開。 */
+	chordRight: number;
 	finish: Array<(chordNameY: number) => void>;
 }
 
-const createRowTop = (): RowTop => ({ occupied: [], marks: [], finish: [] });
+const createRowTop = (): RowTop => ({ occupied: [], marks: [], chordRight: 0, finish: [] });
 
 /** 整行音符畫完後，把和弦名稱排在同一高度，再放置跳房線與調號。 */
 function finishRowTop(row: RowTop, noteScale: number): void {
@@ -192,7 +196,6 @@ function jianpuSizes(st: ResolvedStyles): JianpuSizes {
 		chord: st.chord.size,
 		accidental: st.accidental.size,
 		lyric: st.lyric.size,
-		chordName: st.chordName.size,
 	};
 }
 
@@ -226,17 +229,12 @@ function createMeasureSlot(
 						keyScaleAlter,
 						sizes,
 						vIdx === 0 && !suppressLyrics,
-						vIdx === 0,
 					),
 				);
-	const scale: SpacingScale = { noteScale: sizes.note / DEFAULT_NOTE_SIZE, lyricSize: sizes.lyric };
-	const voiceWeights = voiceElements.map((elements) => measureVoiceWeight(elements, scale));
-	const hasChordName = partMeasure.voices[0]?.events.some((ev) => ev.chordName);
-	const totalWeight = Math.max(
-		...voiceWeights.map((w) => w.total),
-		// 較寬的和弦名稱會推開音符，依推開後的寬度分配，避免其餘音符被擠在一起
-		hasChordName ? mergedBeatsWidth(voiceElements, scale.noteScale, scale) / scale.noteScale : 0,
+	const voiceWeights = voiceElements.map((elements) =>
+		measureVoiceWeight(elements, { noteScale: sizes.note / DEFAULT_NOTE_SIZE, lyricSize: sizes.lyric }),
 	);
+	const totalWeight = Math.max(...voiceWeights.map((w) => w.total));
 	const lyricWeight = Math.max(...voiceWeights.map((w) => w.lyric));
 	const headerWeight =
 		(inlineTimeChange ? 12 : 0) +
@@ -1725,13 +1723,17 @@ function renderMeasureAnnotationsAndLyrics(
 	if (slot.partMeasure.dynamics.length > 0) {
 		let rowDynMax = st.dynamics.size;
 		slot.partMeasure.dynamics.forEach((dyn, dIdx) => {
-			const dx = eventCenterXByIdx.get(dyn.at) ?? measureX0 + 8;
+			const x = (eventCenterXByIdx.get(dyn.at) ?? measureX0 + 8) + (dyn.offset?.dx ?? 0);
+			const y = bottomTextY + (dyn.offset?.dy ?? 0);
+			const size = dyn.size ?? st.dynamics.size;
+			const width = Math.max(estimateTextWidth(dyn.text, size), 8);
 			if (typeof dyn.size === 'number' && Number.isFinite(dyn.size) && dyn.size > rowDynMax) {
 				rowDynMax = dyn.size;
 			}
 			els.push(
 				wrapSelectableGroup(
-					`<text x="${dx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.dynamics, dyn.size)}>${escapeXml(dyn.text)}</text>`,
+					`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.dynamics, dyn.size)}>${escapeXml(dyn.text)}</text>` +
+						`<rect x="${(x - width / 2).toFixed(1)}" y="${(y - size * 0.9).toFixed(1)}" width="${width.toFixed(1)}" height="${(size * 1.2).toFixed(1)}" fill="transparent" />`,
 					{ kind: 'text', partIdx: partIndex, measureNo, source: 'dynamics', index: dIdx },
 					selected,
 				),
@@ -1800,30 +1802,37 @@ function renderMeasureAnnotationsAndLyrics(
 	}
 }
 
-/** 在音符正上方標示和弦名稱，回傳占用的範圍供跳房線與調號避開。 */
+/** 標示和弦名稱，左緣對齊數字左側且不推動音符；回傳占用的範圍供跳房線與調號避開，不含使用者拖動的偏移。 */
 function renderChordNames(
 	ctx: RenderMeasureSlotContext,
 	measureNo: number,
 	y: number,
 	eventCenterXByIdx: ReadonlyMap<number, number>,
 ): TopMark[] {
-	const { slot, partIndex, st, selected, els } = ctx;
-	const marks: TopMark[] = [];
+	const { slot, partIndex, st, selected, els, rowTop, measureX0 } = ctx;
+	const { size } = st.chordName;
+	const topY = y - size * 0.8;
+	const marks: TopMark[] = rowTop.chordRight > measureX0 ? [{ left: measureX0, topY }] : [];
 	(slot.partMeasure.voices[0]?.events ?? []).forEach((ev, eventIdx) => {
 		const centerX = eventCenterXByIdx.get(eventIdx);
 		if (!ev.chordName || ev.grace || centerX === undefined) return;
 		const label = formatChordName(ev.chordName);
+		const left = centerX - st.note.size * DIGIT_HALF_WIDTH;
+		const width = textMarkWidth('chordName', label, size);
+		const x = left + (ev.chordNameOffset?.dx ?? 0);
+		const textY = y + (ev.chordNameOffset?.dy ?? 0);
+		// SVG 會合併連續空白，改用不換行空白保留使用者輸入的間隔
+		const text = escapeXml(label.replaceAll(' ', '\u00a0'));
 		els.push(
 			wrapSelectableGroup(
-				`<text x="${centerX.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.chordName)}>${escapeXml(label)}</text>`,
+				`<text x="${x.toFixed(1)}" y="${textY.toFixed(1)}" text-anchor="start" ${styleAttrs(st.chordName)}>${text}</text>` +
+					`<rect x="${x.toFixed(1)}" y="${(textY - size * 0.9).toFixed(1)}" width="${width.toFixed(1)}" height="${(size * 1.1).toFixed(1)}" fill="transparent" />`,
 				{ kind: 'chordName', partIdx: partIndex, measureNo, voiceIdx: 0, eventIdx },
 				selected,
 			),
 		);
-		marks.push({
-			left: centerX - textMarkWidth('chordName', label, st.chordName.size) / 2,
-			topY: y - st.chordName.size * 0.8,
-		});
+		marks.push({ left, topY });
+		rowTop.chordRight = Math.max(rowTop.chordRight, left + width);
 	});
 	return marks;
 }

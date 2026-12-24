@@ -305,6 +305,92 @@ describe('Workspace deepened module', () => {
 		expect(chordName()).toBe('D/F#');
 	});
 
+	it('以滑鼠拖動、方向鍵微調與重設和弦名稱位置，並支援復原', () => {
+		const ws = createWorkspace();
+		const project = makeWorkspaceTestProject();
+		project.parts[0]!.measures[0]!.voices[0]!.events[0]!.chordName = 'Am';
+		ws.loadProject(project);
+		const target = { kind: 'chordName', partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0 } as const;
+		const offset = () =>
+			ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.chordNameOffset;
+
+		expect(
+			ws.beginDrag({
+				target: { kind: 'mark', sel: target },
+				startClientX: 100,
+				startClientY: 100,
+				scaleX: 0.5,
+				scaleY: 0.5,
+			}),
+		).toBe(true);
+		expect(ws.moveDrag(120, 90)).toMatchObject({ dxSvg: 10, dySvg: -5 });
+		expect(ws.endDrag(120, 90)).toBe(true);
+		expect(offset()).toEqual({ dx: 10, dy: -5 });
+		// 再次拖動從目前位置累加
+		expect(ws.commitDrag({ kind: 'mark', sel: target }, { dx: 2, dy: 1 })).toBe(true);
+		expect(offset()).toEqual({ dx: 12, dy: -4 });
+		expect(ws.pressKey('ArrowLeft')).toEqual({ handled: true, mutated: true });
+		expect(offset()).toEqual({ dx: 11, dy: -4 });
+
+		const menu = ws.openContextMenu({ partIdx: 0, measureNo: 1, hit: target })!;
+		expect(menu.availability.resetMark).toBe(true);
+		expect(ws.executeContextAction({ type: 'resetMark' })).toBe(true);
+		expect(offset()).toBeUndefined();
+		ws.undo();
+		expect(offset()).toEqual({ dx: 11, dy: -4 });
+	});
+
+	it('拖動、微調與重設力度位置，不影響音符與其他力度', () => {
+		const ws = createWorkspace();
+		const project = makeWorkspaceTestProject();
+		project.parts[0]!.measures[0]!.dynamics = [
+			{ at: 0, text: 'fp' },
+			{ at: 1, text: 'ff' },
+		];
+		ws.loadProject(project);
+		const sel = { kind: 'text', partIdx: 0, measureNo: 1, source: 'dynamics', index: 0 } as const;
+		const dynamics = () => ws.getSnapshot().project!.parts[0]!.measures[0]!.dynamics;
+		const split = (): { dynamic: string; rest: string } => {
+			const svg = ws.getSnapshot().pagesSvg.join('').replaceAll(' is-selected', '');
+			const dynamic = /<g [^>]*data-text-source="dynamics" data-index="0".*?<\/g>/.exec(svg)![0];
+			return { dynamic, rest: svg.replace(dynamic, '') };
+		};
+		const before = split();
+
+		expect(
+			ws.beginDrag({ target: { kind: 'mark', sel }, startClientX: 0, startClientY: 0, scaleX: 1, scaleY: 1 }),
+		).toBe(true);
+		expect(ws.moveDrag(9, 6)!.selector).toContain('data-text-source="dynamics"');
+		expect(ws.endDrag(9, 6)).toBe(true);
+		expect(dynamics()).toEqual([
+			{ at: 0, text: 'fp', offset: { dx: 9, dy: 6 } },
+			{ at: 1, text: 'ff' },
+		]);
+		const after = split();
+		expect(after.dynamic).not.toBe(before.dynamic);
+		expect(after.rest).toBe(before.rest);
+
+		expect(ws.pressKey('ArrowUp')).toEqual({ handled: true, mutated: true });
+		expect(dynamics()[0]!.offset).toEqual({ dx: 9, dy: 5 });
+		expect(ws.openContextMenu({ partIdx: 0, measureNo: 1, hit: sel })!.availability.resetMark).toBe(true);
+		expect(ws.executeContextAction({ type: 'resetMark' })).toBe(true);
+		expect(split()).toEqual(before);
+		ws.undo();
+		expect(dynamics()[0]!.offset).toEqual({ dx: 9, dy: 5 });
+	});
+
+	it('總譜中拖動記號時，預覽只移動該分部的記號', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		const project = structuredClone(ws.getSnapshot().project!);
+		project.parts[0]!.measures[0]!.dynamics = [{ at: 0, text: 'p' }];
+		ws.loadProject(project);
+		ws.setViewMode('score');
+		const sel = { kind: 'text', partIdx: 0, measureNo: 1, source: 'dynamics', index: 0 } as const;
+		ws.beginDrag({ target: { kind: 'mark', sel }, startClientX: 0, startClientY: 0, scaleX: 1, scaleY: 1 });
+		expect(ws.moveDrag(9, 6)!.selector).toMatch(/^\.score-part-row\[data-part-idx="0"\] /);
+	});
+
 	it('computes context menu availability and executes prompt-driven skeleton/text actions cleanly', () => {
 		const prompts: Array<string | null> = ['3/4', '標註文字'];
 		const ws = createWorkspace({

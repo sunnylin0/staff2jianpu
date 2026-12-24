@@ -509,6 +509,19 @@ export function addChordToneCommand(project: JianpuProject, sel: EditorSelection
 	return true;
 }
 
+/** 第一聲部增刪音符後，調整力度與表情文字所屬的音符索引。 */
+function shiftMeasureMarks(pm: PartMeasure, map: (at: number) => number): void {
+	for (const mark of [...pm.dynamics, ...pm.texts]) mark.at = map(mark.at);
+}
+
+/** 刪除指定音符；原本屬於它的力度與表情文字改屬後一個音，沒有後一個音時改屬前一個音。 */
+function removeEventAt(ctx: { pm: PartMeasure; events: NoteEvent[] }, voiceIdx: number, idx: number): void {
+	ctx.events.splice(idx, 1);
+	if (voiceIdx !== 0) return;
+	const last = Math.max(0, ctx.events.length - 1);
+	shiftMeasureMarks(ctx.pm, (at) => Math.min(at > idx ? at - 1 : at, last));
+}
+
 /** 在目前位置後方插入一顆四分音符（預設同前一音高或休止）；空小節時填入第 1 顆音符。 */
 export function insertNoteAfterCommand(project: JianpuProject, sel: EditorSelection): boolean {
 	if (sel.kind !== 'pitch') return false;
@@ -533,6 +546,7 @@ export function insertNoteAfterCommand(project: JianpuProject, sel: EditorSelect
 	};
 	const insertAt = refEv ? sel.eventIdx + 1 : 0;
 	vCtx.events.splice(insertAt, 0, cloned);
+	if (sel.voiceIdx === 0) shiftMeasureMarks(vCtx.pm, (at) => (at >= insertAt ? at + 1 : at));
 	return true;
 }
 
@@ -767,6 +781,7 @@ export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelect
 	if (sel.kind === 'chordName') {
 		if (!ctx.ev.chordName) return false;
 		delete ctx.ev.chordName;
+		delete ctx.ev.chordNameOffset;
 		return true;
 	}
 
@@ -793,7 +808,7 @@ export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelect
 			ev.slurStart.forEach((id) => removedSlurs.add(id));
 			ev.slurEnd.forEach((id) => removedSlurs.add(id));
 			if (ev.tuplet?.id) removedTuplets.add(ev.tuplet.id);
-			ctx.events.splice(i, 1);
+			removeEventAt(ctx, sel.voiceIdx, i);
 		}
 		cleanupOrphanedSlursAndTuplets(ctx.part, ctx.events, removedSlurs, removedTuplets);
 		return true;
@@ -804,7 +819,7 @@ export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelect
 		ctx.ev.type = ctx.ev.pitches.length > 1 ? 'chord' : 'note';
 		return true;
 	}
-	ctx.events.splice(sel.eventIdx, 1);
+	removeEventAt(ctx, sel.voiceIdx, sel.eventIdx);
 	return true;
 }
 
@@ -932,8 +947,83 @@ export function setEventChordNameCommand(
 	const name = normalizeChordName(rawInput);
 	if (name === (ev.chordName ?? null)) return false;
 	if (name) ev.chordName = name;
-	else delete ev.chordName;
+	else {
+		delete ev.chordName;
+		delete ev.chordNameOffset;
+	}
 	return true;
+}
+
+/**
+ * 在第一聲部的音符或休止符下方新增力度；已有力度時更換文字並保留位置，文字相同則移除。
+ * 選取的是既有力度時只更換文字。
+ */
+export function setDynamicCommand(project: JianpuProject, sel: EditorSelection, text: string): boolean {
+	if (sel.kind === 'text' && sel.source === 'dynamics') return setTextContentCommand(project, sel, text);
+	if (!('eventIdx' in sel) || sel.voiceIdx !== 0) return false;
+	const ctx = getTargetEvent(project, sel);
+	if (!ctx || ctx.ev.grace) return false;
+	const { dynamics } = ctx.pm;
+	const idx = dynamics.findIndex((d) => d.at === sel.eventIdx);
+	if (idx < 0) dynamics.push({ at: sel.eventIdx, text });
+	else if (dynamics[idx]!.text === text) dynamics.splice(idx, 1);
+	else dynamics[idx]!.text = text;
+	return true;
+}
+
+/** 可拖動的記號：和弦名稱與力度；回傳目前的偏移與寫入方式，其他選取回傳 `null`。 */
+function getMarkOffset(
+	project: JianpuProject,
+	sel: EditorSelection,
+): { offset: Offset2D | undefined; write: (next: Offset2D | null) => void } | null {
+	if (sel.kind === 'chordName') {
+		const ev = getTargetEvent(project, sel)?.ev;
+		if (!ev?.chordName) return null;
+		return {
+			offset: ev.chordNameOffset,
+			write: (next) => {
+				if (next) ev.chordNameOffset = next;
+				else delete ev.chordNameOffset;
+			},
+		};
+	}
+	if (sel.kind !== 'text' || sel.source !== 'dynamics') return null;
+	const dynamic = getMeasureContext(project, sel.partIdx, sel.measureNo)?.pm.dynamics[sel.index];
+	if (!dynamic) return null;
+	return {
+		offset: dynamic.offset,
+		write: (next) => {
+			if (next) dynamic.offset = next;
+			else delete dynamic.offset;
+		},
+	};
+}
+
+/** 和弦名稱或力度目前的偏移；選取的不是這兩種記號時回傳 `null`。 */
+export function readMarkOffset(project: JianpuProject, sel: EditorSelection): Offset2D | null {
+	const mark = getMarkOffset(project, sel);
+	return mark && (mark.offset ?? { dx: 0, dy: 0 });
+}
+
+/** 調整和弦名稱或力度相對預設位置的偏移（數值皆為 0 時清除欄位）。 */
+export function moveMarkCommand(project: JianpuProject, sel: EditorSelection, pos: Offset2D): boolean {
+	const mark = getMarkOffset(project, sel);
+	if (!mark) return false;
+	const next = normalizeOffset2D(pos);
+	if (next?.dx === mark.offset?.dx && next?.dy === mark.offset?.dy) return false;
+	mark.write(next);
+	return true;
+}
+
+/** 依相對步距微調和弦名稱或力度的位置。 */
+export function nudgeMarkCommand(
+	project: JianpuProject,
+	sel: EditorSelection,
+	dx: number,
+	dy: number,
+): boolean {
+	const cur = readMarkOffset(project, sel);
+	return cur !== null && moveMarkCommand(project, sel, { dx: cur.dx + dx, dy: cur.dy + dy });
 }
 
 export interface MeasureSkeletonPatch {

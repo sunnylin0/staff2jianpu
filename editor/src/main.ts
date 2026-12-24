@@ -192,6 +192,7 @@ const ctxTextSizeBtn = document.getElementById('ctx-textsize-btn') as HTMLButton
 const ctxDeleteBtn = document.getElementById('ctx-delete-btn') as HTMLButtonElement;
 const ctxResetMeasureNoBtn = document.getElementById('ctx-reset-measure-no-btn') as HTMLButtonElement;
 const ctxResetAllMeasureNoBtn = document.getElementById('ctx-reset-all-measure-no-btn') as HTMLButtonElement;
+const ctxResetMarkBtn = document.getElementById('ctx-reset-mark-btn') as HTMLButtonElement;
 const ctxResetLyricBtn = document.getElementById('ctx-reset-lyric-btn') as HTMLButtonElement;
 const ctxResetAllLyricBtn = document.getElementById('ctx-reset-all-lyric-btn') as HTMLButtonElement;
 const inlineEditBox = document.getElementById('inline-edit-box') as HTMLElement;
@@ -1500,6 +1501,9 @@ function syncContextMenuDom(st: WorkspaceSnapshot): void {
 		.forEach((btn) => {
 			btn.disabled = !menu.availability.measure;
 		});
+	contextMenu.querySelectorAll<HTMLButtonElement>('[data-ctx-action="dynamic"]').forEach((btn) => {
+		btn.disabled = !menu.availability.dynamic;
+	});
 	ctxSysBreakBtn.disabled = !menu.availability.measure;
 	ctxPageBreakBtn.disabled = !menu.availability.measure;
 	ctxLyricBtn.disabled = !menu.availability.lyric;
@@ -1508,6 +1512,7 @@ function syncContextMenuDom(st: WorkspaceSnapshot): void {
 	ctxDeleteBtn.disabled = !menu.availability.delete;
 	ctxResetMeasureNoBtn.disabled = !menu.availability.resetMeasureNo;
 	ctxResetAllMeasureNoBtn.disabled = !menu.availability.resetAllMeasureNo;
+	ctxResetMarkBtn.disabled = !menu.availability.resetMark;
 	ctxResetLyricBtn.disabled = !menu.availability.resetLyric;
 	ctxResetAllLyricBtn.disabled = !menu.availability.resetAllLyric;
 
@@ -1711,6 +1716,15 @@ canvas.addEventListener('pointerdown', (e) => {
 			scaleY: metrics.scaleY,
 		});
 		if (started) e.preventDefault();
+	} else if (hit.kind === 'chordName' || (hit.kind === 'text' && hit.source === 'dynamics')) {
+		const started = workspace.beginDrag({
+			target: { kind: 'mark', sel: hit },
+			startClientX: e.clientX,
+			startClientY: e.clientY,
+			scaleX: metrics.scaleX,
+			scaleY: metrics.scaleY,
+		});
+		if (started) e.preventDefault();
 	} else if (hit.kind === 'text' && hit.source === 'inserted') {
 		const started = workspace.beginDrag({
 			target: { kind: 'text', index: hit.index, pageW: metrics.pageW, pageH: metrics.pageH },
@@ -1833,6 +1847,8 @@ function parseContextMenuButtonAction(action: string, arg: string | null): Conte
 			if (!arg || !VALID_ARTICULATION_ATTRS.has(arg as ArticulationAttr)) return null;
 			return { type: 'art', attr: arg as ArticulationAttr };
 		}
+		case 'dynamic':
+			return arg ? { type: 'dynamic', text: arg } : null;
 		case 'insert':
 			return { type: 'insertNote' };
 		case 'barline': {
@@ -1874,6 +1890,10 @@ contextMenu.addEventListener('click', (e) => {
 	}
 	if (btn === ctxLyricBtn) {
 		workspace.executeContextAction({ type: 'openLyric' });
+		return;
+	}
+	if (btn === ctxResetMarkBtn) {
+		workspace.executeContextAction({ type: 'resetMark' });
 		return;
 	}
 	if (btn === ctxChordNameBtn) {

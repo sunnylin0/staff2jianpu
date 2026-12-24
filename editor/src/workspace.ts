@@ -9,11 +9,13 @@ import {
 	insertNoteAfterCommand,
 	moveAnchoredTextCommand,
 	moveLyricAnchorCommand,
+	moveMarkCommand,
 	moveLyricVerseOffsetCommand,
 	moveMeasureNumberAnchorCommand,
 	moveMeasureNumberBaseOffsetCommand,
 	moveNoteSelection,
 	nextLyricNoteCursor,
+	nudgeMarkCommand,
 	nudgeLyricCommand,
 	nudgeMeasureNumberCommand,
 	resetAllLyricOffsetsCommand,
@@ -23,6 +25,8 @@ import {
 	setAccidentalCommand,
 	setAnchoredTextSizeCommand,
 	setBeamCommand,
+	readMarkOffset,
+	setDynamicCommand,
 	setEventChordNameCommand,
 	setEventLyricCommand,
 	setMeasureSkeletonCommand,
@@ -55,7 +59,7 @@ import {
 } from './playback';
 import { selectionToDomSelectors } from './selection-codec';
 import { clampFinite, resolveLayout, toggleMeasureBreak } from './styles';
-import type { BarLineLeft, BarLineRight, JianpuProject, NoteEvent, Part } from './types';
+import type { BarLineLeft, BarLineRight, JianpuProject, NoteEvent, Offset2D, Part } from './types';
 
 export type ViewMode = 'part' | 'score';
 export type StaffLayout = 'bottom' | 'side';
@@ -91,6 +95,9 @@ export interface InsertTextPlacement {
 	text?: string;
 }
 
+/** 可直接拖動的記號：和弦名稱與力度。 */
+export type MarkSelection = Extract<EditorSelection, { kind: 'chordName' | 'text' }>;
+
 export type DragTargetSpec =
 	| { kind: 'measureNo'; mode: 'anchor' | 'base'; partIdx: number; measureNo: number }
 	| {
@@ -102,6 +109,7 @@ export type DragTargetSpec =
 			eventIdx: number;
 			verse: number;
 	  }
+	| { kind: 'mark'; sel: MarkSelection }
 	| { kind: 'text'; index: number; pageW: number; pageH: number };
 
 export interface DragStartInput {
@@ -145,11 +153,13 @@ export interface ContextMenuModel {
 		measure: boolean;
 		lyric: boolean;
 		chordName: boolean;
+		dynamic: boolean;
 		textSize: boolean;
 		delete: boolean;
 		resetMeasureNo: boolean;
 		resetAllMeasureNo: boolean;
 		resetLyric: boolean;
+		resetMark: boolean;
 		resetAllLyric: boolean;
 	};
 }
@@ -159,6 +169,8 @@ export type ContextMenuAction =
 	| { type: 'togglePageBreak' }
 	| { type: 'openLyric' }
 	| { type: 'editChordName'; value?: string }
+	| { type: 'resetMark' }
+	| { type: 'dynamic'; text: string }
 	| { type: 'editTextSize'; size?: number | null }
 	| { type: 'toggleWholeEvent' }
 	| { type: 'deleteSelection' }
@@ -326,6 +338,11 @@ function chordNameTarget(
 	const ev = pm?.voices[0]?.events[sel.eventIdx];
 	return ev && !ev.grace ? { sel, ev } : null;
 }
+
+const isDynamicSelection = (sel: EditorSelection | null): boolean =>
+	sel?.kind === 'text' && sel.source === 'dynamics';
+
+const isMoved = (offset: Offset2D | null): boolean => offset !== null && (offset.dx !== 0 || offset.dy !== 0);
 
 function clampSelectionAfterDelete(proj: JianpuProject, sel: EditorSelection): EditorSelection | null {
 	if (sel.kind === 'measureNo') {
@@ -866,6 +883,10 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		emit(['inlineEdit']);
 	}
 
+	/** 總譜中各分部的小節號與索引相同，須限定在該分部的列內。 */
+	const rowPrefix = (partIdx: number): string =>
+		viewMode === 'score' ? `.score-part-row[data-part-idx="${partIdx}"] ` : '';
+
 	function computeDragPreviewSelector(target: DragTargetSpec): string {
 		if (target.kind === 'measureNo') {
 			if (target.mode === 'base') return '.selectable[data-select-type="measureNo"]';
@@ -878,15 +899,18 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		if (target.kind === 'lyric') {
 			if (target.mode === 'verse')
 				return `.selectable[data-select-type="lyric"][data-verse="${target.verse}"]`;
-			return selectionToDomSelectors({
+			const [selector] = selectionToDomSelectors({
 				kind: 'lyric',
 				partIdx: target.partIdx,
 				measureNo: target.measureNo,
 				voiceIdx: target.voiceIdx,
 				eventIdx: target.eventIdx,
 				verse: target.verse,
-			})[0]!;
+			});
+			return rowPrefix(target.partIdx) + selector!;
 		}
+		if (target.kind === 'mark')
+			return rowPrefix(target.sel.partIdx) + selectionToDomSelectors(target.sel)[0]!;
 		return `.selectable[data-select-type="text"][data-text-source="inserted"][data-index="${target.index}"]`;
 	}
 
@@ -922,6 +946,21 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				...input,
 				origDx: target.mode === 'verse' ? verseBaseOffset.dx : (anchorOffset?.dx ?? 0),
 				origDy: target.mode === 'verse' ? verseBaseOffset.dy : (anchorOffset?.dy ?? 0),
+				origX: 0,
+				origY: 0,
+				anchorType: 'measure',
+				previewSelector: computeDragPreviewSelector(target),
+				moved: false,
+			};
+			return true;
+		}
+		if (target.kind === 'mark') {
+			const offset = readMarkOffset(project, target.sel);
+			if (!offset) return false;
+			dragState = {
+				...input,
+				origDx: offset.dx,
+				origDy: offset.dy,
 				origX: 0,
 				origY: 0,
 				anchorType: 'measure',
@@ -998,6 +1037,14 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				target.mode === 'verse'
 					? moveLyricVerseOffsetCommand(proj, target.verse, { dx: st.origDx + svgDx, dy: st.origDy + svgDy })
 					: moveLyricAnchorCommand(proj, nextSel, { dx: st.origDx + svgDx, dy: st.origDy + svgDy }),
+			);
+			if (!changed) emit(['selection']);
+			return changed;
+		}
+		if (target.kind === 'mark') {
+			selection = target.sel;
+			const changed = mutate((proj) =>
+				moveMarkCommand(proj, target.sel, { dx: st.origDx + svgDx, dy: st.origDy + svgDy }),
 			);
 			if (!changed) emit(['selection']);
 			return changed;
@@ -1098,11 +1145,13 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				measure: hasMeasure,
 				lyric: isSingableLyricSelection(project, selection),
 				chordName: chordNameTarget(project, selection) !== null,
+				dynamic: chordNameTarget(project, selection) !== null || isDynamicSelection(selection),
 				textSize: selection?.kind === 'text' && selection.source === 'inserted',
 				delete: selection !== null,
 				resetMeasureNo: hasMeasure && ly.measureNoPosition !== 'none',
 				resetAllMeasureNo: ly.measureNoPosition !== 'none',
 				resetLyric: selection?.kind === 'lyric',
+				resetMark: Boolean(selection && isMoved(readMarkOffset(project, selection))),
 				resetAllLyric: true,
 			},
 		};
@@ -1209,9 +1258,22 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				if (!target) return finish(false);
 				const raw =
 					action.value ??
-					host.promptText?.('設定和弦名稱（例如 Am7、F#m、G/B，留空清除）：', target.ev.chordName ?? '');
+					host.promptText?.(
+						'設定和弦名稱（例如 Am7、F#m、G/B；長音中途換和弦可用多個空白隔開；留空清除）：',
+						target.ev.chordName ?? '',
+					);
 				if (raw === null || raw === undefined) return finish(false);
 				return finish(mutate((proj) => setEventChordNameCommand(proj, target.sel, raw)));
+			}
+			case 'dynamic': {
+				const sel = selection;
+				if (!sel) return finish(false);
+				return finish(mutate((proj) => setDynamicCommand(proj, sel, action.text)));
+			}
+			case 'resetMark': {
+				const sel = selection;
+				if (!sel) return finish(false);
+				return finish(mutate((proj) => moveMarkCommand(proj, sel, { dx: 0, dy: 0 })));
 			}
 			case 'editTextSize': {
 				if (selection?.kind !== 'text' || selection.source !== 'inserted') return finish(false);
@@ -1348,8 +1410,9 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				mutated: mutate((proj) => nudgeMeasureNumberCommand(proj, sel, dx, dy, altKey ? 'base' : 'anchor')),
 			};
 		}
+		const isMark = sel.kind === 'chordName' || isDynamicSelection(sel);
 		if (
-			sel.kind === 'lyric' &&
+			(sel.kind === 'lyric' || isMark) &&
 			(key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown')
 		) {
 			const step = shiftKey ? 5 : 1;
@@ -1357,7 +1420,11 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
 			return {
 				handled: true,
-				mutated: mutate((proj) => nudgeLyricCommand(proj, sel, dx, dy, altKey ? 'verse' : 'anchor')),
+				mutated: mutate((proj) =>
+					isMark
+						? nudgeMarkCommand(proj, sel, dx, dy)
+						: nudgeLyricCommand(proj, sel, dx, dy, altKey ? 'verse' : 'anchor'),
+				),
 			};
 		}
 		if (key === 'Insert' && !altKey) {
@@ -1468,7 +1535,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 
 		for (const cur of activeCursors) {
 			if (!isScoreMode && cur.partIdx !== activePartIdx) continue;
-			const prefix = isScoreMode ? `.score-part-row[data-part-idx="${cur.partIdx}"] ` : '';
+			const prefix = rowPrefix(cur.partIdx);
 			nextJianpu.push(
 				`${prefix}.selectable[data-select-type="pitch"][data-measure-no="${cur.measureNo}"][data-voice-idx="${cur.voiceIdx}"][data-event-idx="${cur.eventIdx}"]`,
 			);

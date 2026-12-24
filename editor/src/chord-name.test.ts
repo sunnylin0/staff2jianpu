@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { projectToFullAbc } from './abc';
 import { abcToProject } from './abc-import';
-import { formatChordName, normalizeChordName, parseChordName } from './chord-name';
-import { deleteSelectionCommand, setEventChordNameCommand } from './editor';
+import {
+	formatChordName,
+	joinChordNames,
+	normalizeChordName,
+	parseChordName,
+	splitChordNames,
+} from './chord-name';
+import { deleteSelectionCommand, moveMarkCommand, setEventChordNameCommand } from './editor';
 import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import { musicXmlBytesToProject, projectToMusicXml } from './musicxml';
 import type { JianpuProject } from './types';
@@ -21,7 +27,7 @@ interface Placed {
 }
 const chordTexts = (svg: string): Placed[] =>
 	[...svg.matchAll(/data-select-type="chordName"[^>]*><text x="([^"]+)" y="([^"]+)"[^>]*>([^<]*)</g)].map(
-		(m) => ({ x: Number(m[1]), y: Number(m[2]), text: m[3]! }),
+		(m) => ({ x: Number(m[1]), y: Number(m[2]), text: m[3]!.replaceAll('\u00a0', ' ') }),
 	);
 const digitX = (svg: string, digit: string): number =>
 	Number(new RegExp(`<text x="([^"]+)" y="[^"]+" text-anchor="middle"[^>]*>${digit}</text>`).exec(svg)![1]);
@@ -33,13 +39,13 @@ const EXPECTED = [
 ];
 
 describe('和弦名稱', () => {
-	it('標示在對應音符的正上方，整行同一高度', async () => {
+	it('左緣對齊音符左側，整行同一高度', async () => {
 		const project = await example();
 		for (const svg of [renderPartPagesSvg(project, 0)[0]!, renderScorePagesSvg(project)[0]!]) {
 			const placed = chordTexts(svg);
 			expect(placed.map((p) => p.text)).toEqual(['D', 'G', 'Am', 'D', 'E', 'C']);
 			['1', '2', '3', '5', '6', '7'].forEach((digit, i) => {
-				expect(placed[i]!.x).toBeCloseTo(digitX(svg, digit), 1);
+				expect(placed[i]!.x).toBeCloseTo(digitX(svg, digit) - 12.5 * 0.25, 0);
 			});
 			expect(new Set(placed.map((p) => p.y)).size).toBe(1);
 			const baseline = Number(/data-baseline-y="([^"]+)"/.exec(svg)![1]);
@@ -47,17 +53,81 @@ describe('和弦名稱', () => {
 		}
 	});
 
-	it('名稱較長時推開音符，不互相重疊', async () => {
-		const project = await abcToProject(
-			'X:1\nM:4/4\nL:1/16\nK:C\n"C#m7b5"C"F#maj7"D"Bbm7/Eb"E"Am"F "C#m7b5"C"F#maj7"D"Bbm7/Eb"E"Am"F z8 |]',
+	it('名稱再長也不影響音符前後的空白與換行', async () => {
+		const project = await example();
+		const plain = await example();
+		plain.parts[0]!.measures.forEach((m) => m.voices[0]!.events.forEach((ev) => delete ev.chordName));
+		project.parts[0]!.measures.forEach((m) =>
+			m.voices[0]!.events.forEach((ev) => (ev.chordName = 'C#m7b5/G#   F#maj7')),
 		);
-		const placed = chordTexts(renderPartPagesSvg(project, 0)[0]!);
-		expect(placed).toHaveLength(8);
-		const width = (text: string): number => [...text].length * 0.56 * 10;
-		placed.slice(1).forEach((p, i) => {
-			const prev = placed[i]!;
-			expect(p.x - prev.x).toBeGreaterThan(((width(prev.text) + width(p.text)) / 2) * 0.9);
-		});
+		for (const lineBreakMode of ['auto', 'fixed'] as const) {
+			const xs = [project, plain].map((p) => {
+				p.layout = { ...p.layout, lineBreakMode, barsPerLine: 2 };
+				const svg = renderPartPagesSvg(p, 0).join('');
+				return ['1', '2', '3', '4', '5', '6', '7'].map((digit) => digitX(svg, digit));
+			});
+			expect(xs[0]).toEqual(xs[1]);
+		}
+	});
+
+	it('長音中途換和弦：多個空白原樣保留，並可匯出再匯入', async () => {
+		const project = await example();
+		const ev = project.parts[0]!.measures[0]!.voices[0]!.events[0]!;
+		const target = {
+			kind: 'pitch',
+			partIdx: 0,
+			measureNo: 1,
+			voiceIdx: 0,
+			eventIdx: 0,
+			pitchIdx: 0,
+		} as const;
+		setEventChordNameCommand(project, target, ' Am7           Bb/D   N.C. ');
+		expect(ev.chordName).toBe('Am7           Bb/D   N.C.');
+		const svg = renderPartPagesSvg(project, 0)[0]!;
+		expect(chordTexts(svg)[0]!.text).toBe('Am7           B♭/D   N.C.');
+		// SVG 會合併一般空白，必須以不換行空白輸出
+		expect(svg).toContain('Am7' + '\u00a0'.repeat(11) + 'B♭/D');
+
+		const expected = names(project);
+		expect(names(await abcToProject(projectToFullAbc(project)))).toEqual(expected);
+		const xml = projectToMusicXml(project);
+		expect(names(musicXmlBytesToProject(new TextEncoder().encode(xml)))).toEqual(expected);
+		// 其他軟體看到的是三個和弦，後兩個有時間差
+		const first = xml.slice(0, xml.indexOf('<note>'));
+		expect(first.match(/<harmony>/g)).toHaveLength(3);
+		expect(first.match(/<offset>/g)).toHaveLength(2);
+	});
+
+	it('來源在同一音符上有多個和弦名稱時全部保留', () => {
+		expect(joinChordNames(['Am', 'D'])).toBe('Am        D');
+		expect(joinChordNames(['Am   ', 'D'])).toBe('Am   D');
+		expect(splitChordNames('Am   D/F# G')).toEqual(['Am   ', 'D/F# G']);
+	});
+
+	it('名稱超出小節線時，後面小節的跳房線往上讓開', async () => {
+		const project = await example();
+		project.parts[0]!.measures.forEach((m) => m.voices[0]!.events.forEach((ev) => delete ev.chordName));
+		project.parts[0]!.measures[0]!.voices[0]!.events[1]!.chordName = `G${' '.repeat(60)}C`;
+		project.global.measures[1]!.volta = '1';
+		const svg = renderPartPagesSvg(project, 0)[0]!;
+		const voltaY = Number(/<path d="M \S+ \S+ V (\S+) H/.exec(svg)![1]);
+		expect(voltaY).toBeLessThan(chordTexts(svg)[0]!.y - 8);
+	});
+
+	it('位移只移動和弦名稱本身', async () => {
+		const project = await example();
+		const before = renderPartPagesSvg(project, 0)[0]!;
+		const sel = { kind: 'chordName', partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0 } as const;
+		expect(moveMarkCommand(project, sel, { dx: 12, dy: -5 })).toBe(true);
+		const after = renderPartPagesSvg(project, 0)[0]!;
+		const [a, b] = [chordTexts(before), chordTexts(after)];
+		expect(b[0]!.x - a[0]!.x).toBeCloseTo(12, 5);
+		expect(b[0]!.y - a[0]!.y).toBeCloseTo(-5, 5);
+		expect(b.slice(1)).toEqual(a.slice(1));
+		expect(digitX(after, '1')).toBe(digitX(before, '1'));
+		// 清除名稱時一併清除位移
+		setEventChordNameCommand(project, { ...sel, kind: 'pitch', pitchIdx: 0 }, '');
+		expect('chordNameOffset' in project.parts[0]!.measures[0]!.voices[0]!.events[0]!).toBe(false);
 	});
 
 	it('有指法、延長記號、跳房與轉調時依序往上排列', async () => {

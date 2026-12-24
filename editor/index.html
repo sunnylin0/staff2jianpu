@@ -335,6 +335,17 @@
       <button id="ctx-insert-btn" type="button" data-ctx-role="pitch" data-ctx-action="insert">插入音符 (Insert)</button>
       <button id="ctx-lyric-btn" type="button">編輯歌詞 (L)</button>
       <button id="ctx-chord-name-btn" type="button">設定和弦名稱（如 Am7）</button>
+      <div class="ctx-row" title="再點一次相同的力度即可移除">
+        <span class="ctx-row-label">力度</span>
+        <button type="button" class="ctx-mini" data-ctx-action="dynamic" data-ctx-arg="pp">pp</button>
+        <button type="button" class="ctx-mini" data-ctx-action="dynamic" data-ctx-arg="p">p</button>
+        <button type="button" class="ctx-mini" data-ctx-action="dynamic" data-ctx-arg="mp">mp</button>
+        <button type="button" class="ctx-mini" data-ctx-action="dynamic" data-ctx-arg="mf">mf</button>
+        <button type="button" class="ctx-mini" data-ctx-action="dynamic" data-ctx-arg="f">f</button>
+        <button type="button" class="ctx-mini" data-ctx-action="dynamic" data-ctx-arg="ff">ff</button>
+        <button type="button" class="ctx-mini" data-ctx-action="dynamic" data-ctx-arg="fp">fp</button>
+        <button type="button" class="ctx-mini" data-ctx-action="dynamic" data-ctx-arg="sfz">sfz</button>
+      </div>
       <button id="ctx-textsize-btn" type="button">調整選取文字字級</button>
       <button id="ctx-delete-btn" type="button">刪除選取元素 (Delete)</button>
       <hr class="ctx-sep" />
@@ -363,6 +374,7 @@
       <hr class="ctx-sep" />
       <button id="ctx-reset-measure-no-btn" type="button" data-ctx-action="measureNoOp" data-ctx-arg="resetOne">重設此小節號位置</button>
       <button id="ctx-reset-all-measure-no-btn" type="button" data-ctx-action="measureNoOp" data-ctx-arg="resetAll">重設全部小節號位置</button>
+      <button id="ctx-reset-mark-btn" type="button">重設此和弦名稱／力度位置</button>
       <button id="ctx-reset-lyric-btn" type="button" data-ctx-action="lyricOp" data-ctx-arg="resetOne">重設此歌詞位置</button>
       <button id="ctx-reset-all-lyric-btn" type="button" data-ctx-action="lyricOp" data-ctx-arg="resetAll">重設全部歌詞位置</button>
     </div>

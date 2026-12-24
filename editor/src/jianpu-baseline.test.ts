@@ -594,3 +594,22 @@ describe('記號的占寬、錯層與縮放', () => {
 		expect(timeSize(large)).toBe(15);
 	});
 });
+
+describe('力度', () => {
+	it('力度文字不影響音符間距與換行', () => {
+		const layout = (withDynamics: boolean): string[] => {
+			const project = makeProject();
+			project.parts.forEach((part) =>
+				part.measures.forEach((m) => {
+					m.dynamics = withDynamics ? ['p', 'pp', 'fp', 'ffff'].map((text, at) => ({ at, text })) : [];
+				}),
+			);
+			const svg = renderPartPagesSvg(project, 0).join('') + renderScorePagesSvg(project).join('');
+			return [...svg.matchAll(/<text x="([^"]+)" y="[^"]+" text-anchor="middle"[^>]*>[0-7]<\/text>/g)].map(
+				(m) => m[1]!,
+			);
+		};
+		expect(layout(true).length).toBeGreaterThan(20);
+		expect(layout(true)).toEqual(layout(false));
+	});
+});

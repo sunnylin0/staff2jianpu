@@ -1,8 +1,13 @@
 /** 和弦名稱（如 `Am7`、`F#m`、`G/B`）的正規化、顯示與 MusicXML 對應。 */
 
-/** 統一升降記號寫法並去除多餘空白；空白內容回傳 `null`。 */
+/** 統一升降記號與空白寫法並去除頭尾空白；中間的空白用來隔開多個和弦，須原樣保留。空白內容回傳 `null`。 */
 export function normalizeChordName(raw: string): string | null {
-	const text = raw.replaceAll('♯', '#').replaceAll('♭', 'b').replace(/\s+/g, ' ').trim();
+	const text = raw
+		.replaceAll('♯', '#')
+		.replaceAll('♭', 'b')
+		.replaceAll('\u3000', '  ')
+		.replace(/\s/g, ' ')
+		.trim();
 	return text || null;
 }
 
@@ -10,8 +15,21 @@ export function normalizeChordName(raw: string): string | null {
 export function formatChordName(name: string): string {
 	return name
 		.replaceAll('#', '♯')
-		.replace(/(^|\/)([A-G])b/g, '$1$2♭')
+		.replace(/(^|[/\s])([A-G])b/g, '$1$2♭')
 		.replace(/b(?=\d)/g, '♭');
+}
+
+/** 將以兩個以上空白隔開的和弦名稱拆開，每段保留後面的空白，相接即為原文。 */
+export function splitChordNames(text: string): string[] {
+	return text.match(/\S(?:.*?\S)??(?: {2,}|$)/g) ?? [];
+}
+
+/** 來源沒有記錄空白時，同一音符上多個和弦名稱之間的間隔。 */
+const DEFAULT_CHORD_GAP = ' '.repeat(8);
+
+/** 將同一音符上的多個和弦名稱接成一段文字，已帶有間隔的段落照原樣相接。 */
+export function joinChordNames(names: readonly string[]): string {
+	return names.reduce((acc, name) => (!acc || acc.endsWith('  ') ? acc : acc + DEFAULT_CHORD_GAP) + name, '');
 }
 
 export interface ChordNameParts {

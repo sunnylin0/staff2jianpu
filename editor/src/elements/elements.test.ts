@@ -5,7 +5,7 @@ import { buildJianpuElements, type JianpuElement, type JianpuSizes } from './jia
 import { MARKS, stackAbove, textMarkParts, type MarkBox } from './marks';
 import { distributeWidths, layoutBeats, measureVoiceWeight, mergedBeatsWidth, naturalWidth } from './spacing';
 
-const SIZES: JianpuSizes = { note: 12.5, chord: 12.5, accidental: 10.5, lyric: 9.5, chordName: 10 };
+const SIZES: JianpuSizes = { note: 12.5, chord: 12.5, accidental: 10.5, lyric: 9.5 };
 const SCALE = { noteScale: 1, lyricSize: 9.5 };
 const NATURAL = [0, 0, 0, 0, 0, 0, 0];
 
@@ -51,7 +51,7 @@ describe('BeatElement 占寬', () => {
 		]);
 		expect(el.extent('note')).toEqual({ left: 10, right: 8 });
 		expect(el.extent('lyric')).toEqual({ left: 20, right: 20 });
-		expect(el.extent('chord')).toEqual({ left: 0, right: 0 });
+		expect(el.extent('above')).toEqual({ left: 0, right: 0 });
 	});
 });
 
@@ -75,7 +75,7 @@ describe('簡譜元素', () => {
 	it('放大音符時，升降記號與附點的占寬一起放大', () => {
 		const sharp = ev('4', { dots: 1, pitches: [{ step: 'C', octave: 4, alter: 1 }] });
 		const [small] = build([sharp]);
-		const [large] = build([sharp], { note: 25, chord: 25, accidental: 21, lyric: 9.5, chordName: 10 });
+		const [large] = build([sharp], { note: 25, chord: 25, accidental: 21, lyric: 9.5 });
 		expect(large!.extent('note').left).toBeCloseTo(small!.extent('note').left * 2);
 		expect(large!.extent('note').right).toBeCloseTo(small!.extent('note').right * 2);
 	});
@@ -268,9 +268,9 @@ describe('連音權重', () => {
 });
 
 describe('記號登記表', () => {
-	it('歌詞與和弦名稱左右都占寬，指法不占寬度', () => {
+	it('歌詞左右都占寬，和弦名稱與指法不占寬度', () => {
 		expect(MARKS.lyric.widthMode).toBe('both');
-		expect(MARKS.chordName.widthMode).toBe('both');
+		expect(MARKS.chordName.widthMode).toBe('none');
 		expect(MARKS.technique.widthMode).toBe('none');
 		const el = new BeatElement(0, 15, textMarkParts('technique', ['輪指'], 8.5));
 		expect(el.parts[0]!.width).toBe(17);
@@ -286,11 +286,11 @@ describe('記號登記表', () => {
 			return voice[1]!.x - voice[0]!.x;
 		};
 		const lyric = textMarkParts('lyric', [wide + wide], 9.5);
-		const chordName = textMarkParts('chordName', [wide + wide], 9.5 / MARKS.chordName.widthRatio);
+		const chordName = textMarkParts('chordName', [wide + wide], 9.5);
 		const accidental = part({ dx: -10, width: 5, widthMode: 'left' });
 		const plain = beats([], []);
-		expect(beats(chordName, chordName)).toBeGreaterThan(plain);
-		expect(beats(lyric, lyric)).toBeCloseTo(beats(chordName, chordName), 5);
+		expect(beats(lyric, lyric)).toBeGreaterThan(plain);
+		expect(beats(chordName, chordName)).toBe(plain);
 
 		const voice = [
 			new BeatElement(0, 15, [part({}), ...lyric]),

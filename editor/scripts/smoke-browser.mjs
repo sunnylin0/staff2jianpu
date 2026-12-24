@@ -91,7 +91,9 @@ function hasLoadedAbcjs(distDir, requestedAssets) {
 	return requestedAssets.some(
 		(r) =>
 			r.path.endsWith('.js') &&
-			readFileSync(path.join(distDir, r.path.slice(MOUNT_PREFIX.length)), 'utf8').includes('noteheads.quarter'),
+			readFileSync(path.join(distDir, r.path.slice(MOUNT_PREFIX.length)), 'utf8').includes(
+				'noteheads.quarter',
+			),
 	);
 }
 
@@ -276,10 +278,7 @@ async function main() {
 		throw new Error('找不到 Chrome 或 Edge 執行檔（可設定環境變數 BROWSER_PATH）');
 	}
 
-	const { server, url, requestedAssets, unexpectedErrors } = await startStaticServer(
-		DIST_DIR,
-		MOUNT_PREFIX,
-	);
+	const { server, url, requestedAssets, unexpectedErrors } = await startStaticServer(DIST_DIR, MOUNT_PREFIX);
 	const tempDir = mkdtempSync(path.join(os.tmpdir(), 'jianpu-e2e-'));
 	let cleanupBrowser = () => {};
 	const probeDir = path.join(tempDir, 'staff-probe');
@@ -382,10 +381,14 @@ async function main() {
 		});
 		await client.send('DOM.setFileInputFiles', { nodeId: inputNode.nodeId, files: [inputFilePath] });
 
-		const svgCount = await waitUntil(async () => {
-			const cnt = await client.eval("document.querySelectorAll('#canvas svg').length");
-			return cnt > 0 ? cnt : 0;
-		}, 15000, 'canvas svg render');
+		const svgCount = await waitUntil(
+			async () => {
+				const cnt = await client.eval("document.querySelectorAll('#canvas svg').length");
+				return cnt > 0 ? cnt : 0;
+			},
+			15000,
+			'canvas svg render',
+		);
 
 		// 3. 驗證總譜切換與動態載入五線譜檢視
 		await client.eval(`(() => {
@@ -393,7 +396,11 @@ async function main() {
 			vm.value = 'score';
 			vm.dispatchEvent(new Event('change'));
 		})()`);
-		await waitUntil(() => client.eval("document.querySelectorAll('#canvas svg').length > 0"), 5000, 'score view');
+		await waitUntil(
+			() => client.eval("document.querySelectorAll('#canvas svg').length > 0"),
+			5000,
+			'score view',
+		);
 
 		if (hasLoadedAbcjs(DIST_DIR, requestedAssets)) {
 			throw new Error('純簡譜操作不應載入 abcjs');
@@ -469,6 +476,61 @@ async function main() {
 			throw new Error(artUiErr);
 		}
 
+		// 3c-2. 以右鍵選單輸入和弦名稱，再以真實滑鼠事件拖動
+		const chordSetup = await client.eval(`(() => {
+			const pitchEl = document.querySelector('#canvas .selectable[data-select-type="pitch"][data-voice="0"]')
+				?? document.querySelector('#canvas .selectable[data-select-type="pitch"]');
+			pitchEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
+			const btn = document.getElementById('ctx-chord-name-btn');
+			if (!btn || btn.disabled) return { error: '右鍵選單無法設定和弦名稱' };
+			const originalPrompt = window.prompt;
+			window.prompt = () => 'Am      D';
+			btn.click();
+			window.prompt = originalPrompt;
+			const dynamicCount = () => document.querySelectorAll('#canvas [data-text-source="dynamics"]').length;
+			const lastNote = [...document.querySelectorAll('#canvas .selectable[data-select-type="pitch"]')].at(-1);
+			const count = dynamicCount();
+			lastNote.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
+			const ffBtn = document.querySelector('[data-ctx-action="dynamic"][data-ctx-arg="ff"]');
+			if (!ffBtn || ffBtn.disabled) return { error: '右鍵選單無法新增力度' };
+			ffBtn.click();
+			if (dynamicCount() !== count + 1) return { error: '點選力度後未繪出' };
+			return document.querySelector('#canvas [data-select-type="chordName"]')
+				? { error: '' }
+				: { error: '設定後未繪出和弦名稱' };
+		})()`);
+		if (chordSetup.error) throw new Error(chordSetup.error);
+		const mouse = (type, x, y) =>
+			client.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: 1, clickCount: 1 });
+		const markBox = (selector) =>
+			client.eval(`(() => {
+				const el = document.querySelector('#canvas ${selector}');
+				if (!el) return null;
+				el.scrollIntoView({ block: 'center' });
+				const r = el.getBoundingClientRect();
+				return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+			})()`);
+		for (const [label, selector] of [
+			['和弦名稱', '[data-select-type="chordName"]'],
+			['力度', '[data-text-source="dynamics"]'],
+		]) {
+			const from = await markBox(selector);
+			if (!from) throw new Error(`找不到可拖動的${label}`);
+			await mouse('mousePressed', from.x, from.y);
+			await mouse('mouseMoved', from.x + 15, from.y - 5);
+			await mouse('mouseMoved', from.x + 30, from.y - 10);
+			await mouse('mouseReleased', from.x + 30, from.y - 10);
+			const to = await client.eval(`(() => {
+				const r = document.querySelector('#canvas ${selector}').getBoundingClientRect();
+				return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+			})()`);
+			if (Math.abs(to.x - from.x - 30) > 2 || Math.abs(to.y - from.y + 10) > 2) {
+				throw new Error(
+					`拖動${label}後的位移不符：${(to.x - from.x).toFixed(1)}, ${(to.y - from.y).toFixed(1)}`,
+				);
+			}
+		}
+
 		// 3d. 每行小節數放不下時顯示提示，減少後提示消失（最小測試檔只有一小節，不適用）
 		if (inputFilePath === realEnc) {
 			const crowdedErr = await client.eval(`(() => {
@@ -502,13 +564,17 @@ async function main() {
 				document.getElementById('export-status').textContent = '';
 				document.getElementById('export-download-btn').click();
 			})()`);
-			const expText = await waitUntil(() => {
-				return client.eval(`(() => {
+			const expText = await waitUntil(
+				() => {
+					return client.eval(`(() => {
 					const s = document.getElementById('export-status')?.textContent || '';
 					if (s.startsWith('已下載：') || s.startsWith('輸出失敗：')) return s;
 					return '';
 				})()`);
-			}, 25000, `${fmt} export`);
+				},
+				25000,
+				`${fmt} export`,
+			);
 			if (!expText.startsWith('已下載：')) {
 				throw new Error(`${fmt.toUpperCase()} 輸出錯誤：${expText}`);
 			}
@@ -528,9 +594,7 @@ async function main() {
 			(r) => r.path.startsWith(`${MOUNT_PREFIX}assets/`) && r.path.endsWith('.wasm') && r.status === 200,
 		);
 		if (!loadedFont || !loadedWasm) {
-			throw new Error(
-				`缺少子路徑字型或 WASM 200 載入紀錄（font=${loadedFont}, wasm=${loadedWasm}）`,
-			);
+			throw new Error(`缺少子路徑字型或 WASM 200 載入紀錄（font=${loadedFont}, wasm=${loadedWasm}）`);
 		}
 
 		// 6. 驗證五線譜轉接模組（abcjs 內部模組）的打包與定位

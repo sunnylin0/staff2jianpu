@@ -1,5 +1,5 @@
 /** 只有同一層的圖形才會互相推開。 */
-export type ElementLayer = 'note' | 'lyric' | 'chord' | 'above';
+export type ElementLayer = 'note' | 'lyric' | 'above';
 
 /** 記號對水平間距的影響（占寬方式）。 */
 export type WidthMode = 'left' | 'right' | 'both' | 'none';

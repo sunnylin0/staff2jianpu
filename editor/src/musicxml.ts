@@ -1,4 +1,11 @@
-import { musicXmlKindToSuffix, normalizeChordName, parseChordName, suffixToMusicXmlKind } from './chord-name';
+import {
+	joinChordNames,
+	musicXmlKindToSuffix,
+	normalizeChordName,
+	parseChordName,
+	splitChordNames,
+	suffixToMusicXmlKind,
+} from './chord-name';
 import { unzipSync } from 'fflate';
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
 import { eventDurationTicks, wholeFractionToDuration } from './theory';
@@ -149,20 +156,40 @@ function parseNoteDuration(
 	return { duration: estimated.duration, dots: estimated.dots, ticks };
 }
 
-/** 將 `<harmony>` 還原成和弦名稱；`<kind text>` 為來源實際顯示的文字，優先採用。 */
+/** 找出指定拍位（四分音符為 1）最接近的非倚音事件索引；距離相同時取前面的。 */
+function eventIndexAtBeat(events: readonly NoteEvent[], beat: number): number {
+	let onset = 0;
+	let best = 0;
+	let bestDistance = Infinity;
+	events.forEach((ev, i) => {
+		if (ev.grace) return;
+		const distance = Math.abs(onset / EXPORT_DIVISIONS - beat);
+		if (distance < bestDistance - 1e-3) {
+			best = i;
+			bestDistance = distance;
+		}
+		onset += noteEventDurationTicks(ev);
+	});
+	return best;
+}
+
+/** 將 `<harmony>` 還原成和弦名稱；`<kind text>` 為來源實際顯示的文字，優先採用；其結尾的空白是到下一個和弦的間隔。 */
 function parseHarmony(node: XmlNode): string | null {
 	const accidental = (alter: string): string => ({ '1': '#', '-1': 'b' })[alter] ?? '';
 	const root = findChild(node, 'root');
 	const kind = findChild(node, 'kind');
-	const suffix = kind?.attrib['text'] ?? musicXmlKindToSuffix(childText(node, 'kind'));
+	const kindText = kind?.attrib['text'] ?? musicXmlKindToSuffix(childText(node, 'kind'));
+	const suffix = kindText.trimEnd();
+	const gap = kindText.slice(suffix.length);
 	const rootStep = root && findChild(root, 'root-step');
 	if (!root || !rootStep) return null;
-	if (rootStep.attrib['text'] === '') return normalizeChordName(suffix);
+	if (rootStep.attrib['text'] === '') return suffix ? suffix + gap : null;
 	const bass = findChild(node, 'bass');
 	const bassText = bass ? `/${childText(bass, 'bass-step')}${accidental(childText(bass, 'bass-alter'))}` : '';
-	return normalizeChordName(
+	const name = normalizeChordName(
 		`${childText(root, 'root-step')}${accidental(childText(root, 'root-alter'))}${suffix}${bassText}`,
 	);
+	return name && name + gap;
 }
 
 function parseLyrics(noteNode: XmlNode): LyricEntry[] {
@@ -274,7 +301,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 	let cursorTicks = 0;
 	let orderSeq = 0;
 	/** 各譜表等待下一個音符的和弦名稱。 */
-	const pendingChordNames = new Map<number, string>();
+	const pendingChordNames = new Map<number, string[]>();
 
 	for (const child of measureNode.children) {
 		if (child.tag === 'attributes') {
@@ -334,7 +361,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 		if (child.tag === 'harmony') {
 			const staffNum = Number.parseInt(childText(child, 'staff') || '1', 10) || 1;
 			const name = parseHarmony(child);
-			if (name && !pendingChordNames.has(staffNum)) pendingChordNames.set(staffNum, name);
+			if (name) pendingChordNames.set(staffNum, [...(pendingChordNames.get(staffNum) ?? []), name]);
 			continue;
 		}
 
@@ -530,9 +557,9 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			tremolo,
 			lyrics: isRest ? [] : parseLyrics(child),
 		});
-		const chordName = pendingChordNames.get(staffNum);
-		if (chordName && !isGrace) {
-			ev.chordName = chordName;
+		const chordNames = pendingChordNames.get(staffNum);
+		if (chordNames && !isGrace) {
+			ev.chordName = joinChordNames(chordNames).trimEnd();
 			pendingChordNames.delete(staffNum);
 		}
 
@@ -685,12 +712,17 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 				}));
 				// 若所有 voice 皆無事件，精簡為單一空 voice
 				const nonEmpty = voices.some((v) => v.events.length > 0);
+				const firstVoice = (nonEmpty ? voices : [voices[0]!])[0]!.events;
+				const anchorToEvent = <T extends { at: number }>(mark: T): T => ({
+					...mark,
+					at: eventIndexAtBeat(firstVoice, mark.at),
+				});
 				partMeasures.push({
 					no: gm.no,
 					multiRest: span > 1 ? span : null,
 					voices: nonEmpty ? voices : [voices[0]!],
-					dynamics: m?.dynamicsByStaff.get(staffNum) ?? [],
-					texts: m?.textsByStaff.get(staffNum) ?? [],
+					dynamics: (m?.dynamicsByStaff.get(staffNum) ?? []).map(anchorToEvent),
+					texts: (m?.textsByStaff.get(staffNum) ?? []).map(anchorToEvent),
 				});
 				mIdx += span;
 			}
@@ -747,14 +779,20 @@ function formatTempoBeatTags(tempo: { beat: string; bpm: number }): string[] {
 	return lines;
 }
 
-function emitHarmonyXml(chordName: string): string[] {
+/** @param offset 與音符起拍的時間差（divisions），用於長音中途換和弦。 */
+function emitHarmonyXml(segment: string, offset: number): string[] {
+	const chordName = segment.trimEnd();
+	// 間隔的空白附在 `<kind text>` 結尾，重新匯入時才能還原
+	const gap = segment.slice(chordName.length);
+	const offsetLines = offset > 0 ? [`  <offset>${offset}</offset>`] : [];
 	const parsed = parseChordName(chordName);
 	if (!parsed) {
 		// 不是以音名開頭（如 N.C.）時，隱藏必填的根音，只保留文字
 		return [
 			'<harmony>',
 			'  <root><root-step text="">C</root-step></root>',
-			`  <kind text="${escapeXml(chordName)}">${chordName === 'N.C.' ? 'none' : 'other'}</kind>`,
+			`  <kind text="${escapeXml(chordName)}${gap}">${chordName === 'N.C.' ? 'none' : 'other'}</kind>`,
+			...offsetLines,
 			'</harmony>',
 		];
 	}
@@ -763,12 +801,12 @@ function emitHarmonyXml(chordName: string): string[] {
 	const lines = [
 		'<harmony>',
 		`  <root><root-step>${root}</root-step>${alterTag('root-alter', rootAlter)}</root>`,
-		`  <kind text="${escapeXml(suffix)}">${suffixToMusicXmlKind(suffix)}</kind>`,
+		`  <kind text="${escapeXml(suffix)}${gap}">${suffixToMusicXmlKind(suffix)}</kind>`,
 	];
 	if (bass) {
 		lines.push(`  <bass><bass-step>${bass.step}</bass-step>${alterTag('bass-alter', bass.alter)}</bass>`);
 	}
-	lines.push('</harmony>');
+	lines.push(...offsetLines, '</harmony>');
 	return lines;
 }
 
@@ -890,6 +928,19 @@ function emitPitchNotesXml(
 	return lines;
 }
 
+/** 輸出符合條件的力度；MusicXML 沒有定義的力度文字會略過。 */
+function emitDynamicsXml(pm: PartMeasure, isIncluded: (at: number) => boolean): string[] {
+	return pm.dynamics.flatMap(({ at, text }) => {
+		const tag = text.trim();
+		if (!isIncluded(at) || !KNOWN_DYNAMICS.has(tag)) return [];
+		return [
+			'      <direction placement="below">',
+			`        <direction-type><dynamics><${tag}/></dynamics></direction-type>`,
+			'      </direction>',
+		];
+	});
+}
+
 /**
  * 將 `JianpuProject` 匯出為標準 MusicXML 3.1 字串。
  * 每個 `Part` 對應一個 `<part>`，保留原譜音高（不受簡譜固定調或 `octaveShift` 影響）、三斜線震音與多段歌詞。
@@ -982,16 +1033,9 @@ export function projectToMusicXml(project: JianpuProject): string {
 			}
 
 			if (pm) {
-				for (const dyn of pm.dynamics) {
-					const dynTag = dyn.text.trim();
-					if (KNOWN_DYNAMICS.has(dynTag)) {
-						lines.push(
-							'      <direction placement="below">',
-							`        <direction-type><dynamics><${dynTag}/></dynamics></direction-type>`,
-							'      </direction>',
-						);
-					}
-				}
+				// 沒有對應音符的力度（如數小節休止）寫在小節開頭，其餘寫在所屬音符之前
+				const eventCount = multiRestRemaining > 0 ? 0 : (pm.voices[0]?.events.length ?? 0);
+				lines.push(...emitDynamicsXml(pm, (at) => at >= eventCount));
 			}
 
 			const voices = pm?.voices ?? [];
@@ -1025,8 +1069,14 @@ export function projectToMusicXml(project: JianpuProject): string {
 						const ev = events[eIdx]!;
 						const ticks = noteEventDurationTicks(ev);
 						voiceTicks += ticks;
+						if (pm && vIdx === 0) lines.push(...emitDynamicsXml(pm, (at) => at === eIdx));
 						if (ev.chordName && !ev.grace) {
-							for (const hLine of emitHarmonyXml(ev.chordName)) lines.push(`      ${hLine}`);
+							const segments = splitChordNames(ev.chordName);
+							segments.forEach((segment, i) => {
+								// 空白只代表畫面位置，時間以音符長度平均分配
+								const offset = Math.round((ticks * i) / segments.length);
+								for (const hLine of emitHarmonyXml(segment, offset)) lines.push(`      ${hLine}`);
+							});
 						}
 						for (const nLine of emitPitchNotesXml(
 							ev,

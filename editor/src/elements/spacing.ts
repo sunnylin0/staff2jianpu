@@ -14,7 +14,7 @@ export interface SpacingScale {
 }
 
 /** 文字可能跨過中間拍點的圖層，直接限制前後兩個有文字的拍點。 */
-const TEXT_LAYERS: readonly ElementLayer[] = ['lyric', 'chord'];
+const TEXT_LAYERS: readonly ElementLayer[] = ['lyric'];
 
 const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
 

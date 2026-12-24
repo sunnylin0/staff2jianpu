@@ -46,6 +46,7 @@ export function createNoteEvent(partial: Partial<NoteEvent> & { type: NoteEvent[
 	};
 	if (partial.beam !== undefined) ev.beam = partial.beam;
 	if (partial.chordName) ev.chordName = partial.chordName;
+	if (partial.chordNameOffset) ev.chordNameOffset = partial.chordNameOffset;
 	return ev;
 }
 

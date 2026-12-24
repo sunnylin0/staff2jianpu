@@ -13,8 +13,8 @@ interface MarkDefinition {
 
 export const MARKS = {
 	lyric: { layer: 'lyric', widthMode: 'both', side: 'below', widthRatio: 1 },
-	// 粗體大寫字母比估計值寬
-	chordName: { layer: 'chord', widthMode: 'both', side: 'above', widthRatio: 1.2 },
+	// 粗體大寫字母比估計值寬；不推動音符，重疊時由使用者拖開
+	chordName: { layer: 'above', widthMode: 'none', side: 'above', widthRatio: 1.2 },
 	technique: { layer: 'above', widthMode: 'none', side: 'above', widthRatio: 1 },
 } as const satisfies Record<string, MarkDefinition>;
 

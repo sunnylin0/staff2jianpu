@@ -1,5 +1,4 @@
 /** 將簡譜事件轉成共用的拍點元素；各圖形的占寬都在這裡以資料登記。 */
-import { formatChordName } from '../chord-name';
 import { DEFAULT_ACCIDENTAL_SIZE, DEFAULT_NOTE_SIZE } from '../styles';
 import { eventQuarterBeats, pitchToJianpu } from '../theory';
 import type { DurationValue, NoteEvent, Part } from '../types';
@@ -31,7 +30,6 @@ export interface JianpuSizes {
 	chord: number;
 	accidental: number;
 	lyric: number;
-	chordName: number;
 }
 
 /** 簡譜的拍點元素：數字、延長線、休止 `0`、倚音或數小節休止。 */
@@ -166,7 +164,7 @@ function trailingDotPart(noteSize: number): ElementPart {
 /**
  * 將單一聲部的事件轉成依序排列的簡譜元素；延長線與長休止的 `0` 每拍各為一個元素。
  *
- * @param sizes 各類字級；歌詞與和弦名稱的圖形只在對應的 `include` 參數為真時建立
+ * @param sizes 各類字級；`lyric` 圖形只在 `includeLyrics` 時建立
  */
 export function buildJianpuElements(
 	events: NoteEvent[],
@@ -175,7 +173,6 @@ export function buildJianpuElements(
 	keyScaleAlter: number[],
 	sizes: JianpuSizes,
 	includeLyrics = true,
-	includeChordNames = true,
 ): JianpuElement[] {
 	const elements: JianpuElement[] = [];
 	const prevAccByPitch = new Map<string, number>();
@@ -214,10 +211,6 @@ export function buildJianpuElements(
 		// 每拍一格；連音或複附點不足整拍時平均分配，不超過下一個音的起拍
 		const cellTicks = Math.min(TICKS_PER_QUARTER, ticks / (dashes + 1));
 		const weightScale = tupletWeightScale(event, dashes + 1);
-		const chordName =
-			includeChordNames && event.chordName
-				? textMarkParts('chordName', [formatChordName(event.chordName)], sizes.chordName)
-				: [];
 		const lyrics = includeLyrics
 			? textMarkParts('lyric', event.lyrics.map(formatLyricDisplayText), sizes.lyric)
 			: [];
@@ -228,7 +221,7 @@ export function buildJianpuElements(
 						kind: 'rest0',
 						onset: onset + i * cellTicks,
 						weight: 15 * weightScale,
-						parts: i === 0 ? [...digitParts, ...lyrics, ...chordName] : digitParts,
+						parts: i === 0 ? [...digitParts, ...lyrics] : digitParts,
 						event,
 						eventIndex,
 					}),
@@ -236,7 +229,7 @@ export function buildJianpuElements(
 			}
 		} else {
 			const isLong = event.duration === '1' || event.duration === '2';
-			const parts = [...(event.pitches.length > 1 ? chordParts : digitParts), ...lyrics, ...chordName];
+			const parts = [...(event.pitches.length > 1 ? chordParts : digitParts), ...lyrics];
 			parts.push(...textMarkParts('technique', event.techniques, techniqueMetrics(sizes.note).size));
 			if (event.dots > 0 && !isLong) parts.push(trailingDotPart(sizes.note));
 			if (hasAccidental) parts.push(accidentalPart(sizes.note, sizes.accidental));

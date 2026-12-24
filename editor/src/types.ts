@@ -44,8 +44,10 @@ export interface NoteEvent {
 	tremolo: number;
 	techniques: string[];
 	lyrics: LyricEntry[];
-	/** 起拍處的和弦名稱，如 `Am7`；升降記號以 `#`、`b` 儲存。 */
+	/** 和弦名稱，如 `Am7`；升降記號以 `#`、`b` 儲存，長音中途換和弦時以多個空白隔開（`Am      D`）。 */
 	chordName?: string;
+	/** 使用者拖動和弦名稱後，相對預設位置的偏移。 */
+	chordNameOffset?: Offset2D;
 	grace: boolean;
 	beam?: 'auto' | 'break' | 'join';
 }
@@ -71,7 +73,8 @@ export interface PartMeasure {
 	no: number;
 	multiRest: number | null;
 	voices: Array<{ events: NoteEvent[] }>;
-	dynamics: Array<{ at: number; text: string; size?: number | null }>;
+	/** `at` 為第一聲部的音符索引；`offset` 為使用者拖動後，相對預設位置的偏移。 */
+	dynamics: Array<{ at: number; text: string; size?: number | null; offset?: Offset2D }>;
 	texts: Array<{ at: number; text: string; class?: string; size?: number | null }>;
 	sysBreak?: boolean;
 	manualBreak?: boolean;
