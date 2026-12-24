@@ -1,4 +1,6 @@
 .vs/
+.vscode/
+
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -13,3 +15,12 @@ dist/
 待轉換/*.pdf
 !待轉換/.gitkeep
 musicnote/
+
+
+# CodeGraph 本機索引（可用 codegraph init 重建）
+.codegraph/
+
+# Claude Code 個人設定
+.claude/settings.local.json
+CLAUDE.local.md
+.claude/worktrees/

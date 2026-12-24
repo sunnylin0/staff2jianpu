@@ -1,5 +1,10 @@
 # staff2jianpu Agent 導航
 
+## 程式碼查找：請使用 CodeGraph
+- 定位符號、追查呼叫鏈、修改前評估影響範圍時，優先用 MCP `codegraph_explore`（`projectPath` 帶 repo 根目錄），或執行 `codegraph explore "<符號或問題>"`；查純文字、文件或設定內容才用 grep
+- 索引位於 `.codegraph/`，資料庫不入版控；新 clone 若無索引，先在根目錄執行 `codegraph init`
+- 用 `codegraph status` 查看索引是否為最新，過期時執行 `codegraph sync`
+
 ## 檢查與環境慣例
 - Python：`ruff check .`、`mypy staff2jianpu server.py`、`pytest`（依賴 `musicnote/` 內測試譜，無檔時自動 skip）
 - 前端：**所有 `pnpm` 指令在 repo 根目錄執行**（`package.json` 位於根目錄）；完整驗證跑 `pnpm run check`（自動修整格式跑 `pnpm run fix`）
