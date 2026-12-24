@@ -6,7 +6,7 @@ import {
 	UNDERLINE_MAP,
 	type JianpuSizes,
 } from './elements/jianpu-builder';
-import { layoutBeats, measureVoiceWeight, naturalWidth } from './elements/spacing';
+import { layoutBeats, measureVoiceWeight, mergedBeatsWidth, naturalWidth } from './elements/spacing';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
 import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
 import {
@@ -71,6 +71,8 @@ interface MeasureSlot {
 	weight: number;
 	rhythmWeight: number;
 	lyricWeight: number;
+	/** `weight` 中屬於小節開頭標示（轉調、拍號、反覆記號）的部分。 */
+	headerWeight: number;
 	inlineKeyLabel: string | null;
 	inlineTimeChange: boolean;
 	midLineRepeatStart: boolean;
@@ -170,11 +172,11 @@ function createMeasureSlot(
 	);
 	const totalWeight = Math.max(...voiceWeights.map((w) => w.total));
 	const lyricWeight = Math.max(...voiceWeights.map((w) => w.lyric));
-	const extraWeight =
+	const headerWeight =
 		(inlineKeyLabel ? 36 : 0) +
 		(inlineTimeChange ? 12 : 0) +
 		(globalMeasure.barLeft === 'repeatStart' ? 8 : 0);
-	const weight = 8 + extraWeight + totalWeight;
+	const weight = 8 + headerWeight + totalWeight;
 	const rhythmWeight = Math.max(8, weight - lyricWeight);
 	return {
 		globalMeasure,
@@ -183,6 +185,7 @@ function createMeasureSlot(
 		weight,
 		rhythmWeight,
 		lyricWeight,
+		headerWeight,
 		inlineKeyLabel,
 		inlineTimeChange,
 		midLineRepeatStart: false,
@@ -801,6 +804,7 @@ interface RenderMeasureSlotContext {
 	measureX0: number;
 	measureWidth: number;
 	unit: number;
+	beats: MeasureBeatLayout;
 	lineY: number;
 	lineHeight: number;
 	baselineY: number;
@@ -816,6 +820,14 @@ interface RenderMeasureSlotContext {
 	pendingTieByPartVoice: Map<string, string>;
 	autoTieSeqRef: { val: number };
 	els: string[];
+}
+
+/** 一個小節的內容區與拍點，總譜中由所有分部共用。 */
+interface MeasureBeatLayout {
+	contentX: number;
+	contentWidth: number;
+	/** 每單位時值權重對應的寬度。 */
+	beatUnit: number;
 }
 
 interface MeasureNoteScales {
@@ -837,6 +849,41 @@ function renderRestZeroText(centerX: number, baselineY: number, noteStyle: Eleme
 	return `<text x="${centerX.toFixed(1)}" y="${baselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(noteStyle)}>0</text>`;
 }
 
+/** 小節開頭標示占用的寬度，須與 `renderMeasureSlotHeader` 的繪製位置一致。 */
+function measureHeaderWidth(slot: MeasureSlot, unit: number): number {
+	return (
+		(4 +
+			(slot.midLineRepeatStart ? 8 : 0) +
+			(slot.inlineKeyLabel ? 34 : 0) +
+			(slot.inlineTimeChange ? 11 : 0)) *
+		unit
+	);
+}
+
+/**
+ * 計算一個小節的拍點，並寫入各元素的 `x`。
+ *
+ * @param slots 同一小節的所有分部；分譜只傳一個，總譜傳入全部分部才會上下對齊
+ */
+function layoutMeasureBeats(
+	slots: readonly MeasureSlot[],
+	measureX0: number,
+	measureWidth: number,
+	unit: number,
+	st: ResolvedStyles,
+): MeasureBeatLayout {
+	const headerWidth = Math.max(...slots.map((slot) => measureHeaderWidth(slot, unit)));
+	const contentX = measureX0 + headerWidth;
+	const contentWidth = Math.max(12, measureWidth - headerWidth - 4 * unit);
+	const beatUnit = layoutBeats(
+		slots.flatMap((slot) => slot.voiceElements),
+		contentX,
+		contentWidth,
+		{ noteScale: st.note.size / DEFAULT_NOTE_SIZE, lyricSize: st.lyric.size },
+	);
+	return { contentX, contentWidth, beatUnit };
+}
+
 /**
  * 繪製單一小節左側標頭元素（段落標題、跳房線與數字、行中反覆線、段落內嵌調號與拍號變更），
  * 並計算後續聲部音符群組的水平起始位移量。
@@ -846,11 +893,7 @@ function renderRestZeroText(centerX: number, baselineY: number, noteStyle: Eleme
  * @param noteScale 音符字級縮放比例
  * @returns 聲部音符區的起始 X 位移量（相對於 `measureX0`）
  */
-function renderMeasureSlotHeader(
-	ctx: RenderMeasureSlotContext,
-	measureNo: number,
-	noteScale: number,
-): number {
+function renderMeasureSlotHeader(ctx: RenderMeasureSlotContext, measureNo: number, noteScale: number): void {
 	const {
 		slot,
 		part,
@@ -929,9 +972,7 @@ function renderMeasureSlotHeader(
 		els.push(
 			`<text x="${(tsX + 3.5).toFixed(1)}" y="${(baselineY + 4).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">${slot.globalMeasure.time[1]}</text>`,
 		);
-		contentOffset += 11 * unit;
 	}
-	return contentOffset;
 }
 
 /**
@@ -1571,7 +1612,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		st,
 		measureX0,
 		measureWidth,
-		unit,
+		beats,
 		lineY,
 		lineHeight,
 		baselineY,
@@ -1620,15 +1661,8 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		`<rect x="${measureX0.toFixed(1)}" y="${hitTop.toFixed(1)}" width="${measureWidth.toFixed(1)}" height="${hitHeight.toFixed(1)}" ${rectFillAttr} />`,
 	);
 
-	const contentOffset = renderMeasureSlotHeader(ctx, measureNo, noteScale);
+	renderMeasureSlotHeader(ctx, measureNo, noteScale);
 
-	const contentX = measureX0 + contentOffset;
-	const contentWidth = Math.max(12, measureWidth - contentOffset - 4 * unit);
-	// 所有聲部一起計算拍點，同一起拍才會上下對齊
-	const beatUnit = layoutBeats(slot.voiceElements, contentX, contentWidth, {
-		noteScale,
-		lyricSize: st.lyric.size,
-	});
 	const eventCenterXByIdx = new Map<number, number>();
 	let maxSlotBottomY = baselineY + 8 * noteScale;
 
@@ -1640,9 +1674,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 			partIndex,
 			measureNo,
 			effectiveKey,
-			contentX,
-			contentWidth,
-			beatUnit,
+			...beats,
 			rowBaselineY: baselineY + voiceIdx * voiceGap,
 			pageIdx,
 			lineIdx,
@@ -2170,6 +2202,7 @@ export function renderPartPagesSvg(
 					measureX0: cursorX,
 					measureWidth,
 					unit,
+					beats: layoutMeasureBeats([slot], cursorX, measureWidth, unit, st),
 					lineY,
 					lineHeight: line.lineHeight,
 					baselineY,
@@ -2228,13 +2261,19 @@ export function renderPartPagesSvg(
  *
  * @param expandedByPart 已展開數小節休止的總譜分部陣列
  * @param measureCount 全曲總小節數
+ * @param noteScale 音符縮放比例
+ * @param lyricSize 歌詞字級
  * @returns 各小節彙總排版指標陣列
  */
 function collectSyncMeasureMetrics(
 	expandedByPart: ExpandedScorePart[],
 	measureCount: number,
+	noteScale: number,
+	lyricSize: number,
 ): SyncMeasureMetric[] {
 	return Array.from({ length: measureCount }, (_, mIdx) => {
+		// 小節開頭標示由所有分部共用寬度，與內容分開取最大值再相加
+		const maxHeader = Math.max(...expandedByPart.map((row) => row.slots[mIdx]!.headerWeight));
 		let maxWeight = 16;
 		let maxRhythm = 16;
 		let maxLyric = 0;
@@ -2244,14 +2283,23 @@ function collectSyncMeasureMetrics(
 		let hasSysBreak = false;
 		for (const row of expandedByPart) {
 			const s = row.slots[mIdx]!;
-			if (s.weight > maxWeight) maxWeight = s.weight;
-			if (s.rhythmWeight > maxRhythm) maxRhythm = s.rhythmWeight;
+			const sharedHeader = maxHeader - s.headerWeight;
+			maxWeight = Math.max(maxWeight, s.weight + sharedHeader);
+			maxRhythm = Math.max(maxRhythm, s.rhythmWeight + sharedHeader);
 			if (s.lyricWeight > maxLyric) maxLyric = s.lyricWeight;
 			if (s.partMeasure.pageBreak) hasPageBreak = true;
 			if (s.partMeasure.manualBreak === true) hasManualTrue = true;
 			if (s.partMeasure.manualBreak !== false) allManualFalse = false;
 			if (s.partMeasure.sysBreak) hasSysBreak = true;
 		}
+		// 各分部節奏交錯時，合併後的拍點需要比任一分部單獨更寬
+		const mergedWidth = mergedBeatsWidth(
+			expandedByPart.flatMap((row) => row.slots[mIdx]!.voiceElements),
+			noteScale,
+			{ noteScale, lyricSize },
+		);
+		maxWeight = Math.max(maxWeight, 8 + maxHeader + mergedWidth / noteScale);
+		maxRhythm = Math.max(maxRhythm, 8 + maxHeader + (mergedWidth - maxLyric) / noteScale);
 		return {
 			mIdx,
 			weight: maxWeight,
@@ -2353,6 +2401,8 @@ function renderScorePartRow(params: {
 	pageIdx: number;
 	sysIdx: number;
 	unit: number;
+	/** 每個小節一份，由所有分部共用。 */
+	beatLayouts: MeasureBeatLayout[];
 	staffStartX: number;
 	marginLeft: number;
 	labelSize: number;
@@ -2371,6 +2421,7 @@ function renderScorePartRow(params: {
 		pageIdx,
 		sysIdx,
 		unit,
+		beatLayouts,
 		staffStartX,
 		marginLeft,
 		labelSize,
@@ -2406,7 +2457,7 @@ function renderScorePartRow(params: {
 	);
 
 	let cursorX = staffStartX;
-	for (const slot of line.slots) {
+	for (const [slotIdx, slot] of line.slots.entries()) {
 		const measureWidth = slot.weight * unit;
 		renderMeasureSlotBody({
 			project,
@@ -2418,6 +2469,7 @@ function renderScorePartRow(params: {
 			measureX0: cursorX,
 			measureWidth,
 			unit,
+			beats: beatLayouts[slotIdx]!,
 			lineY: rY,
 			lineHeight: line.lineHeight,
 			baselineY,
@@ -2509,9 +2561,13 @@ function renderScoreSystem(params: {
 	els.push(
 		`<line x1="${(staffStartX - 6).toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${(staffStartX - 6).toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#111" stroke-width="1.4" />`,
 	);
+	const beatLayouts: MeasureBeatLayout[] = [];
 	let barCursorX = staffStartX;
 	for (let cIdx = 0; cIdx < sys.columnWeights.length; cIdx++) {
-		barCursorX += sys.columnWeights[cIdx]! * unit;
+		const measureWidth = sys.columnWeights[cIdx]! * unit;
+		const slots = sys.rows.map((row) => row.line.slots[cIdx]!);
+		beatLayouts.push(layoutMeasureBeats(slots, barCursorX, measureWidth, unit, st));
+		barCursorX += measureWidth;
 		if (sys.rows.length > 1) {
 			els.push(
 				`<line x1="${barCursorX.toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${barCursorX.toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#999" stroke-width="0.45" />`,
@@ -2527,6 +2583,7 @@ function renderScoreSystem(params: {
 			pageIdx,
 			sysIdx,
 			unit,
+			beatLayouts,
 			staffStartX,
 			marginLeft,
 			labelSize,
@@ -2579,7 +2636,12 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		slots: buildExpandedScoreSlots(project.global.measures, part, jianpuSizes(st)),
 	}));
 
-	const syncMeasureMetrics = collectSyncMeasureMetrics(expandedByPart, project.global.measures.length);
+	const syncMeasureMetrics = collectSyncMeasureMetrics(
+		expandedByPart,
+		project.global.measures.length,
+		noteScale,
+		st.lyric.size,
+	);
 	const systems = buildScoreSystems(expandedByPart, syncMeasureMetrics, usableWidth, noteScale, st, lyCfg);
 	const pagedSystems = paginateByHeight(
 		systems,

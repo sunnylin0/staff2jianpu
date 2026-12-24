@@ -189,3 +189,129 @@ describe('分譜多聲部對齊', () => {
 		expect(curves.some((c) => Math.abs((Number(c[1]) + Number(c[2])) / 2 - middle) < 1)).toBe(true);
 	});
 });
+
+describe('總譜拍點對齊', () => {
+	/** 取出總譜中指定分部、小節、聲部、事件的第一個數字位置。 */
+	const pitchX = (svg: string, part: number, no: number, voice: number, event: number): number => {
+		const row = svg.indexOf(`<g class="score-part-row" data-part-idx="${part}"`);
+		const body = svg.slice(row, svg.indexOf('<g class="score-part-row"', row + 1) >>> 0);
+		const tag = new RegExp(
+			`data-measure-no="${no}" data-voice-idx="${voice}" data-event-idx="${event}"[^>]*>\\s*<text x="([^"]+)"`,
+		);
+		return Number(tag.exec(body)?.[1]);
+	};
+
+	/** 建立只有指定小節內容的多分部專案。 */
+	function scoreProject(parts: PartMeasure[][], measureCount: number): JianpuProject {
+		const project = makeProject();
+		const template = project.parts[0]!;
+		project.global.measures = Array.from({ length: measureCount }, (_, i) => ({
+			...project.global.measures[0]!,
+			no: i + 1,
+			key: 0,
+		}));
+		project.parts = parts.map((measures, i) => ({ ...template, id: `s${i}`, name: `分部${i}`, measures }));
+		project.layout = { ...project.layout, lineBreakMode: 'fixed', barsPerLine: 3 };
+		return project;
+	}
+	const quarters = (extra: Partial<NoteEvent> = {}): NoteEvent[] =>
+		(['C', 'D', 'E', 'F'] as const).map((step) => note(step, '4', extra));
+
+	it('節奏不同、多聲部與展開休止的分部，同一起拍對齊', () => {
+		const eighths = (['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'] as const).map((step) => note(step, '8'));
+		const sixteenths = Array.from({ length: 4 }, () => note('G', '16'));
+		const project = scoreProject(
+			[
+				[measure(1, [quarters()]), measure(2, [quarters()]), measure(3, [quarters()])],
+				[measure(1, [eighths, quarters()]), measure(2, [[...sixteenths, note('G', '4'), note('G', '2')]])],
+				[
+					measure(1, [
+						[
+							note('E', '8', triplet),
+							note('F', '8', triplet),
+							note('G', '8', triplet),
+							note('A', '2', { dots: 1 }),
+						],
+					]),
+					measure(2, [[]], { multiRest: 2 }),
+				],
+			],
+			3,
+		);
+		const svg = renderScorePagesSvg(project).join('');
+		const aligned = (no: number, ...refs: [part: number, voice: number, event: number][]): void => {
+			const xs = refs.map(([part, voice, event]) => pitchX(svg, part, no, voice, event));
+			expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(0.1);
+		};
+		aligned(1, [0, 0, 0], [1, 0, 0], [1, 1, 0], [2, 0, 0]);
+		aligned(1, [0, 0, 1], [1, 0, 2], [1, 1, 1], [2, 0, 3]);
+		aligned(1, [0, 0, 3], [1, 0, 6], [1, 1, 3]);
+		aligned(2, [0, 0, 0], [1, 0, 0], [2, 0, 0]);
+		aligned(2, [0, 0, 1], [1, 0, 4]);
+		aligned(3, [0, 0, 0], [2, 0, 0]);
+	});
+
+	it('只有部分分部有歌詞或升降記號時仍對齊，且音符不重疊', () => {
+		const sung = quarters().map((event, i) => ({ ...event, ...lyric(['春天', '風', '吹過來', '了'][i]!) }));
+		const project = scoreProject(
+			[[measure(1, [sung])], [measure(1, [quarters(sharp('F'))])], [measure(1, [quarters()])]],
+			1,
+		);
+		const svg = renderScorePagesSvg(project).join('');
+		for (const event of [0, 1, 2, 3]) {
+			const xs = [0, 1, 2].map((part) => pitchX(svg, part, 1, 0, event));
+			expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(0.1);
+			if (event > 0) expect(xs[0]! - pitchX(svg, 0, 1, 0, event - 1)).toBeGreaterThan(12);
+		}
+	});
+
+	it('各分部節奏交錯時小節加寬，不把其他分部的音符擠到相碰', () => {
+		// 取自《繁花》第 59 小節：上行前兩拍密集，下行後兩拍有降記號
+		const flat = (step: PitchStep): Partial<NoteEvent> => ({ pitches: [{ step, octave: 4, alter: -1 }] });
+		const upper = [
+			...(['G', 'A', 'G', 'E'] as const).map((step) => note(step, '8')),
+			note('E', '4', { dots: 1 }),
+			note('D', '16'),
+			note('C', '16'),
+		];
+		const lower = [
+			note('A', '4', flat('A')),
+			rest('4'),
+			rest('8'),
+			note('C', '16'),
+			note('B', '16', flat('B')),
+			note('A', '8', flat('A')),
+			note('F', '8'),
+		];
+		const numbers = [1, 2, 3, 4, 5, 6];
+		const project = scoreProject(
+			[numbers.map((no) => measure(no, [upper])), numbers.map((no) => measure(no, [lower]))],
+			numbers.length,
+		);
+		project.layout = { ...project.layout, lineBreakMode: 'auto' };
+		const svg = renderScorePagesSvg(project).join('');
+		// 數字寬約為字級的 0.55 倍
+		for (const event of [1, 2, 3, 4]) {
+			expect(pitchX(svg, 0, 1, 0, event) - pitchX(svg, 0, 1, 0, event - 1)).toBeGreaterThan(12.5 * 0.55 + 1);
+		}
+	});
+
+	it('只有一個分部在小節中間轉調時，第一拍仍對齊', () => {
+		const measures = (): PartMeasure[] => [measure(1, [quarters()]), measure(2, [quarters()])];
+		const project = scoreProject([measures(), measures()], 2);
+		const plain = renderScorePagesSvg(project).join('');
+		project.parts[1]!.jianpuKey = [
+			{ from: 1, mode: 'follow' },
+			{ from: 2, mode: 'fixed', key: -1 },
+		];
+		const svg = renderScorePagesSvg(project).join('');
+		expect(svg).toContain('‖ 1 =');
+		for (const event of [0, 3]) {
+			expect(Math.abs(pitchX(svg, 0, 2, 0, event) - pitchX(svg, 1, 2, 0, event))).toBeLessThanOrEqual(0.1);
+		}
+		// 標示占用的寬度由整個小節分擔，不壓縮沒有標示的分部
+		const span = (text: string): number => pitchX(text, 0, 2, 0, 3) - pitchX(text, 0, 2, 0, 0);
+		const other = (text: string): number => pitchX(text, 0, 1, 0, 3) - pitchX(text, 0, 1, 0, 0);
+		expect(span(svg) / other(svg)).toBeCloseTo(span(plain) / other(plain), 1);
+	});
+});

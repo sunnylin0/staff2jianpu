@@ -215,6 +215,37 @@ export function naturalWidth(el: BeatElement, unit: number): number {
 	return marginOf(el, 'left', 'width') + el.weight * unit + marginOf(el, 'right', 'width');
 }
 
+/** 建立拍點與距離限制，回傳指定單位寬下的位置與總寬。 */
+function createBeatSolver(
+	voices: ReadonlyArray<readonly BeatElement[]>,
+	scale: SpacingScale,
+): { columns: BeatColumn[]; solve: (unit: number) => { xs: number[]; end: number } } {
+	const columns = mergeColumns(voices);
+	const columnOf = new Map(columns.flatMap((column, i) => column.elements.map((el) => [el, i] as const)));
+	const endRules = voices.flatMap((voice) => addVoiceRules(voice, columns, columnOf, scale));
+	addCrossVoiceRules(voices, columns, columnOf);
+
+	const farthest = (rules: DistanceRule[], xs: number[], unit: number): number =>
+		Math.max(
+			...rules.map((r) => (r.from < 0 ? 0 : xs[r.from]!) + Math.max(r.fixed + r.weight * unit, r.min)),
+		);
+	const solve = (unit: number): { xs: number[]; end: number } => {
+		const xs: number[] = [];
+		for (const column of columns) xs.push(farthest(column.rules, xs, unit));
+		return { xs, end: columns.length > 0 ? farthest(endRules, xs, unit) : 0 };
+	};
+	return { columns, solve };
+}
+
+/** 所有聲部的拍點合併後，以指定單位寬排開所需的總寬；節奏互相交錯時會大於任一聲部單獨所需。 */
+export function mergedBeatsWidth(
+	voices: ReadonlyArray<readonly BeatElement[]>,
+	unit: number,
+	scale: SpacingScale,
+): number {
+	return createBeatSolver(voices, scale).solve(unit).end;
+}
+
 /**
  * 計算小節內所有聲部共用的拍點，並把中心位置寫入各元素的 `x`；同一起拍的 `x` 必定相同。
  *
@@ -232,21 +263,8 @@ export function layoutBeats(
 	width: number,
 	scale: SpacingScale,
 ): number {
-	const columns = mergeColumns(voices);
+	const { columns, solve } = createBeatSolver(voices, scale);
 	if (columns.length === 0) return 0;
-	const columnOf = new Map(columns.flatMap((column, i) => column.elements.map((el) => [el, i] as const)));
-	const endRules = voices.flatMap((voice) => addVoiceRules(voice, columns, columnOf, scale));
-	addCrossVoiceRules(voices, columns, columnOf);
-
-	const farthest = (rules: DistanceRule[], xs: number[], unit: number): number =>
-		Math.max(
-			...rules.map((r) => (r.from < 0 ? 0 : xs[r.from]!) + Math.max(r.fixed + r.weight * unit, r.min)),
-		);
-	const solve = (unit: number): { xs: number[]; end: number } => {
-		const xs: number[] = [];
-		for (const column of columns) xs.push(farthest(column.rules, xs, unit));
-		return { xs, end: farthest(endRules, xs, unit) };
-	};
 
 	let unit = 0;
 	let result = solve(0);
