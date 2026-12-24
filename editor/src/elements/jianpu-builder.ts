@@ -109,6 +109,33 @@ function noteWeight(ev: NoteEvent): number {
 	return underlines === 2 ? 9.8 : 8.6;
 }
 
+/** 各時值（四分音符拍數）的權重，與 `noteWeight` 一致；超過一拍的部分含延長線。 */
+const WEIGHT_BY_BEATS: ReadonlyArray<readonly [beats: number, weight: number]> = [
+	[0.125, 8.6],
+	[0.25, 9.8],
+	[0.5, 11.5],
+	[1, 15],
+	[1.5, 19],
+	[2, 29],
+];
+
+/** 以時值的對數內插權重；短於三十二分者不再縮小，否則容不下數字。 */
+function weightForBeats(beats: number): number {
+	const upper = WEIGHT_BY_BEATS.findIndex(([limit]) => beats <= limit);
+	if (upper === 0) return WEIGHT_BY_BEATS[0]![1];
+	const [b1, w1] = WEIGHT_BY_BEATS.at(upper === -1 ? -1 : upper)!;
+	if (upper === -1) return w1;
+	const [b0, w0] = WEIGHT_BY_BEATS[upper - 1]!;
+	return w0 + (w1 - w0) * (Math.log2(beats / b0) / Math.log2(b1 / b0));
+}
+
+/** 連音相對於記譜時值的權重倍率；非連音固定為 1。 */
+function tupletWeightScale(ev: NoteEvent, cells: number): number {
+	if (!ev.tuplet) return 1;
+	const notated = eventQuarterBeats({ ...ev, tuplet: null }) / cells;
+	return weightForBeats(eventQuarterBeats(ev) / cells) / weightForBeats(notated);
+}
+
 /** 以拍點為中心、左右對稱的圖形。 */
 function centeredPart(kind: string, half: number, layer: ElementPart['layer'] = 'note'): ElementPart {
 	return { kind, dx: -half, width: half * 2, widthMode: 'both', layer };
@@ -190,6 +217,7 @@ export function buildJianpuElements(
 		const dashes = dashCount(event.duration, event.dots);
 		// 每拍一格；連音或複附點不足整拍時平均分配，不超過下一個音的起拍
 		const cellTicks = Math.min(TICKS_PER_QUARTER, ticks / (dashes + 1));
+		const weightScale = tupletWeightScale(event, dashes + 1);
 		const lyrics = includeLyrics ? lyricParts(event, sizes.lyric) : [];
 		if (event.type === 'rest' && (event.duration === '1' || event.duration === '2')) {
 			for (let i = 0; i <= dashes; i += 1) {
@@ -197,7 +225,7 @@ export function buildJianpuElements(
 					new JianpuElement({
 						kind: 'rest0',
 						onset: onset + i * cellTicks,
-						weight: 15,
+						weight: 15 * weightScale,
 						parts: i === 0 ? [...digitParts, ...lyrics] : digitParts,
 						event,
 						eventIndex,
@@ -210,14 +238,21 @@ export function buildJianpuElements(
 			if (event.dots > 0 && !isLong) parts.push(trailingDotPart(sizes.note));
 			if (hasAccidental) parts.push(accidentalPart(sizes.note, sizes.accidental));
 			elements.push(
-				new JianpuElement({ kind: 'note', onset, weight: noteWeight(event), parts, event, eventIndex }),
+				new JianpuElement({
+					kind: 'note',
+					onset,
+					weight: noteWeight(event) * weightScale,
+					parts,
+					event,
+					eventIndex,
+				}),
 			);
 			for (let i = 1; i <= dashes; i += 1) {
 				elements.push(
 					new JianpuElement({
 						kind: 'dash',
 						onset: onset + i * cellTicks,
-						weight: 14,
+						weight: 14 * weightScale,
 						parts: [centeredPart('dash', 1.5 * noteScale)],
 						event,
 						eventIndex,

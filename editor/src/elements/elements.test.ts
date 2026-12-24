@@ -217,3 +217,51 @@ describe('最小寬', () => {
 		expect(squeezed).toEqual([2.5, 30, 2.5]);
 	});
 });
+
+describe('連音權重', () => {
+	const weightOf = (duration: DurationValue, actual?: number, normal?: number, dots = 0): number =>
+		build([ev(duration, { dots, tuplet: actual && normal ? { actual, normal, id: 'w' } : null })]).reduce(
+			(sum, el) => sum + el.weight,
+			0,
+		);
+
+	it('依實際時值介於相鄰的一般時值之間', () => {
+		// [記譜時值, 實際音數, 正常音數, 較短的一般時值, 較長的一般時值]
+		const cases = [
+			['4', 3, 2, '8', '4'],
+			['8', 3, 2, '16', '8'],
+			['16', 3, 2, '32', '16'],
+			['16', 5, 4, '32', '16'],
+			['16', 6, 4, '32', '16'],
+			['16', 7, 4, '32', '16'],
+			['8', 2, 3, '8', '4'],
+		] as const;
+		for (const [duration, actual, normal, shorter, longer] of cases) {
+			const weight = weightOf(duration, actual, normal);
+			expect(weight).toBeGreaterThan(weightOf(shorter));
+			expect(weight).toBeLessThan(weightOf(longer));
+		}
+	});
+
+	it('實際時值越短越窄，與一般時值相等時權重相同', () => {
+		expect(weightOf('16', 7, 4)).toBeLessThan(weightOf('16', 6, 4));
+		expect(weightOf('16', 6, 4)).toBeLessThan(weightOf('16', 5, 4));
+		expect(weightOf('8', 4, 2)).toBeCloseTo(weightOf('16'), 10);
+		expect(weightOf('4', 2, 1)).toBeCloseTo(weightOf('8'), 10);
+	});
+
+	it('延長線與長休止也隨連音縮放，極短音不小於三十二分', () => {
+		expect(weightOf('2', 3, 2)).toBeLessThan(weightOf('2'));
+		expect(weightOf('2', 3, 2)).toBeGreaterThan(weightOf('4'));
+		const rest = build([ev('2', { type: 'rest', pitches: [], tuplet: { actual: 3, normal: 2, id: 'r' } })]);
+		expect(rest.every((el) => el.weight < 15)).toBe(true);
+		expect(weightOf('64', 3, 2)).toBe(weightOf('64'));
+	});
+
+	it('排版後三連音八分的間距小於一般八分', () => {
+		const triplet = { tuplet: { actual: 3, normal: 2, id: 't' } };
+		const voice = build([ev('8', triplet), ev('8', triplet), ev('8', triplet), ev('8'), ev('8'), ev('8')]);
+		layoutBeats([voice], 0, 200, SCALE);
+		expect(voice[1]!.x - voice[0]!.x).toBeLessThan(voice[5]!.x - voice[4]!.x);
+	});
+});
