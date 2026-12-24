@@ -78,7 +78,7 @@ export const STYLE_CATEGORIES: ReadonlyArray<StyleCategoryDef> = [
 	},
 	{
 		key: 'chord',
-		label: '和弦音',
+		label: '和弦音（疊在主音上方的數字）',
 		defaults: { size: 12.5, font: DEFAULT_NUM, color: '#111111', bold: true, italic: false },
 	},
 	{
@@ -139,7 +139,7 @@ export const STYLE_CATEGORIES: ReadonlyArray<StyleCategoryDef> = [
 	},
 	{
 		key: 'chordName',
-		label: '和弦名稱',
+		label: '和弦名稱（Am、G/B）',
 		defaults: { size: 10.0, font: DEFAULT_NUM, color: '#111111', bold: true, italic: false },
 	},
 

@@ -1640,7 +1640,8 @@ artFermataBtn.addEventListener('click', () => {
 });
 
 inlineEditInput.addEventListener('keydown', (e) => {
-	if (!snap().inlineEdit || e.isComposing) return;
+	const { inlineEdit } = snap();
+	if (!inlineEdit || e.isComposing) return;
 	if (e.key === 'Escape') {
 		e.preventDefault();
 		workspace.cancelInlineEdit();
@@ -1656,6 +1657,8 @@ inlineEditInput.addEventListener('keydown', (e) => {
 		workspace.commitInlineEdit(inlineEditInput.value, 'close');
 		return;
 	}
+	// 空白與方向鍵跳到前後音符只適用於歌詞，其他文字照常輸入
+	if (inlineEdit.kind !== 'lyric' && e.key !== 'Tab') return;
 	const caretAtStart = inlineEditInput.selectionStart === 0 && inlineEditInput.selectionEnd === 0;
 	const caretAtEnd =
 		inlineEditInput.selectionStart === inlineEditInput.value.length &&

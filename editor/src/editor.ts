@@ -1221,12 +1221,13 @@ export function deleteMeasureCommand(project: JianpuProject, measureNo: number):
 	return true;
 }
 
-/** 原地修改雙擊項目文字（曲名、副標、編曲、分部名、頁尾、段落、速度、力度或表情／插入文字）。 */
+/** 原地修改雙擊項目文字（曲名、副標、編曲、分部名、頁尾、段落、速度、力度、和弦名稱或表情／插入文字）。 */
 export function setTextContentCommand(
 	project: JianpuProject,
 	sel: EditorSelection,
 	newValue: string,
 ): boolean {
+	if (sel.kind === 'chordName') return setEventChordNameCommand(project, sel, newValue);
 	const trimmed = newValue.trim();
 	if (sel.kind === 'meta') {
 		if (sel.field === 'title') {

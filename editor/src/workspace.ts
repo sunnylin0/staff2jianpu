@@ -419,6 +419,10 @@ function getMetaOrTextLabelAndValue(
 		const it = arr?.[sel.index];
 		return it ? { label: sel.source === 'dynamics' ? '修改力度' : '修改表情文字', value: it.text } : null;
 	}
+	if (sel.kind === 'chordName') {
+		const name = chordNameTarget(proj, sel)?.ev.chordName;
+		return name ? { label: '修改和弦名稱（留空清除）', value: name } : null;
+	}
 	return null;
 }
 
@@ -823,7 +827,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			emit(['inlineEdit']);
 			return inlineEdit;
 		}
-		if (target.kind === 'meta' || target.kind === 'text') {
+		if (target.kind === 'meta' || target.kind === 'text' || target.kind === 'chordName') {
 			const info = getMetaOrTextLabelAndValue(project, target);
 			if (!info) return null;
 			inlineEdit = {
@@ -842,7 +846,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		if (!project || !hit) return null;
 		setSelection(hit);
 		if (hit.kind === 'lyric') return openInlineEdit(hit, hit.verse);
-		if (hit.kind === 'meta' || hit.kind === 'text') return openInlineEdit(hit);
+		if (hit.kind === 'meta' || hit.kind === 'text' || hit.kind === 'chordName') return openInlineEdit(hit);
 		return null;
 	}
 

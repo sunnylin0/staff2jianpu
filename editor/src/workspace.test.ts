@@ -305,6 +305,28 @@ describe('Workspace deepened module', () => {
 		expect(chordName()).toBe('D/F#');
 	});
 
+	it('雙擊和弦名稱直接修改，保留空白與位置，留空清除', () => {
+		const ws = createWorkspace();
+		const project = makeWorkspaceTestProject();
+		const source = project.parts[0]!.measures[0]!.voices[0]!.events[0]!;
+		source.chordName = 'Am';
+		source.chordNameOffset = { dx: 3, dy: -2 };
+		ws.loadProject(project);
+		const target = { kind: 'chordName', partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0 } as const;
+		const event = () => ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!;
+
+		expect(ws.doubleClick(target)).toMatchObject({ kind: 'text', value: 'Am' });
+		ws.commitInlineEdit('Am7      D/F♯');
+		expect(event()).toMatchObject({ chordName: 'Am7      D/F#', chordNameOffset: { dx: 3, dy: -2 } });
+		expect(ws.getSnapshot().inlineEdit).toBeNull();
+
+		expect(ws.doubleClick(target)).toMatchObject({ value: 'Am7      D/F#' });
+		ws.commitInlineEdit('');
+		expect(event().chordName).toBeUndefined();
+		ws.undo();
+		expect(event().chordName).toBe('Am7      D/F#');
+	});
+
 	it('以滑鼠拖動、方向鍵微調與重設和弦名稱位置，並支援復原', () => {
 		const ws = createWorkspace();
 		const project = makeWorkspaceTestProject();

@@ -531,6 +531,71 @@ async function main() {
 			}
 		}
 
+		// 3c-2b. 雙擊和弦名稱直接修改，輸入框內可打多個空白
+		const chordAt = await markBox('[data-select-type="chordName"]');
+		for (const clickCount of [1, 2]) {
+			for (const type of ['mousePressed', 'mouseReleased']) {
+				await client.send('Input.dispatchMouseEvent', {
+					type,
+					x: chordAt.x,
+					y: chordAt.y,
+					button: 'left',
+					buttons: 1,
+					clickCount,
+				});
+			}
+		}
+		const editing = await client.eval(`(() => {
+			const box = document.getElementById('inline-edit-box');
+			const input = document.getElementById('inline-edit-input');
+			if (box.hidden) return '雙擊和弦名稱後未開啟輸入框';
+			if (input.value !== 'Am      D') return '輸入框內容不符：' + input.value;
+			input.focus();
+			input.select();
+			return '';
+		})()`);
+		if (editing) throw new Error(editing);
+		const typeKey = (key, code) =>
+			client.send('Input.dispatchKeyEvent', {
+				type: 'keyDown',
+				key,
+				text: key === 'Enter' ? '\r' : key,
+				windowsVirtualKeyCode: code,
+			});
+		for (const ch of 'G7   C') await typeKey(ch, ch.charCodeAt(0));
+		await typeKey('Enter', 13);
+		const edited = await client.eval(
+			`document.querySelector('#canvas [data-select-type="chordName"] text').textContent.replaceAll('\u00a0', ' ')`,
+		);
+		if (edited !== 'G7   C') throw new Error(`雙擊修改和弦名稱後不符：${edited}`);
+
+		// 3c-3. 樣式面板的大小滑桿：和弦音只影響疊放的數字，和弦名稱只影響 Am 等文字
+		const styleErr = await client.eval(`(() => {
+			const pitchEl = document.querySelector('#canvas .selectable[data-select-type="pitch"]');
+			pitchEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
+			document.querySelector('[data-ctx-action="chord"][data-ctx-arg="5"]').click();
+			const sizes = () => ({
+				chord: document.querySelector('#canvas [data-select-type="pitch"][data-pitch-idx="1"] text')?.getAttribute('font-size'),
+				chordName: document.querySelector('#canvas [data-select-type="chordName"] text')?.getAttribute('font-size'),
+			});
+			if (!sizes().chord) return '新增和弦音後未繪出疊放的數字';
+			const category = document.getElementById('style-category-select');
+			const range = document.getElementById('style-size-range');
+			for (const [key, size] of [['chord', '20'], ['chordName', '17']]) {
+				category.value = key;
+				category.dispatchEvent(new Event('change'));
+				const before = sizes();
+				range.value = size;
+				range.dispatchEvent(new Event('input'));
+				const after = sizes();
+				if (after[key] !== size) return key + ' 改大小後仍為 ' + after[key];
+				const other = key === 'chord' ? 'chordName' : 'chord';
+				if (after[other] !== before[other]) return '調整 ' + key + ' 時誤改 ' + other;
+			}
+			return '';
+		})()`);
+		if (styleErr) throw new Error(styleErr);
+
 		// 3d. 每行小節數放不下時顯示提示，減少後提示消失（最小測試檔只有一小節，不適用）
 		if (inputFilePath === realEnc) {
 			const crowdedErr = await client.eval(`(() => {
