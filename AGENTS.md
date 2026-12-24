@@ -28,3 +28,4 @@
 
 ## 測試譜與參考資源
 - `musicnote/`：含《繁花》五個分部（皆 347 小節）、`01.繁花梆笛_簡譜chatGPT.pdf`（版面參考），以及 `musicnote/小星星/`（同時具備 `.enc`、`.pdf`、`.musicxml`、`.mid` 多格式黃金測試集）
+- `C:\github\staff\abcjs673`：abcjs 6.7.3 原始碼（repo 外，唯讀參考，內有 `.codegraph/`），供五線譜分部與拍點對齊查閱，用法見 `docs/adr/0006-abcjs-layout-with-own-beat-positions.md`；程式只引用 `node_modules/abcjs`，不得引用此路徑

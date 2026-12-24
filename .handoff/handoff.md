@@ -1,59 +1,118 @@
-# Handoff：前端純靜態化、雙向格式交換與多分部總譜編輯（現況接續）
+# Handoff：五線譜分部與拍點對齊（設計定案，尚未實作）
 
-- **日期**：2026-12-23
-- **Repo 狀態**：`HEAD` 為 `9e2cb04`（工作目錄乾淨）；Phase 1（01–14）與 Phase 2（01–04）共 18 張 tickets 已全數 `done`。
-- **最新驗證**：`pnpm run check`（`tsc --noEmit`、`eslint`、`prettier --check`、`vitest run` 16 檔共 84 項測試、`vite build`）於最後編輯後通過，最新版靜態輸出已建置於 `dist/`（不入版控）。
-  - *補充範圍說明*：Chrome／Edge 無頭離線 CDP 端到端測試於 Ticket 09 的 Code Review 修補前跑過當時 `dist/`（主控台 0 錯誤）；最後一輪修補 `main.ts`／`jianpu.ts`／`styles.ts`／`multipart.ts` 後僅跑過完整 `pnpm run check`（包含 Vitest + MuPDF 347 小節合併 PDF 整合測試與 `vite build`），Python 側（`ruff`/`mypy`/`pytest`）本輪未變動 `.py` 故未執行。
-
----
-
-## 1. 本輪已完成演進（`d564fb3` → `9e2cb04`）
-
-1. **階段 1 — 純靜態化與懶載入（`7d53d86`）**：
-   - `vite.config.ts` 設定 `base: './'`、動態載入 `abcjs`（拆出 ~519 kB chunk）。
-   - `editor/src/project-io.ts` 支援本機 `.jianpu.json` 驗證匯入與瀏覽器下載存檔，無 `/api/projects` 後台時自動進入純靜態模式。
-2. **階段 2 — MuPDF WASM 瀏覽器端圖檔輸出（`639b1ba`、`e0880df`）**：
-   - 移除對 `/api/export` 的執行期依賴，透過 Web Worker（`export-worker.ts`、`export-mupdf.ts`）與 `editor/public/fonts/Iansui-Regular.ttf` 子集化字型產出 PDF／PNG／JPG／SVG（含 `.zip`）。
-3. **階段 3 — 瀏覽器端 Encore PDF 解析（`13a468c`，Phase 2 Ticket 03–04）**：
-   - 移植 Encore Distiller 與「列印成 PDF」字型編碼解析至 `encore-pdf.ts`／`encore-pdf-mupdf.ts`，透過共用 MuPDF Worker 直接開啟 `.pdf`（支援單／多分部、多行譜表與雙語歌詞對齊）。
-4. **Bug 修復（`289fe06`）**：
-   - 修正 `小星星.enc` 匯入時含歌詞小節音符間距過寬，以及空小節佔位 `0` 無法增減時值／附點／插入音符問題。
-5. **Ticket 08 — MusicXML／ABC／MIDI 雙向匯入與匯出（`a57b7ef`）**：
-   - [abc-import.ts](file:///c:/github/staff/staff2jianpu/editor/src/abc-import.ts) + [abc.ts](file:///c:/github/staff/staff2jianpu/editor/src/abc.ts)：`projectToFullAbc`（`V:` 多分部、`w:` 多段歌詞、可選 `%%jianpu 1`）與 `abcToProject`（動態 `abcjs.parseOnly`，自動移除 `%%jianpu` 避免空行斷曲）。
-   - [musicxml.ts](file:///c:/github/staff/staff2jianpu/editor/src/musicxml.ts)：支援 `.mxl` ZIP 解壓與 UTF-8 / UTF-16LE/BE（含無 BOM UTF-16LE）、遍歷同小節所有 `<attributes>`（如《小星星》第 15 小節轉調）、拆 `<backup>`/`<forward>`/`<staff>`、容錯亂碼字型屬性與三斜線 `<tremolo>`。
-   - [midi.ts](file:///c:/github/staff/staff2jianpu/editor/src/midi.ts)：SMF 雙向讀寫、`'8'`/`'16'`/`'8t'` 量化、無 `0xFF 0x59` 調號時以 Krumhansl-Schmuckler 分布推測並於 UI 對話框確認套用、空軌道名補齊 `Part N`。
-6. **Ticket 09 — 多分部合併對齊、總譜檢視與多紙張輸出（`9e2cb04`）**：
-   - [multipart.ts](file:///c:/github/staff/staff2jianpu/editor/src/multipart.ts)：新增空白分部、調整順序、刪除保護、全曲骨架差異比對（小節數／拍號／調號／反覆跳房）與合併。
-   - [styles.ts](file:///c:/github/staff/staff2jianpu/editor/src/styles.ts) + [jianpu.ts](file:///c:/github/staff/staff2jianpu/editor/src/jianpu.ts) + [export.ts](file:///c:/github/staff/staff2jianpu/editor/src/export.ts)：支援 `A4`/`A3` × 直／橫式紙張；新增 `renderScorePagesSvg` 縱向對齊各分部並自動展開 `multiRest` 為逐小節休止、獨立開關總譜與歌詞顯示，支援總譜畫面直接點選／拖曳／右鍵編輯與合併總譜匯出。
+- **日期**：2026-12-24
+- **Repo 狀態**：設計文件已提交到分支 `docs/staff-notation-beat-alignment`（自 `main` 的 `62bafdc` 分出，尚未推送或合併；清單見 §1.4），**沒有修改任何程式碼**。
+- **目前進度**：五線譜分部與拍點對齊的設計已由使用者定案；使用者表示先不要開始 1A，**動工前要先取得同意**。
+- **完成里程碑**：Phase 1（01–14）、Phase 2（01–04，含可逆輸出與 GitHub Pages 自動部署）、架構深化候選 1–5，以及 [`.scratch/jianpu-editor-followup/issues/01..05`](file:///c:/github/staff/staff2jianpu/.scratch/jianpu-editor-followup/issues) 共 5 張跟進 tickets 已全數 `done`。
+- **最新實測驗證（`62bafdc`，未跑 E2E；2026-12-24 只改文件，未重跑）**：
+  - **前端**（`pnpm run check`：`tsc --noEmit`、`eslint editor/src`、`prettier --check`、`vitest run`、`vite build`）：22 個測試檔、**116 項測試全數通過**，最新版靜態產物已建置於 `dist/`（不入版控）。
+  - **後端／Python**：`ruff check .`（`All checks passed!`）、`mypy staff2jianpu server.py`（6 檔 0 問題）、`pytest -q`（**21 passed**）。
+  - **瀏覽器端到端（`pnpm run test:e2e` / [smoke-browser.mjs](file:///c:/github/staff/staff2jianpu/editor/scripts/smoke-browser.mjs)）**：最近一次通過於 `4ce2777`（驗證 `/staff2jianpu/` 子路徑純靜態啟動、字型 `Iansui-Regular.ttf` 與 MuPDF WASM HTTP 200 載入、五線譜／總譜／SVG & PDF Worker 輸出）；`62bafdc` 重構後依指示略過 E2E，接續時建議先補跑一次確認 `runModalDialog` 與 `jianpu.ts` 拆解的實機運作。
 
 ---
 
-## 2. 待接續項目與提醒
+## 1. 進行中：五線譜分部與拍點對齊
 
-- **階段 4（GitHub Pages 部署，尚未實作）**：
-  - 尚無 `.github/workflows/deploy.yml`：可新增 GitHub Actions 工作流程，執行 `pnpm install --frozen-lockfile` → `pnpm run check` 後透過 `actions/upload-pages-artifact` + `actions/deploy-pages` 發布 `dist/`（確保 `editor/public/fonts/Iansui-Regular.ttf` 一併正確部署與快取）。
-- **修補後瀏覽器回歸抽測**：
-  - 可針對 `9e2cb04` 產出的最新版 `dist/` 以 Chrome／Edge 重跑一次總譜檢視互動抽測（特別是總譜模式下跨分部拖曳小節號／歌詞與插入小節錨定文字）。
-- **技術細節與環境邊界**：
-  - Windows PowerShell 5.1 環境：**無 `rg`**（用 `Select-String`）、**不支援 `&&`**（用 `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`），`pnpm` 指令須於 repo 根目錄執行。
-  - **禁止於 `editor/src/abc.ts` 靜態 `import abcjs`**：須維持僅於 `main.ts` 與 `abc-import.ts` 動態 `import('abcjs')`，以保留主程式精簡 chunk。
-  - **`jianpu.test.ts` DOM/Regex 邊界**：單分部渲染的 `<g class="measure-group" data-measure-no="..."><rect ...>` 屬性順序受現有測試正則匹配，總譜模式透過外層 `<g class="score-part-row" data-part-idx="...">` 傳遞分部索引。
+先讀[方案](file:///c:/github/staff/staff2jianpu/docs/specs/0003-spacing-optimization-plan.md)（最前面有白話摘要）與 [ADR-0006](file:///c:/github/staff/staff2jianpu/docs/adr/0006-abcjs-layout-with-own-beat-positions.md)，決定、資料欄位與驗收條件以這兩份為準。間距演算法的背景見[三專案比較](file:///c:/github/staff/staff2jianpu/docs/arch/notation-spacing-comparison.md)。
+
+### 1.1 目標與核心做法
+
+- **總譜**可混排五線譜與簡譜**分部**，所有分部同一**拍點**的 x 相同；小節線可左右拖動。
+- 兩種譜共用 `BeatElement`／`ElementPart` 與記號登記表。五線譜由 abcjs 內部模組繪製，但 x 由編輯器計算。
+
+### 1.2 實作順序
+
+| 階段 | 內容 |
+| --- | --- |
+| 1A | 確認 Vite 能動態載入並打包 abcjs 內部模組；`abcjs` 固定為 `6.7.3` |
+| 1B | 簡譜改用共用元素與拍點對齊，並修正重疊與固定字級 |
+| 1C | 五線譜分部顯示、存譜號、PDF 輸出；移除「五線譜檢視」 |
+| 2 | 五線譜點選修改 |
+| 3 | 大譜表 |
+| 4 | 拖動小節線 |
+| 5 | 國樂記號（清單與畫法動工前另外討論） |
+
+**1A 是最大風險**：行不通就要改變五線譜的做法。後倚音另案處理，不在上述階段內。
+
+### 1.3 原型已確認的事與注意事項
+
+以獨立腳本在 Node 試畫三行五線譜加一行簡譜，[結果圖](file:///c:/github/staff/staff2jianpu/docs/arch/images/mixed-notation-beat-alignment.png)由專案的 `exportBundleWithMupdf` 輸出，PNG 與 PDF 都成功。腳本只存在當時的暫存區，未納入 repo。重做時注意：
+
+- 流程：`Parse` → `AbstractEngraver.createABCLine` → 對各元素 `setX` → `layoutVoice` → `setUpperAndLowerElements` → `setHeight` → `drawStaffGroup`。
+- 必須先呼叫 `setStemHeight`，否則三連音與譜表高度會變成 `NaN`。
+- 大括號的 `x` 要自行設定，否則路徑含 `NaN`；大括號畫面尚未確認。
+- abcjs 的 `Renderer` 依賴瀏覽器。試畫改用自製的 `paper` 物件收集圖形，不需要 DOM。
+- abcjs 的 x 是音符頭左緣，拍點是中心，`setX` 前要減去半個音符頭寬。
+- `export-mupdf.ts` 不讀取 `viewBox`，圖形座標要從 0 開始，不能靠 `viewBox` 平移或縮放。
+
+尚未驗證：Vite 打包、倚音與歌詞的畫面、連結線、跨行、實際曲譜。
+
+### 1.4 這次提交的檔案
+
+| 檔案 | 說明 |
+| --- | --- |
+| `docs/specs/0003-spacing-optimization-plan.md` | 新增，方案 |
+| `docs/adr/0006-abcjs-layout-with-own-beat-positions.md` | 新增，決策紀錄 |
+| `docs/arch/notation-spacing-comparison.md`、`docs/arch/images/` | 新增，比較與試畫圖 |
+| `GLOSSARY.md` | 新增記譜方式、大譜表、拍點、譜號、占寬方式、小節寬度倍率 |
+| `AGENTS.md` | 新增 CodeGraph 用法與 abcjs 參考路徑 |
+| `.gitignore` | 忽略 `.codegraph/`、`.vscode/` 與 Claude Code 個人設定；這次設計工作開始前就已修改 |
+| `.handoff/handoff.md` | 本文件 |
+
+### 1.5 1C 移除「五線譜檢視」時要同步的地方
+
+- [設計規格.md](file:///c:/github/staff/staff2jianpu/設計規格.md)、[0001 規格](file:///c:/github/staff/staff2jianpu/docs/specs/0001-jianpu-editor-phase1.md)、`GLOSSARY.md` 的「五線譜檢視」條目。
+- [smoke-browser.mjs](file:///c:/github/staff/staff2jianpu/editor/scripts/smoke-browser.mjs) 會點擊 `#toggle-staff-btn`，按鈕移除後測試要改。
 
 ---
 
-## 3. 重要參考檔案
+## 2. 自 `9e2cb04` 後之演進索引（細節見各 Commit 與 ADR）
 
-- 規範與詞彙：`AGENTS.md`、`CODING_STANDARDS.md`、`GLOSSARY.md`
-- 規格與決策：`設計規格.md`、`docs/adr/`（`0001`–`0003`）、`.scratch/jianpu-editor-phase1/issues/`、`.scratch/jianpu-editor-phase2/issues/`
-- 測試譜資源：`musicnote/小星星/`（`.enc` / `.pdf` / `.musicxml` / `.mid`）、`musicnote/12.繁花琵琶.jianpu.json`、`musicnote/01.繁花梆笛.pdf`、`02.繁花曲笛.pdf`、`03.繁花新笛.pdf`、`17.繁花二胡.pdf`
-- 前端核心模組：`editor/src/main.ts`、`editor/src/jianpu.ts`、`editor/src/multipart.ts`、`editor/src/styles.ts`、`editor/src/export.ts`、`editor/src/export-mupdf.ts`、`editor/src/musicxml.ts`、`editor/src/midi.ts`、`editor/src/abc-import.ts`、`editor/src/encore-pdf.ts`
+1. **可逆自產 PDF／SVG／ZIP 雙向匯入與自動化檢查（`27f482e`、`89f6d45`）**：
+   - [embedded-project.ts](file:///c:/github/staff/staff2jianpu/editor/src/embedded-project.ts) 與 `mupdf` 附件／`<metadata>` 編解碼，讓自產單／多分部 PDF、SVG（含轉外框）與 `.zip` 可無損還原並參與分部合併；補齊 CI（[ci.yml](file:///c:/github/staff/staff2jianpu/.github/workflows/ci.yml)）與 headless 瀏覽器 E2E 煙霧測試。
+2. **架構深化重構（`010ad79` → `f43faf6`）**：
+   - **Workspace & SelectionCodec（`010ad79`）**：統一編輯互動狀態至 [workspace.ts](file:///c:/github/staff/staff2jianpu/editor/src/workspace.ts)，DOM 屬性編解碼收斂於 [selection-codec.ts](file:///c:/github/staff/staff2jianpu/editor/src/selection-codec.ts)。
+   - **匯入／輸出管線與 MuPDF Worker（`e6eb38f`、`58e7e17`）**：拆分 [score-import.ts](file:///c:/github/staff/staff2jianpu/editor/src/score-import.ts) 與 [score-export.ts](file:///c:/github/staff/staff2jianpu/editor/src/score-export.ts)，共用單一 MuPDF Worker，正式除役 Python `/api/export`（見 [ADR-0005](file:///c:/github/staff/staff2jianpu/docs/adr/0005-browser-only-mupdf-export.md)）。
+   - **雙軌 Parity 與核心整併（`223c384`、`f43faf6`）**：建立 [test_encore_parity.py](file:///c:/github/staff/staff2jianpu/tests/test_encore_parity.py)（更新 [ADR-0003](file:///c:/github/staff/staff2jianpu/docs/adr/0003-browser-enc-import-and-dual-encore-track.md)）；統一 XML 解析（[xml.ts](file:///c:/github/staff/staff2jianpu/editor/src/xml.ts)）、分部與專案建構（[project-builder.ts](file:///c:/github/staff/staff2jianpu/editor/src/project-builder.ts)）及調性／時值共用模組。
+3. **Code-Review 跟進與階段 4 部署（`9752a97` → `62bafdc`）**：
+   - **Ticket 01（`628db1f`）**：[01-finite-number-input-guards.md](file:///c:/github/staff/staff2jianpu/.scratch/jianpu-editor-followup/issues/01-finite-number-input-guards.md) — 樣式／文字字級之 `0` 值保留與非有限值防護。
+   - **Ticket 02（`cb7be17`）**：[02-marcato-and-fermata-editing.md](file:///c:/github/staff/staff2jianpu/.scratch/jianpu-editor-followup/issues/02-marcato-and-fermata-editing.md) — 強音保持 `marcato` 與延長記號 `fermata`（含 `rest0` 與 `.enc` 休止符飾音槽）之繪製、快捷鍵 `M`/`F` 與 MusicXML／ABC 雙向轉換。
+   - **Ticket 03（`6e5074f`）**：[03-import-part-anchored-texts.md](file:///c:/github/staff/staff2jianpu/.scratch/jianpu-editor-followup/issues/03-import-part-anchored-texts.md) — `mergeIncomingPartsIntoProject` 同步搬移小節錨定文字、重映射碰撞分部 ID、過濾頁面／無關分部文字並支援 undo／redo。
+   - **Ticket 04（`4ce2777`）**：[04-github-pages-deploy.md](file:///c:/github/staff/staff2jianpu/.scratch/jianpu-editor-followup/issues/04-github-pages-deploy.md) — 新增 [deploy.yml](file:///c:/github/staff/staff2jianpu/.github/workflows/deploy.yml)、`editor/public/.nojekyll`、`resolveStaticFontBaseUrl` 子路徑解析與 `/staff2jianpu/` E2E 驗證，同步更新 [設計規格.md](file:///c:/github/staff/staff2jianpu/設計規格.md) 與 [使用說明.md](file:///c:/github/staff/staff2jianpu/使用說明.md)。
+   - **Ticket 05（`62bafdc`）**：[05-render-decomposition-and-dedup.md](file:///c:/github/staff/staff2jianpu/.scratch/jianpu-editor-followup/issues/05-render-decomposition-and-dedup.md) — 共用 `PageRenderShell`／分頁與 `runModalDialog`、拆解 `renderScorePagesSvg` 與 `renderMeasureSlotBody`，收斂 `DEFAULT_PROJECT_LAYOUT`、`parseFiniteInt`/`parseFiniteIntAttr` 與分部 ID 去重（含 `encore-pdf.ts`）。
 
 ---
 
-## 4. Suggested Skills（建議下個工作階段載入的技能）
+## 3. 其他待接續項目與提醒
 
-- `implement`：實作 GitHub Pages 部署 workflow（階段 4）或後續新開 tickets。
-- `diagnosing-bugs`：遇到總譜排版偏移、格式匯入錯音或瀏覽器 WASM/字型載入異常時定位根因。
-- `tdd`：新增解析、轉換或編輯指令時依 Seam 跑紅綠燈測試。
-- `code-review`：重大改動完成後平行進行 Standards 與 Spec 雙軸審查。
-- `browser`（subagent）：驗證線上或本機靜態伺服器實機互動與排版呈現（若 `chrome_devtools` MCP 未連接除錯埠，可改由本機 Chrome/Edge headless CDP 驗證）。
+- **遠端 GitHub Pages 首次啟用與流水線確認**：
+  - 推送 `main` 至 GitHub 後，首次須於儲存庫 **Settings → Pages** 將 **Source** 設為 **GitHub Actions**，驗證 [deploy.yml](file:///c:/github/staff/staff2jianpu/.github/workflows/deploy.yml) 建置與線上字型／WASM 載入。
+  - 若既有的 [ci.yml](file:///c:/github/staff/staff2jianpu/.github/workflows/ci.yml) 在 Runner 上回報 `pnpm/action-setup@v4` 缺少版本設定，可比照 `deploy.yml` 補上 `version: 10`（或於 [package.json](file:///c:/github/staff/staff2jianpu/package.json) 統一宣告 `packageManager`）。
+- **重構後瀏覽器實機抽測**：
+  - `62bafdc` 未執行 E2E，建議先執行 `pnpm run test:e2e` 確認 `runModalDialog`、`parseFiniteIntAttr` 與 [jianpu.ts](file:///c:/github/staff/staff2jianpu/editor/src/jianpu.ts) 拆解於 Chrome／Edge（及 `/staff2jianpu/` 子路徑）正常無誤。
+- **後續功能 Phase 3（尚未開始，已併入 §1.2 階段 5）**：
+  - 國樂器指法／技巧記號（`NoteEvent['techniques']` 已預留，詳見 [設計規格.md](file:///c:/github/staff/staff2jianpu/設計規格.md) §2 第 20 項與 §13）。
+- **環境與領域不變量提醒**：
+  - Windows PowerShell 5.1 環境：**無 `rg`**（改用 `Select-String`）、**不支援 `&&`**（改用 `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`），`pnpm` 指令須於 repo 根目錄執行；Git commit 與函式 JSDoc 依 [AGENTS.md](file:///c:/github/staff/staff2jianpu/AGENTS.md) 採繁體中文。
+  - **禁止於 `editor/src/abc.ts` 靜態 `import abcjs`**，維持僅在 `main.ts` 與 `abc-import.ts` 動態載入。
+  - 保持 `<g class="measure-group..." data-measure-no="..."><rect x="..." ... data-at0-x="..." data-baseline-y="...">` 與總譜 `<g class="score-part-row" data-part-idx="...">` 屬性契約（細節見 [CODING_STANDARDS.md](file:///c:/github/staff/staff2jianpu/CODING_STANDARDS.md)）。
+
+---
+
+## 4. 重要參考路徑
+
+- 規範與詞彙：[AGENTS.md](file:///c:/github/staff/staff2jianpu/AGENTS.md)、[CODING_STANDARDS.md](file:///c:/github/staff/staff2jianpu/CODING_STANDARDS.md)、[GLOSSARY.md](file:///c:/github/staff/staff2jianpu/GLOSSARY.md)
+- 規格、決策與追蹤：[設計規格.md](file:///c:/github/staff/staff2jianpu/設計規格.md)、[使用說明.md](file:///c:/github/staff/staff2jianpu/使用說明.md)、[`docs/adr/`](file:///c:/github/staff/staff2jianpu/docs/adr)、[`.scratch/jianpu-editor-followup/issues/`](file:///c:/github/staff/staff2jianpu/.scratch/jianpu-editor-followup/issues)
+- abcjs 6.7.3 原始碼（repo 外，唯讀，內有 `.codegraph/`）：`C:\github\staff\abcjs673`；程式只引用 `node_modules/abcjs`
+
+---
+
+## 5. Suggested Skills（建議下個工作階段載入的技能）
+
+- `to-tickets`：將 §1.2 的階段拆成 tickets，從 1A 開始。
+- `tdd`：`spacing.ts` 是純函式，適合先寫測試；驗收條件見方案第 7 節。
+- `implement`：依 ticket 逐一驅動 `/tdd`、`/code-review` 與分支提交。
+- `code-review`：執行 Standards 與 Spec 雙軸獨立審查。
+- `codebase-design`：評估新介面邊界與模組深度。
+- `diagnosing-bugs`：排查線上 GitHub Pages 部署或瀏覽器 E2E 異常。
+- `browser`（subagent）：驗證線上 Pages 網址或本機靜態伺服器之實機畫面與匯出流程。
