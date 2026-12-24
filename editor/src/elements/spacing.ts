@@ -2,7 +2,7 @@
 import type { BeatElement, ElementPart } from './beat-element';
 
 /** 行寬容許壓縮到 1/1.15，換算線權重時要先補回。 */
-const LINE_COMPRESSION = 1.15;
+export const LINE_COMPRESSION = 1.15;
 const LYRIC_WEIGHT_RATIO = 1.35;
 
 export interface SpacingScale {
@@ -48,8 +48,8 @@ export function measureVoiceWeight(
 		const baseWeight = el.weight + marginOf(el, 'right', 'weight');
 		let leftWeight = marginOf(el, 'left', 'weight');
 		if (pushesLeft(el)) {
-			const prevRight = prev ? prev.extent('note', true).right : null;
-			const minDist = minNoteDistance(prevRight, el.extent('note', true).left, noteScale);
+			const prevRight = prev ? prev.extent('note').right : null;
+			const minDist = minNoteDistance(prevRight, el.extent('note').left, noteScale);
 			const naturalDist = (prev ? weights[i - 1]! / 2 : 0) + baseWeight / 2;
 			// 只補不足的寬度，二分、全音符等寬音符自然足夠
 			leftWeight += Math.max(0, (minDist * LINE_COMPRESSION) / noteScale - naturalDist);
@@ -145,7 +145,7 @@ function minElementDistance(prev: BeatElement | undefined, el: BeatElement, note
 	const left = el.extent('note').left;
 	if (pushesLeft(el)) return minNoteDistance(prev ? prev.extent('note').right : null, left, noteScale);
 	if (!prev) return 0;
-	return Math.max(0, prev.extent('note', true).right + left - SIDE_BEARING_OVERLAP * noteScale);
+	return Math.max(0, prev.extent('note').right + left - SIDE_BEARING_OVERLAP * noteScale);
 }
 
 /** 建立單一聲部內的距離限制，並回傳各聲部到小節右緣的限制。 */
@@ -283,4 +283,37 @@ export function layoutBeats(
 		for (const el of column.elements) el.setX(startX + result.xs[i]! * compression);
 	});
 	return unit;
+}
+
+/**
+ * 依權重分配一行中各小節的寬度，並保證每個小節不小於最小寬。
+ *
+ * 所有小節都夠寬時就是單純的等比例分配；連最小寬總和都放不下時，依最小寬等比例壓縮。
+ *
+ * @returns `unit` 為未被最小寬撐開的小節，每單位權重分到的寬度
+ */
+export function distributeWidths(
+	columns: ReadonlyArray<{ weight: number; minWidth: number }>,
+	totalWidth: number,
+): { widths: number[]; unit: number } {
+	const minTotal = sum(columns.map((column) => column.minWidth));
+	const unitOf = (weight: number, width: number): number => width / Math.max(weight, 1);
+	if (minTotal >= totalWidth) {
+		const widths = columns.map((column) => (column.minWidth / minTotal) * totalWidth);
+		return { widths, unit: unitOf(sum(columns.map((column) => column.weight)), totalWidth) };
+	}
+	const pinned = new Set<number>();
+	for (;;) {
+		const free = columns.filter((_, i) => !pinned.has(i));
+		const pinnedWidth = sum(columns.filter((_, i) => pinned.has(i)).map((column) => column.minWidth));
+		const unit = unitOf(sum(free.map((column) => column.weight)), totalWidth - pinnedWidth);
+		const tooNarrow = columns.flatMap((column, i) =>
+			!pinned.has(i) && column.weight * unit < column.minWidth ? [i] : [],
+		);
+		if (tooNarrow.length === 0) {
+			const widths = columns.map((column, i) => (pinned.has(i) ? column.minWidth : column.weight * unit));
+			return { widths, unit };
+		}
+		for (const i of tooNarrow) pinned.add(i);
+	}
 }

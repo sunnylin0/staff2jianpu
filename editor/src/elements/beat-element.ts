@@ -12,8 +12,6 @@ export interface ElementPart {
 	width: number;
 	widthMode: WidthMode;
 	layer: ElementLayer;
-	/** 只在小節內排版、且下一個音帶左側記號時才計入，斷行權重與一般相鄰音符都略過。 */
-	layoutOnly?: boolean;
 	/** 不論是否重疊都固定多留的空間：`width` 為像素，`weight` 為斷行用的線權重。 */
 	margin?: { side: 'left' | 'right'; width: number; weight: number };
 }
@@ -38,14 +36,12 @@ export class BeatElement {
 	/**
 	 * 指定圖層在拍點左右兩側的占寬；不占寬度的圖形不列入。
 	 *
-	 * @param skipLayoutOnly 傳入 `true` 時略過 `layoutOnly` 圖形
 	 */
-	extent(layer: ElementLayer, skipLayoutOnly = false): { left: number; right: number } {
+	extent(layer: ElementLayer): { left: number; right: number } {
 		let left = 0;
 		let right = 0;
 		for (const part of this.parts) {
 			if (part.layer !== layer || part.widthMode === 'none') continue;
-			if (skipLayoutOnly && part.layoutOnly) continue;
 			if (part.widthMode !== 'right') left = Math.max(left, -part.dx);
 			if (part.widthMode !== 'left') right = Math.max(right, part.dx + part.width);
 		}

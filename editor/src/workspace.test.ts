@@ -174,6 +174,27 @@ describe('Workspace deepened module', () => {
 		expect(ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.slurStart.length).toBe(1);
 	});
 
+	it('每行固定小節數放不下時提供提示資料，換行後清除', () => {
+		const project = makeWorkspaceTestProject();
+		const template = project.parts[0]!.measures[0]!.voices[0]!.events[0]!;
+		const events = Array.from({ length: 60 }, () => ({
+			...structuredClone(template),
+			duration: '16' as const,
+		}));
+		for (const m of project.parts[0]!.measures) m.voices = [{ events: structuredClone(events) }];
+		project.layout = { ...project.layout, lineBreakMode: 'fixed', barsPerLine: 2 };
+		const ws = createWorkspace();
+		ws.loadProject(project);
+		expect(ws.getSnapshot().crowdedLines).toEqual([{ firstMeasureNo: 1, lastMeasureNo: 2 }]);
+		ws.setViewMode('score');
+		expect(ws.getSnapshot().crowdedLines).toHaveLength(1);
+		ws.mutate((proj) => {
+			for (const m of proj.parts[0]!.measures) m.voices[0]!.events.length = 4;
+			return true;
+		});
+		expect(ws.getSnapshot().crowdedLines).toEqual([]);
+	});
+
 	it('handles inline lyric stepping across notes and verses', () => {
 		const ws = createWorkspace();
 		ws.loadProject(makeWorkspaceTestProject());

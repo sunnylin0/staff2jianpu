@@ -443,6 +443,28 @@ function updateStatusBarSummary(st = snap()): void {
 	statusInfo.textContent = `已開啟：${st.pathLabel}｜${viewLabel}${selMeasureLabel}｜共 ${measureCount} 小節｜${pages} 頁`;
 }
 
+/** 有音符放不下的行時，在狀態列顯示一個提示；點擊跳到第一處。 */
+function renderCrowdedChip(st: WorkspaceSnapshot): void {
+	const first = st.crowdedLines[0];
+	if (!first) return;
+	const rangeLabel = ({ firstMeasureNo, lastMeasureNo }: typeof first): string =>
+		firstMeasureNo === lastMeasureNo ? `${firstMeasureNo}` : `${firstMeasureNo}–${lastMeasureNo}`;
+	const isFixed = resolveLayout(st.project?.layout).lineBreakMode === 'fixed';
+	const advice = isFixed ? '減少每行小節數、縮小字級或加大紙張' : '縮小字級或加大紙張';
+	const shown = st.crowdedLines.slice(0, 12).map(rangeLabel).join('、');
+	const chip = document.createElement('button');
+	chip.type = 'button';
+	chip.className = 'beat-chip crowded-chip';
+	chip.textContent = `⚠ ${st.crowdedLines.length} 行放不下，音符可能重疊`;
+	chip.title = `第 ${shown}${st.crowdedLines.length > 12 ? '…' : ''} 小節太擠，可${advice} — 點擊跳到第一處`;
+	chip.addEventListener('click', () => {
+		canvas
+			.querySelector(`.measure-group[data-measure-no="${first.firstMeasureNo}"]`)
+			?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+	});
+	beatIssuesEl.appendChild(chip);
+}
+
 function renderCanvasPages(st: WorkspaceSnapshot): void {
 	if (!st.project) return;
 	const isScoreMode = st.viewMode === 'score';
@@ -455,6 +477,7 @@ function renderCanvasPages(st: WorkspaceSnapshot): void {
 	}
 
 	beatIssuesEl.replaceChildren();
+	renderCrowdedChip(st);
 	for (const { partIdx: chipPartIdx, partName, issue } of st.beatIssues.slice(0, 24)) {
 		const chip = document.createElement('button');
 		chip.type = 'button';

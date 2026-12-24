@@ -158,17 +158,8 @@ export function buildJianpuElements(
 	const prevAccByPitch = new Map<string, number>();
 	const noteScale = sizes.note / DEFAULT_NOTE_SIZE;
 	const digitParts = [centeredPart('digit', sizes.note * 0.34)];
-	if (sizes.chord > sizes.note) {
-		// 較大的和弦字級目前只加寬右側，也不計入斷行權重；沿用既有算法，改用最小寬斷行後再一併修正
-		digitParts.push({
-			kind: 'chordDigit',
-			dx: 0,
-			width: sizes.chord * 0.34,
-			widthMode: 'right',
-			layer: 'note',
-			layoutOnly: true,
-		});
-	}
+	const chordParts =
+		sizes.chord > sizes.note ? [...digitParts, centeredPart('chordDigit', sizes.chord * 0.34)] : digitParts;
 	let onset = 0;
 
 	events.forEach((event, eventIndex) => {
@@ -215,7 +206,8 @@ export function buildJianpuElements(
 			}
 		} else {
 			const isLong = event.duration === '1' || event.duration === '2';
-			const parts = [...(event.dots > 0 && !isLong ? [trailingDotPart(sizes.note)] : digitParts), ...lyrics];
+			const parts = [...(event.pitches.length > 1 ? chordParts : digitParts), ...lyrics];
+			if (event.dots > 0 && !isLong) parts.push(trailingDotPart(sizes.note));
 			if (hasAccidental) parts.push(accidentalPart(sizes.note, sizes.accidental));
 			elements.push(
 				new JianpuElement({ kind: 'note', onset, weight: noteWeight(event), parts, event, eventIndex }),

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DurationValue, NoteEvent } from '../types';
 import { BeatElement, type ElementPart } from './beat-element';
 import { buildJianpuElements, type JianpuElement, type JianpuSizes } from './jianpu-builder';
-import { layoutBeats, measureVoiceWeight, naturalWidth } from './spacing';
+import { distributeWidths, layoutBeats, measureVoiceWeight, mergedBeatsWidth, naturalWidth } from './spacing';
 
 const SIZES: JianpuSizes = { note: 12.5, chord: 12.5, accidental: 10.5, lyric: 9.5 };
 const SCALE = { noteScale: 1, lyricSize: 9.5 };
@@ -185,4 +185,35 @@ describe('拍點對齊', () => {
 it('連音內的延長線不超過下一個音的起拍', () => {
 	const elements = build([ev('2', { tuplet: { actual: 3, normal: 2, id: 'h' } }), ev('4')]);
 	expect(elements.map((el) => el.onset)).toEqual([0, 128, 256]);
+});
+
+describe('最小寬', () => {
+	it('最緊時相鄰數字仍不重疊，附點音符也計入數字本身', () => {
+		const voice = build([ev('8'), ev('4', { dots: 1 }), ev('8'), ev('8')]);
+		layoutBeats([voice], 0, mergedBeatsWidth([voice], 0, SCALE), SCALE);
+		// 數字筆畫寬約為字級的 0.55 倍
+		voice.slice(1).forEach((el, i) => expect(el.x - voice[i]!.x).toBeGreaterThan(12.5 * 0.55));
+	});
+
+	it('較大的和弦字級只影響和弦', () => {
+		const sizes = { ...SIZES, chord: 26 };
+		const width = (extra: Partial<NoteEvent>): number =>
+			mergedBeatsWidth([build([ev('4', extra), ev('4', extra)], sizes)], 0, SCALE);
+		const pitches = (['C', 'E'] as const).map((step) => ({ step, octave: 4, alter: 0 }));
+		expect(width({})).toBe(mergedBeatsWidth([build([ev('4'), ev('4')])], 0, SCALE));
+		expect(width({ type: 'chord', pitches })).toBeGreaterThan(26 * 0.55);
+	});
+
+	it('分配寬度時先滿足最小寬，其餘依權重分配', () => {
+		const columns = [
+			{ weight: 10, minWidth: 5 },
+			{ weight: 10, minWidth: 60 },
+			{ weight: 20, minWidth: 5 },
+		];
+		const widths = distributeWidths(columns, 200).widths;
+		[140 / 3, 60, 280 / 3].forEach((width, i) => expect(widths[i]).toBeCloseTo(width, 6));
+		expect(distributeWidths(columns, 400).widths).toEqual([100, 100, 200]);
+		const squeezed = distributeWidths(columns, 35).widths;
+		expect(squeezed).toEqual([2.5, 30, 2.5]);
+	});
 });

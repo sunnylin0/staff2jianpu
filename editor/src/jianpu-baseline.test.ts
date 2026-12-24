@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
+import { renderPartPagesSvg, renderScorePagesSvg, type CrowdedLine } from './jianpu';
 import type { DurationValue, GlobalMeasure, JianpuProject, NoteEvent, PartMeasure, PitchStep } from './types';
 
 /**
@@ -314,4 +314,69 @@ describe('總譜拍點對齊', () => {
 		const other = (text: string): number => pitchX(text, 0, 1, 0, 3) - pitchX(text, 0, 1, 0, 0);
 		expect(span(svg) / other(svg)).toBeCloseTo(span(plain) / other(plain), 1);
 	});
+});
+
+describe('最小寬斷行', () => {
+	const dense = (count: number): NoteEvent[] =>
+		Array.from({ length: count }, (_, i) => note((['C', 'D', 'E', 'F'] as const)[i % 4]!, '16', sharp('C')));
+
+	/** 兩個相同分部，每小節都很密集。 */
+	function denseProject(mode: 'auto' | 'source' | 'fixed', notesPerMeasure: number): JianpuProject {
+		const project = makeProject();
+		const template = project.parts[0]!;
+		const numbers = [1, 2, 3, 4, 5, 6];
+		project.global.measures = numbers.map((no) => ({ ...project.global.measures[0]!, no, key: 0 }));
+		project.parts = [0, 1].map((i) => ({
+			...template,
+			id: `d${i}`,
+			measures: numbers.map((no) => measure(no, [dense(notesPerMeasure)])),
+		}));
+		project.layout = { ...project.layout, lineBreakMode: mode, barsPerLine: 6 };
+		return project;
+	}
+	const views = [
+		{
+			name: '分譜',
+			render: (project: JianpuProject, onCrowdedLines: (lines: CrowdedLine[]) => void) =>
+				renderPartPagesSvg(project, 0, { onCrowdedLines }),
+		},
+		{
+			name: '總譜',
+			render: (project: JianpuProject, onCrowdedLines: (lines: CrowdedLine[]) => void) =>
+				renderScorePagesSvg(project, { onCrowdedLines }),
+		},
+	];
+	const lineCount = (pages: string[]): number =>
+		new Set(
+			[...pages.join('').matchAll(/<rect x="[^"]+" y="([^"]+)"[^>]*data-at0-x/g)].map((match) => match[1]),
+		).size;
+
+	for (const { name, render } of views) {
+		it(`${name}：auto 與 source 放不下時換行，不回報擁擠`, () => {
+			for (const mode of ['auto', 'source'] as const) {
+				let crowded: CrowdedLine[] | null = null;
+				const pages = render(denseProject(mode, 12), (lines) => (crowded = lines));
+				expect(crowded).toEqual([]);
+				expect(lineCount(pages)).toBeGreaterThan(1);
+			}
+		});
+
+		it(`${name}：fixed 放不下時回報，但不自動換行`, () => {
+			let crowded: CrowdedLine[] = [];
+			const project = denseProject('fixed', 12);
+			render(project, (lines) => (crowded = lines));
+			expect(crowded).toEqual([{ firstMeasureNo: 1, lastMeasureNo: 6 }]);
+			project.layout = { ...project.layout, barsPerLine: 1 };
+			render(project, (lines) => (crowded = lines));
+			expect(crowded).toEqual([]);
+		});
+
+		it(`${name}：單一小節超過行寬時，每行一小節並完成排版`, () => {
+			let crowded: CrowdedLine[] = [];
+			const pages = render(denseProject('auto', 90), (lines) => (crowded = lines));
+			expect(crowded.map((line) => line.firstMeasureNo)).toEqual([1, 2, 3, 4, 5, 6]);
+			expect(crowded.every((line) => line.firstMeasureNo === line.lastMeasureNo)).toBe(true);
+			for (const no of [1, 2, 3, 4, 5, 6]) expect(pages.join('')).toContain(`data-measure-no="${no}"`);
+		});
+	}
 });

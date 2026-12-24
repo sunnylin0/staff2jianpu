@@ -469,6 +469,30 @@ async function main() {
 			throw new Error(artUiErr);
 		}
 
+		// 3d. 每行小節數放不下時顯示提示，減少後提示消失（最小測試檔只有一小節，不適用）
+		if (inputFilePath === realEnc) {
+			const crowdedErr = await client.eval(`(() => {
+				const mode = document.getElementById('linebreak-mode-select');
+				const bars = document.getElementById('bars-per-line-num');
+				const set = (el, value) => {
+					el.value = value;
+					el.dispatchEvent(new Event('change'));
+				};
+				const original = [mode.value, bars.value];
+				set(mode, 'fixed');
+				set(bars, '16');
+				const chip = document.querySelector('#beat-issues .crowded-chip');
+				if (!chip || !chip.textContent.includes('放不下')) return '每行 16 小節時未顯示放不下的提示';
+				chip.click();
+				set(bars, '2');
+				if (document.querySelector('#beat-issues .crowded-chip')) return '每行 2 小節時仍顯示放不下的提示';
+				set(bars, original[1]);
+				set(mode, original[0]);
+				return '';
+			})()`);
+			if (crowdedErr) throw new Error(crowdedErr);
+		}
+
 		// 4. 驗證 Worker 輸出 SVG 與 PDF（含 MuPDF WASM 與 Iansui 字型）
 		for (const fmt of ['svg', 'pdf']) {
 			await client.eval(`(() => {

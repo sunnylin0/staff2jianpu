@@ -39,7 +39,13 @@ import {
 	type BeatValidationIssue,
 	type EditorSelection,
 } from './editor';
-import { DEFAULT_PAGE_TEXT_X, DEFAULT_PAGE_TEXT_Y, renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
+import {
+	DEFAULT_PAGE_TEXT_X,
+	DEFAULT_PAGE_TEXT_Y,
+	renderPartPagesSvg,
+	renderScorePagesSvg,
+	type CrowdedLine,
+} from './jianpu';
 import {
 	buildPlaybackTimeline,
 	type PlaybackCursorSlice,
@@ -192,6 +198,8 @@ export interface WorkspaceSnapshot {
 	canRedo: boolean;
 	pagesSvg: string[];
 	beatIssues: BeatIssueEntry[];
+	/** 目前檢視中音符放不下的行。 */
+	crowdedLines: CrowdedLine[];
 	insertTextMode: boolean;
 	dragPreview: DragPreview | null;
 	inlineEdit: InlineEditState | null;
@@ -398,6 +406,10 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	let selection: EditorSelection | null = null;
 	let pagesSvg: string[] = [];
 	let beatIssues: BeatIssueEntry[] = [];
+	let crowdedLines: CrowdedLine[] = [];
+	const onCrowdedLines = (lines: CrowdedLine[]): void => {
+		crowdedLines = lines;
+	};
 	let insertTextMode = false;
 	let dragState: InternalDragState | null = null;
 	let dragPreview: DragPreview | null = null;
@@ -430,6 +442,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			canRedo: history.canRedo,
 			pagesSvg,
 			beatIssues,
+			crowdedLines,
 			insertTextMode,
 			dragPreview,
 			inlineEdit,
@@ -475,6 +488,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	}
 
 	function recomputePagesAndIssues(): void {
+		crowdedLines = [];
 		if (!project) {
 			pagesSvg = [];
 			beatIssues = [];
@@ -495,6 +509,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			pagesSvg = renderScorePagesSvg(project, {
 				selected: selection,
 				invalidMeasuresByPart: invalidByPart,
+				onCrowdedLines,
 			});
 		} else {
 			const part = project.parts[activePartIdx];
@@ -506,6 +521,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			pagesSvg = renderPartPagesSvg(project, activePartIdx, {
 				selected: selection,
 				invalidMeasures,
+				onCrowdedLines,
 			});
 		}
 		beatIssues = nextIssues;
