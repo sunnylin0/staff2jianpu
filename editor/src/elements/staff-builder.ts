@@ -46,9 +46,16 @@ export interface StaffLineSvg {
 	height: number;
 }
 
+/** 和弦中沒有被錯開的音符頭；相鄰二度的其中一音會錯開到符桿的另一側，`dx` 較大。 */
+const mainHead = ({ heads }: AbcAbsoluteElement): AbcRelativeElement | undefined =>
+	heads.reduce<AbcRelativeElement | undefined>(
+		(main, head) => (main && Math.abs(main.dx) <= Math.abs(head.dx) ? main : head),
+		undefined,
+	);
+
 /** 定位點與 abcjs 元素 x 的距離：音符與休止符取圖形中心，其餘取左緣。 */
 function anchorOffset(el: AbcAbsoluteElement): number {
-	const head = el.heads[0];
+	const head = mainHead(el);
 	return (el.type === 'note' || el.type === 'rest') && head ? head.dx + head.w / 2 : 0;
 }
 
@@ -86,7 +93,7 @@ function listItems(
 				type: el.type.startsWith('staff-extra') ? 'staff-extra' : el.type,
 				left: offset - el.extraw,
 				right: el.w - offset,
-				halfHead: offset > 0 ? el.heads[0]!.w / 2 : 0,
+				halfHead: offset > 0 ? mainHead(el)!.w / 2 : 0,
 			};
 			return { el, offset, slot };
 		}),
