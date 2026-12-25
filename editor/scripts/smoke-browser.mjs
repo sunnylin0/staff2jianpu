@@ -447,8 +447,40 @@ async function main() {
 		if (undone !== 'jianpu:0' || !/^staff:[1-9]/.test(redone)) {
 			throw new Error(`記譜方式的復原或重做異常：${undone}、${redone}`);
 		}
-		await changeSelect('notation-select', 'jianpu');
+		// 總譜混排：五線譜音符頭與簡譜數字的實際圖形中心都要落在共用拍點上
 		await changeSelect('view-mode-select', 'score');
+		const mixedScore = await client.eval(`(() => {
+			const svg = document.querySelector('#canvas svg');
+			const box = svg.getBoundingClientRect();
+			const scale = box.width / svg.viewBox.baseVal.width;
+			const rows = [...svg.querySelectorAll('.score-part-row')];
+			const staffRow = rows.find((row) => row.querySelector('.staff-line .abcjs-notehead'));
+			const at0 = (row) => [...row.querySelectorAll('.measure-group rect[data-at0-x]')].map((r) => Number(r.dataset.at0X));
+			const lefts = (row) => [...row.querySelectorAll('.measure-group rect[data-at0-x]')].map((r) => r.getAttribute('x'));
+			const head = staffRow?.querySelector('.staff-line .abcjs-notehead').getBoundingClientRect();
+			const headX = head ? (head.left + head.width / 2 - box.left) / scale : NaN;
+			return {
+				rows: rows.length,
+				staffRows: rows.filter((row) => row.querySelector('.staff-line')).length,
+				error: staffRow ? Math.min(...at0(staffRow).map((x) => Math.abs(x - headX))) : NaN,
+				sameMeasures: rows.length < 2 || lefts(rows[0]).join() === lefts(rows[1]).join(),
+				hasNaN: /NaN|undefined|Infinity/.test(svg.outerHTML),
+			};
+		})()`);
+		if (
+			!(mixedScore.error <= 0.1) ||
+			mixedScore.staffRows === 0 ||
+			!mixedScore.sameMeasures ||
+			mixedScore.hasNaN
+		) {
+			throw new Error(`總譜混排繪製異常：${JSON.stringify(mixedScore)}`);
+		}
+		await changeSelect('notation-select', 'jianpu');
+		await waitUntil(
+			() => client.eval("document.querySelectorAll('#canvas .staff-line').length === 0"),
+			5000,
+			'score view back to jianpu',
+		);
 		await client.eval("document.getElementById('toggle-staff-btn').click()");
 		await waitUntil(
 			() => client.eval("document.querySelectorAll('#staff-svg-host svg').length > 0"),

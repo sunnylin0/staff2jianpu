@@ -154,11 +154,20 @@ function finishRowTop(row: RowTop, noteScale: number): void {
 	for (const finish of row.finish) finish(y);
 }
 
-interface LineLayout {
-	slots: MeasureSlot[];
+/** 一行的水平位置；總譜中由所有分部共用，因此同一拍點上下對齊。 */
+interface LineGeometry {
+	/** 第一個小節的左緣，已扣除五線譜的譜號與調號。 */
+	contentX: number;
 	measureWidths: number[];
 	/** 每單位線權重對應的寬度。 */
 	unit: number;
+	/** 每個小節一份。 */
+	beats: MeasureBeatLayout[];
+}
+
+interface LineLayout {
+	slots: MeasureSlot[];
+	geometry: LineGeometry;
 	maxChord: number;
 	maxVoices: number;
 	topSpace: number;
@@ -172,8 +181,6 @@ interface LineLayout {
 interface StaffLineGraphic {
 	/** 左右位置已固定，只差垂直位置。 */
 	render: (bottomLineY: number) => string;
-	/** 第一個小節的左緣，已扣除譜號與調號。 */
-	contentX: number;
 	staffHeight: number;
 	/** 內容最高處與第五線的距離。 */
 	above: number;
@@ -351,6 +358,7 @@ function buildExpandedScoreSlots(
 	globalMeasures: GlobalMeasure[],
 	part: Part,
 	sizes: JianpuSizes,
+	staff: StaffContext | null,
 ): MeasureSlot[] {
 	const byNo = new Map<number, PartMeasure>();
 	for (const m of part.measures) byNo.set(m.no, m);
@@ -386,7 +394,7 @@ function buildExpandedScoreSlots(
 				texts: [],
 			};
 		}
-		slots.push(createMeasureSlot(globalMeasure, effectivePm, part, tracker, sizes, suppressLyrics));
+		slots.push(createMeasureSlot(globalMeasure, effectivePm, part, tracker, sizes, suppressLyrics, staff));
 	}
 	return slots;
 }
@@ -441,7 +449,7 @@ function computeLineLayoutMetrics(
 	lineSlots: MeasureSlot[],
 	styles: ResolvedStyles,
 	layout: ResolvedLayout,
-	widths: { widths: number[]; unit: number },
+	geometry: LineGeometry,
 	suppressLyrics = false,
 ): LineLayout {
 	const fontSize = styles.note.size;
@@ -485,7 +493,10 @@ function computeLineLayoutMetrics(
 		: Math.max(0, ...allEvents.flatMap((e) => e.lyrics.map((ly) => ly.verse)));
 
 	const keyChangeSpace = Math.max(0, ...lineSlots.map((s) => keyChangeHeight(s, noteScale)));
-	const techniqueSpace = Math.max(0, ...lineSlots.map((s) => techniqueStackHeight(s, widths.unit, fontSize)));
+	const techniqueSpace = Math.max(
+		0,
+		...lineSlots.map((s) => techniqueStackHeight(s, geometry.unit, fontSize)),
+	);
 
 	const topSpace =
 		20 * noteScale +
@@ -505,8 +516,7 @@ function computeLineLayoutMetrics(
 	const lineHeight = Math.max(topSpace + fontSize + 8, topSpace + fontSize + bottomSpace + layout.lineGap);
 	return {
 		slots: lineSlots,
-		measureWidths: widths.widths,
-		unit: widths.unit,
+		geometry,
 		maxChord,
 		maxVoices,
 		topSpace,
@@ -527,27 +537,71 @@ function showsTime(slots: readonly MeasureSlot[], index: number): boolean {
 	return index === 0 || slots[index - 1]!.globalMeasure.time.join('/') !== time;
 }
 
+/** 以指定小節為行首時，所有五線譜分部中最寬的譜號、調號與拍號；沒有五線譜時為 0。 */
+function maxStaffLead(rows: readonly LineSource[], index: number): number {
+	return Math.max(0, ...rows.map(({ slots, staff }) => (staff ? staffLead(slots, index, staff) : 0)));
+}
+
 /**
- * 計算一行五線譜的拍點、圖形與高度。
+ * 計算一行的水平位置，並把所有分部的拍點寫入各元素的 `x`。
+ *
+ * @param rows 這一行各分部的小節
+ */
+function layoutLineGeometry(
+	rows: ReadonlyArray<readonly MeasureSlot[]>,
+	contentX: number,
+	{ widths, unit }: { widths: number[]; unit: number },
+	st: ResolvedStyles,
+): LineGeometry {
+	let cursorX = contentX;
+	const beats = widths.map((width, i) => {
+		const measureX0 = cursorX;
+		cursorX += width;
+		const slots = rows.map((row) => row[i]!);
+		return layoutMeasureBeats(slots, measureX0, width, unit, st);
+	});
+	return { contentX, measureWidths: widths, unit, beats };
+}
+
+/**
+ * 取出一行的小節，並標記行中才有的反覆記號與調號、拍號變更。
+ *
+ * @param hasStaff 這一行（總譜為整個系統）是否有五線譜；有的話行首的反覆記號要排在譜號之後，與行中的畫法相同
+ */
+function pickLineSlots(
+	slots: readonly MeasureSlot[],
+	indices: readonly number[],
+	hasStaff: boolean,
+): MeasureSlot[] {
+	return indices.map((index, posInLine) => {
+		const slot = slots[index]!;
+		return {
+			...slot,
+			midLineRepeatStart: (posInLine > 0 || hasStaff) && slot.globalMeasure.barLeft === 'repeatStart',
+			signatureWidth: posInLine > 0 ? (slot.staff?.signatureWidth ?? 0) : 0,
+		};
+	});
+}
+
+/**
+ * 依已決定的拍點計算一行五線譜的圖形與高度。
  *
  * @param staffX 五線譜左緣
- * @param contentX 第一個小節的左緣，已扣除譜號與調號
  */
 function layoutStaffLine(
 	slots: MeasureSlot[],
 	styles: ResolvedStyles,
 	layout: ResolvedLayout,
-	{ widths, unit }: { widths: number[]; unit: number },
+	geometry: LineGeometry,
 	{ builder, scale }: StaffContext,
-	{ staffX, contentX, showTime }: { staffX: number; contentX: number; showTime: boolean },
+	{ staffX, showTime }: { staffX: number; showTime: boolean },
 ): LineLayout {
 	const noteScale = styles.note.size / DEFAULT_NOTE_SIZE;
 	const toLocal = (x: number): number => (x - staffX) / scale;
-	let cursorX = contentX;
+	let cursorX = geometry.contentX;
 	const placed = slots.map((slot, i) => {
-		const x0 = cursorX;
-		cursorX += widths[i]!;
-		const beats = layoutMeasureBeats([slot], x0, widths[i]!, unit, styles);
+		cursorX += geometry.measureWidths[i]!;
+		const beats = geometry.beats[i]!;
 		const { measure } = slot.staff!;
 		const noteXs = measure.voices.map((events, v) => {
 			// 占滿整小節的休止符置中
@@ -565,7 +619,6 @@ function layoutStaffLine(
 	const staff: StaffLineGraphic = {
 		render: (bottomLineY) =>
 			`<g class="staff-line" transform="translate(${staffX.toFixed(2)} ${(bottomLineY - drawn.bottomLineY * scale).toFixed(2)}) scale(${scale.toFixed(4)})">${drawn.content}</g>`,
-		contentX,
 		staffHeight: (drawn.bottomLineY - drawn.topLineY) * scale,
 		above: drawn.topLineY * scale,
 		below: (drawn.height - drawn.bottomLineY) * scale,
@@ -587,8 +640,7 @@ function layoutStaffLine(
 	const bottomSpace = staff.below + 12 + textHeight(dynamics, 3.5) + textHeight(texts, 4);
 	return {
 		slots,
-		measureWidths: widths,
-		unit,
+		geometry,
 		maxChord: 1,
 		maxVoices: 1,
 		topSpace,
@@ -640,11 +692,12 @@ function measureEndWidth(slot: MeasureSlot, headerUnit: number): number {
 	return Math.max((MEASURE_END_UNITS + REPEAT_END_UNITS) * headerUnit, REPEAT_END_WIDTH);
 }
 
-function spacingScale(st: ResolvedStyles, slot: MeasureSlot): SpacingScale {
+function spacingScale(st: ResolvedStyles, slots: readonly MeasureSlot[]): SpacingScale {
 	return {
 		noteScale: st.note.size / DEFAULT_NOTE_SIZE,
 		lyricSize: st.lyric.size,
-		clearEnd: slot.globalMeasure.barRight === 'repeatEnd',
+		// 數字的字寬含兩側空白，音符頭則會直接壓到小節線
+		clearEnd: slots.some((slot) => slot.staff !== null || slot.globalMeasure.barRight === 'repeatEnd'),
 	};
 }
 
@@ -1198,9 +1251,22 @@ function renderRestZeroText(centerX: number, baselineY: number, noteStyle: Eleme
 	return `<text x="${centerX.toFixed(1)}" y="${baselineY.toFixed(1)}" text-anchor="middle" ${styleAttrs(noteStyle)}>0</text>`;
 }
 
+/** 簡譜行中拍號變更占用的單位數。 */
+const TIME_CHANGE_UNITS = 11;
+
 /** 小節開頭標示占用的單位數，須與 `renderMeasureSlotHeader` 的繪製位置一致。 */
 function measureHeaderUnits(slot: MeasureSlot, midLineRepeatStart: boolean): number {
-	return 4 + (midLineRepeatStart ? REPEAT_START_UNITS : 0) + (slot.inlineTimeChange ? 11 : 0);
+	return 4 + (midLineRepeatStart ? REPEAT_START_UNITS : 0) + (slot.inlineTimeChange ? TIME_CHANGE_UNITS : 0);
+}
+
+/** 五線譜的調號與拍號變更超出簡譜拍號的寬度；兩者上下並排，只需補足差額。 */
+function extraSignatureWidth(
+	slots: readonly MeasureSlot[],
+	signatureWidth: number,
+	headerUnit: number,
+): number {
+	const timeUnits = slots.some((slot) => slot.inlineTimeChange) ? TIME_CHANGE_UNITS : 0;
+	return Math.max(0, signatureWidth - timeUnits * headerUnit);
 }
 
 /**
@@ -1215,16 +1281,19 @@ function layoutMeasureBeats(
 	unit: number,
 	st: ResolvedStyles,
 ): MeasureBeatLayout {
-	const scale = spacingScale(st, slots[0]!);
+	const scale = spacingScale(st, slots);
 	const headerUnits = Math.max(...slots.map((slot) => measureHeaderUnits(slot, slot.midLineRepeatStart)));
 	const totalUnits =
 		headerUnits +
 		MEASURE_END_UNITS +
 		(slots[0]!.globalMeasure.barRight === 'repeatEnd' ? REPEAT_END_UNITS : 0);
 	// 寬度吃緊時先縮小標示的留白，把空間留給音符
-	const signatureWidth = Math.max(...slots.map((slot) => slot.signatureWidth));
-	const spareUnit = (measureWidth - signatureWidth - minContentWidth(slots, scale)) / totalUnits;
-	const headerUnit = Math.min(unit, Math.max(minHeaderUnit(scale.noteScale), spareUnit));
+	const minUnit = minHeaderUnit(scale.noteScale);
+	const maxSignature = Math.max(...slots.map((slot) => slot.signatureWidth));
+	const spareWidth =
+		measureWidth - extraSignatureWidth(slots, maxSignature, minUnit) - minContentWidth(slots, scale);
+	const headerUnit = Math.min(unit, Math.max(minUnit, spareWidth / totalUnits));
+	const signatureWidth = extraSignatureWidth(slots, maxSignature, headerUnit);
 	const contentX = measureX0 + headerUnits * headerUnit + signatureWidth;
 	const contentWidth = Math.max(
 		MIN_CONTENT_WIDTH,
@@ -2221,7 +2290,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 function flushSlurEndpoints(
 	slurEndpoints: Map<string, SlurTrackerEntry>,
 	pageElements: string[][],
-	staffStartX: number,
+	lineStartX: (pageIdx: number, lineIdx: number) => number,
 	staffEndX: number,
 	selected: EditorSelection | null,
 ): void {
@@ -2250,7 +2319,7 @@ function flushSlurEndpoints(
 			continue;
 		}
 		if (start) pushArc(start.pageIdx, start.x, start.y, staffEndX + 2, start.y);
-		if (end) pushArc(end.pageIdx, staffStartX - 4, end.y, end.x, end.y);
+		if (end) pushArc(end.pageIdx, lineStartX(end.pageIdx, end.lineIdx) - 4, end.y, end.x, end.y);
 	}
 }
 
@@ -2461,17 +2530,21 @@ interface SlurTrackerState {
 	autoTieSeqRef: { val: number };
 }
 
-interface ExpandedScorePart {
+/** 一個分部全曲的小節，與繪製五線譜所需的工具；簡譜分部的 `staff` 為 `null`。 */
+interface LineSource {
+	slots: MeasureSlot[];
+	staff: StaffContext | null;
+}
+
+interface ExpandedScorePart extends LineSource {
 	part: Part;
 	partIndex: number;
 	suppressLyrics: boolean;
-	slots: MeasureSlot[];
 }
 
 interface ScoreSystem {
 	measureIndices: number[];
-	measureWidths: number[];
-	unit: number;
+	geometry: LineGeometry;
 	pageBreak: boolean;
 	totalHeight: number;
 	rows: Array<{
@@ -2579,7 +2652,7 @@ function createSlurTrackerState(): SlurTrackerState {
  * @param pageElements 各頁累積之 SVG 片段陣列
  * @param tracker 連線端點追蹤狀態
  * @param shell 共用頁面尺寸設定
- * @param staffStartX 樂譜主體左邊界 X
+ * @param lineStartX 取得指定頁、指定行第一個小節的左緣，供跨行弧線接續
  * @param staffEndX 樂譜主體右邊界 X
  * @param selected 目前選取狀態
  * @returns 完整 SVG 頁面字串陣列
@@ -2588,11 +2661,11 @@ function finalizeSvgPages(
 	pageElements: string[][],
 	tracker: SlurTrackerState,
 	shell: PageRenderShell,
-	staffStartX: number,
+	lineStartX: (pageIdx: number, lineIdx: number) => number,
 	staffEndX: number,
 	selected: EditorSelection | null,
 ): string[] {
-	flushSlurEndpoints(tracker.slurEndpoints, pageElements, staffStartX, staffEndX, selected);
+	flushSlurEndpoints(tracker.slurEndpoints, pageElements, lineStartX, staffEndX, selected);
 	return pageElements.map(
 		(els) =>
 			`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${shell.pageWidth} ${shell.pageHeight}" width="${shell.pageWidth}" height="${shell.pageHeight}" style="background:#fff">${els.join('')}</svg>`,
@@ -2604,6 +2677,19 @@ function createStaffContext(part: Part, noteScale: number): StaffContext {
 	const builder = getStaffBuilder();
 	if (!builder) throw new Error('五線譜繪圖模組尚未載入');
 	return { builder, clef: part.clef ?? inferClef(part), scale: STAFF_BASE_SCALE * noteScale };
+}
+
+/** 一行小節線的上下端：五線譜為第五線到第一線，簡譜涵蓋所有聲部。 */
+function lineBarRange(
+	line: LineLayout,
+	baselineY: number,
+	{ fontSize, noteScale, voiceGap }: PageRenderShell,
+): { barTop: number; barBottom: number } {
+	if (line.staff) return { barTop: baselineY - line.staff.staffHeight, barBottom: baselineY };
+	return {
+		barTop: baselineY - fontSize - 2,
+		barBottom: baselineY + (line.maxVoices - 1) * voiceGap + 8 * noteScale,
+	};
 }
 
 /**
@@ -2625,34 +2711,27 @@ export function renderPartPagesSvg(
 	const invalidMeasures = options?.invalidMeasures;
 
 	const shell = createPageRenderShell(project);
-	const { st, lyCfg, pageWidth, pageHeight, marginLeft, marginRight, fontSize, noteScale, voiceGap } = shell;
+	const { st, lyCfg, pageWidth, pageHeight, marginLeft, marginRight, fontSize, noteScale } = shell;
 	const staffStartX = marginLeft + 18;
 	const staffEndX = pageWidth - marginRight;
 	const usableWidth = Math.max(80, staffEndX - staffStartX);
 
 	const staff = isStaffPart(project, partIndex) ? createStaffContext(part, noteScale) : null;
 	const slots = buildVisibleSlots(project.global.measures, part, jianpuSizes(st), staff);
-	const leadWidth = (index: number): number => (staff ? staffLead(slots, index, staff) : 0);
+	const leadWidth = (index: number): number => maxStaffLead([{ slots, staff }], index);
 	const metrics = collectMeasureMetrics([slots], st);
 	const brokenLines = breakLines(metrics, usableWidth, noteScale, lyCfg, leadWidth);
 	options?.onCrowdedLines?.(crowdedLines(brokenLines, metrics));
 	const allLines = brokenLines.map(({ indices, measures }) => {
-		const lineSlots = indices.map((index, posInLine) => ({
-			...slots[index]!,
-			// 五線譜行首的反覆記號要排在譜號之後，與行中的畫法相同
-			midLineRepeatStart:
-				(posInLine > 0 || staff !== null) && slots[index]!.globalMeasure.barLeft === 'repeatStart',
-			signatureWidth: posInLine > 0 ? (slots[index]!.staff?.signatureWidth ?? 0) : 0,
-		}));
-		if (staff) {
-			const lead = leadWidth(indices[0]!);
-			return layoutStaffLine(lineSlots, st, lyCfg, distributeWidths(measures, usableWidth - lead), staff, {
-				staffX: staffStartX - 4,
-				contentX: staffStartX + lead,
-				showTime: showsTime(slots, indices[0]!),
-			});
-		}
-		return computeLineLayoutMetrics(lineSlots, st, lyCfg, distributeWidths(measures, usableWidth));
+		const lineSlots = pickLineSlots(slots, indices, staff !== null);
+		const lead = leadWidth(indices[0]!);
+		const widths = distributeWidths(measures, usableWidth - lead);
+		const geometry = layoutLineGeometry([lineSlots], staffStartX + lead, widths, st);
+		if (!staff) return computeLineLayoutMetrics(lineSlots, st, lyCfg, geometry);
+		return layoutStaffLine(lineSlots, st, lyCfg, geometry, staff, {
+			staffX: staffStartX - 4,
+			showTime: showsTime(slots, indices[0]!),
+		});
 	});
 	const pagesLines = paginateByHeight(
 		allLines,
@@ -2699,8 +2778,7 @@ export function renderPartPagesSvg(
 		let lineY = shell.pageTopBodyY(pageNo);
 		lines.forEach((line, lineIdx) => {
 			const baselineY = lineY + line.topSpace;
-			const barTop = line.staff ? baselineY - line.staff.staffHeight : baselineY - fontSize - 2;
-			const barBottom = line.staff ? baselineY : baselineY + (line.maxVoices - 1) * voiceGap + 8 * noteScale;
+			const { barTop, barBottom } = lineBarRange(line, baselineY, shell);
 			if (line.staff) els.push(line.staff.render(baselineY));
 
 			const firstMeasureNo = line.slots[0]?.globalMeasure.no ?? 1;
@@ -2718,10 +2796,10 @@ export function renderPartPagesSvg(
 				),
 			);
 
-			let cursorX = line.staff?.contentX ?? staffStartX;
+			let cursorX = line.geometry.contentX;
 			const rowTop = createRowTop();
 			for (const [slotIdx, slot] of line.slots.entries()) {
-				const measureWidth = line.measureWidths[slotIdx]!;
+				const measureWidth = line.geometry.measureWidths[slotIdx]!;
 				renderMeasureSlotBody({
 					project,
 					part,
@@ -2734,7 +2812,7 @@ export function renderPartPagesSvg(
 					lyCfg,
 					measureX0: cursorX,
 					measureWidth,
-					beats: layoutMeasureBeats([slot], cursorX, measureWidth, line.unit, st),
+					beats: line.geometry.beats[slotIdx]!,
 					lineY,
 					lineHeight: line.lineHeight,
 					baselineY,
@@ -2760,7 +2838,7 @@ export function renderPartPagesSvg(
 				leftBarX: staffStartX - 4,
 				rightBarX: cursorX,
 				// 五線譜的譜號高出第五線，小節號要排在它的上方
-				barTop: line.staff ? barTop - line.staff.above : barTop,
+				barTop: barTop - (line.staff?.above ?? 0),
 				baselineY,
 				noteSize: fontSize,
 				style: st.measureNo,
@@ -2787,7 +2865,14 @@ export function renderPartPagesSvg(
 		});
 	});
 
-	return finalizeSvgPages(pageElements, tracker, shell, staffStartX, staffEndX, selected);
+	return finalizeSvgPages(
+		pageElements,
+		tracker,
+		shell,
+		(p, l) => pagesLines[p]![l]!.geometry.contentX,
+		staffEndX,
+		selected,
+	);
 }
 
 /**
@@ -2803,7 +2888,7 @@ function collectMeasureMetrics(
 	const headerUnit = minHeaderUnit(noteScale);
 	return (rows[0] ?? []).map((first, mIdx) => {
 		const slots = rows.map((row) => row[mIdx]!);
-		const scale = spacingScale(st, first);
+		const scale = spacingScale(st, slots);
 		// 小節開頭標示由所有分部共用寬度，與內容分開取最大值再相加
 		const maxHeader = Math.max(...slots.map((s) => s.headerWeight));
 		const lyricWeight = Math.max(...slots.map((s) => s.lyricWeight));
@@ -2824,6 +2909,7 @@ function collectMeasureMetrics(
 		const signatureWidth = Math.max(...slots.map((s) => s.staff?.signatureWidth ?? 0));
 		const repeatStartWidth = barLeft === 'repeatStart' ? REPEAT_START_UNITS * headerUnit : 0;
 		const hasLeadingRepeat = slots.some((s) => s.staff !== null);
+		const signatureExtra = (unit: number): number => extraSignatureWidth(slots, signatureWidth, unit);
 		return {
 			firstNo: no,
 			lastNo: no + Math.max(1, first.partMeasure.multiRest ?? 1) - 1,
@@ -2837,8 +2923,8 @@ function collectMeasureMetrics(
 					minContentWidth(slots, scale),
 				...slots.map((s) => estimateTextWidth(s.keyChangeLabel ?? '', keyChangeSize(noteScale)) + 4),
 			),
-			midLineExtra: (hasLeadingRepeat ? 0 : repeatStartWidth) + signatureWidth,
-			midLineWeight: signatureWidth / noteScale,
+			midLineExtra: (hasLeadingRepeat ? 0 : repeatStartWidth) + signatureExtra(headerUnit),
+			midLineWeight: signatureExtra(noteScale) / noteScale,
 			hasPageBreak: slots.some((s) => Boolean(s.partMeasure.pageBreak)),
 			hasManualTrue: slots.some((s) => s.partMeasure.manualBreak === true),
 			allManualFalse: slots.every((s) => s.partMeasure.manualBreak === false),
@@ -2848,33 +2934,44 @@ function collectMeasureMetrics(
 }
 
 /**
- * 依斷行結果組成總譜系統，並計算各分部列高度與系統總高度。
+ * 依斷行結果組成總譜系統，並計算所有分部共用的拍點、各分部列高度與系統總高度。
  *
  * @param expandedByPart 已展開的總譜分部資料
  * @param lines 所有分部共用的斷行結果
  * @param metrics 各小節的斷行依據
- * @param usableWidth 版面可用寬度
+ * @param staffStartX 樂譜主體左邊界
+ * @param usableWidth 版面可用寬度，含行首的譜號與調號
  * @returns 總譜系統列表
  */
 function buildScoreSystems(
 	expandedByPart: ExpandedScorePart[],
 	lines: readonly BrokenLine[],
 	metrics: readonly MeasureMetric[],
+	staffStartX: number,
 	usableWidth: number,
 	st: ResolvedStyles,
 	lyCfg: ResolvedLayout,
 ): ScoreSystem[] {
+	const hasStaff = expandedByPart.some((entry) => entry.staff !== null);
 	return lines.map(({ indices, measures }) => {
-		const widths = distributeWidths(measures, usableWidth);
-		const rows = expandedByPart.map((entry) => {
-			const rowSlots = indices.map((mIdx, posInLine) => {
-				const baseSlot = entry.slots[mIdx]!;
-				return {
-					...baseSlot,
-					midLineRepeatStart: posInLine > 0 && baseSlot.globalMeasure.barLeft === 'repeatStart',
-				};
-			});
-			const line = computeLineLayoutMetrics(rowSlots, st, lyCfg, widths, entry.suppressLyrics);
+		const firstIdx = indices[0]!;
+		const lead = maxStaffLead(expandedByPart, firstIdx);
+		const slotRows = expandedByPart.map((entry) => pickLineSlots(entry.slots, indices, hasStaff));
+		// 所有分部的拍點要先一起算好，五線譜才能依此畫出圖形
+		const geometry = layoutLineGeometry(
+			slotRows,
+			staffStartX + lead,
+			distributeWidths(measures, usableWidth - lead),
+			st,
+		);
+		const rows = expandedByPart.map((entry, rowIdx) => {
+			const rowSlots = slotRows[rowIdx]!;
+			const line = entry.staff
+				? layoutStaffLine(rowSlots, st, lyCfg, geometry, entry.staff, {
+						staffX: staffStartX - 4,
+						showTime: showsTime(entry.slots, firstIdx),
+					})
+				: computeLineLayoutMetrics(rowSlots, st, lyCfg, geometry, entry.suppressLyrics);
 			return {
 				part: entry.part,
 				partIndex: entry.partIndex,
@@ -2885,9 +2982,8 @@ function buildScoreSystems(
 		const totalHeight = rows.reduce((sum, r) => sum + r.line.lineHeight, 0) + 10;
 		return {
 			measureIndices: indices,
-			measureWidths: widths.widths,
-			unit: widths.unit,
-			pageBreak: metrics[indices[0]!]!.hasPageBreak,
+			geometry,
+			pageBreak: metrics[firstIdx]!.hasPageBreak,
 			totalHeight,
 			rows,
 		};
@@ -2909,8 +3005,8 @@ function renderScorePartRow(params: {
 	rIdx: number;
 	pageIdx: number;
 	sysIdx: number;
-	/** 每個小節一份，由所有分部共用。 */
-	beatLayouts: MeasureBeatLayout[];
+	/** 系統中是否有五線譜；有的話所有分部的行首反覆記號都排在譜號之後。 */
+	hasStaff: boolean;
 	staffStartX: number;
 	marginLeft: number;
 	labelSize: number;
@@ -2928,7 +3024,7 @@ function renderScorePartRow(params: {
 		rIdx,
 		pageIdx,
 		sysIdx,
-		beatLayouts,
+		hasStaff,
 		staffStartX,
 		marginLeft,
 		labelSize,
@@ -2943,13 +3039,15 @@ function renderScorePartRow(params: {
 	const { row, rowY: rY, baselineY, barTop, barBottom } = rowPos;
 	const { part, partIndex, suppressLyrics, line } = row;
 	els.push(`<g class="score-part-row" data-part-idx="${partIndex}">`);
-	// 左側分部名稱標籤
+	if (line.staff) els.push(line.staff.render(baselineY));
+	// 左側分部名稱標籤；五線譜對齊譜表中央
+	const labelY = line.staff ? (barTop + barBottom) / 2 + labelSize * 0.35 : baselineY - 1;
 	els.push(
-		`<text x="${marginLeft}" y="${(baselineY - 1).toFixed(1)}" font-family="${escapeXml(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXml(part.name)}</text>`,
+		`<text x="${marginLeft}" y="${labelY.toFixed(1)}" font-family="${escapeXml(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXml(part.name)}</text>`,
 	);
 
 	const firstMeasureNo = line.slots[0]?.globalMeasure.no ?? 1;
-	const firstBarLeft = line.slots[0]?.globalMeasure.barLeft ?? 'normal';
+	const firstBarLeft = hasStaff ? 'normal' : (line.slots[0]?.globalMeasure.barLeft ?? 'normal');
 	els.push(
 		wrapBarlineSvg(
 			renderLeftBarline(staffStartX - 4, barTop, barBottom, firstBarLeft),
@@ -2963,10 +3061,10 @@ function renderScorePartRow(params: {
 		),
 	);
 
-	let cursorX = staffStartX;
+	let cursorX = line.geometry.contentX;
 	const rowTop = createRowTop();
 	for (const [slotIdx, slot] of line.slots.entries()) {
-		const measureWidth = line.measureWidths[slotIdx]!;
+		const measureWidth = line.geometry.measureWidths[slotIdx]!;
 		renderMeasureSlotBody({
 			project,
 			part,
@@ -2974,12 +3072,12 @@ function renderScorePartRow(params: {
 			slot,
 			isLineStart: slotIdx === 0,
 			rowTop,
-			staff: null,
+			staff: line.staff,
 			st,
 			lyCfg,
 			measureX0: cursorX,
 			measureWidth,
-			beats: beatLayouts[slotIdx]!,
+			beats: line.geometry.beats[slotIdx]!,
 			lineY: rY,
 			lineHeight: line.lineHeight,
 			baselineY,
@@ -3007,7 +3105,7 @@ function renderScorePartRow(params: {
 			lastSlot: line.slots[line.slots.length - 1],
 			leftBarX: staffStartX - 4,
 			rightBarX: cursorX,
-			barTop,
+			barTop: barTop - (line.staff?.above ?? 0),
 			baselineY,
 			noteSize: fontSize,
 			style: st.measureNo,
@@ -3050,14 +3148,12 @@ function renderScoreSystem(params: {
 		tracker,
 		els,
 	} = params;
-	const { st, lyCfg, marginLeft, fontSize, noteScale, voiceGap } = shell;
+	const { st, lyCfg, marginLeft, fontSize } = shell;
 
 	let rowY = sysY;
 	const rowPositions = sys.rows.map((row) => {
 		const baselineY = rowY + row.line.topSpace;
-		const barTop = baselineY - fontSize - 2;
-		const barBottom = baselineY + (row.line.maxVoices - 1) * voiceGap + 8 * noteScale;
-		const pos = { row, rowY, baselineY, barTop, barBottom };
+		const pos = { row, rowY, baselineY, ...lineBarRange(row.line, baselineY, shell) };
 		rowY += row.line.lineHeight;
 		return pos;
 	});
@@ -3068,11 +3164,9 @@ function renderScoreSystem(params: {
 	els.push(
 		`<line x1="${(staffStartX - 6).toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${(staffStartX - 6).toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#111" stroke-width="1.4" />`,
 	);
-	const beatLayouts: MeasureBeatLayout[] = [];
-	let barCursorX = staffStartX;
-	for (const [cIdx, measureWidth] of sys.measureWidths.entries()) {
-		const slots = sys.rows.map((row) => row.line.slots[cIdx]!);
-		beatLayouts.push(layoutMeasureBeats(slots, barCursorX, measureWidth, sys.unit, st));
+	const hasStaff = sys.rows.some((row) => row.line.staff !== null);
+	let barCursorX = sys.geometry.contentX;
+	for (const measureWidth of sys.geometry.measureWidths) {
 		barCursorX += measureWidth;
 		if (sys.rows.length > 1) {
 			els.push(
@@ -3088,7 +3182,7 @@ function renderScoreSystem(params: {
 			rIdx,
 			pageIdx,
 			sysIdx,
-			beatLayouts,
+			hasStaff,
 			staffStartX,
 			marginLeft,
 			labelSize,
@@ -3104,7 +3198,7 @@ function renderScoreSystem(params: {
 }
 
 /**
- * 渲染多分部上下並排對齊之簡譜總譜 SVG 頁面：
+ * 渲染多分部上下並排對齊之總譜 SVG 頁面，各分部依記譜方式繪製簡譜或五線譜（含五線譜時須先載入繪圖模組）：
  * 依全曲小節骨架同步各行小節寬度與折行、自動展開各分部數小節休止為逐小節休止，
  * 套用紙張尺寸與個別分部歌詞顯示開關，並於每個元素標記 `data-part-idx` 供直接編輯。
  *
@@ -3134,20 +3228,37 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 	const staffEndX = pageWidth - marginRight;
 	const usableWidth = Math.max(80, staffEndX - staffStartX);
 
-	const expandedByPart: ExpandedScorePart[] = activeParts.map(({ part, partIndex }) => ({
-		part,
-		partIndex,
-		suppressLyrics: part.showLyricsInScore === false,
-		slots: buildExpandedScoreSlots(project.global.measures, part, jianpuSizes(st)),
-	}));
+	const expandedByPart: ExpandedScorePart[] = activeParts.map(({ part, partIndex }) => {
+		const staff = isStaffPart(project, partIndex) ? createStaffContext(part, noteScale) : null;
+		return {
+			part,
+			partIndex,
+			suppressLyrics: part.showLyricsInScore === false,
+			staff,
+			slots: buildExpandedScoreSlots(project.global.measures, part, jianpuSizes(st), staff),
+		};
+	});
+	const hasStaff = expandedByPart.some((entry) => entry.staff !== null);
+	// 頁首調號以簡譜的「1 = 」標示，取第一個簡譜分部
+	const keyPart = expandedByPart.find((entry) => entry.staff === null)?.part;
 
 	const metrics = collectMeasureMetrics(
 		expandedByPart.map((entry) => entry.slots),
 		st,
 	);
-	const brokenLines = breakLines(metrics, usableWidth, noteScale, lyCfg);
+	const brokenLines = breakLines(metrics, usableWidth, noteScale, lyCfg, (index) =>
+		maxStaffLead(expandedByPart, index),
+	);
 	options?.onCrowdedLines?.(crowdedLines(brokenLines, metrics));
-	const systems = buildScoreSystems(expandedByPart, brokenLines, metrics, usableWidth, st, lyCfg);
+	const systems = buildScoreSystems(
+		expandedByPart,
+		brokenLines,
+		metrics,
+		staffStartX,
+		usableWidth,
+		st,
+		lyCfg,
+	);
 	const pagedSystems = paginateByHeight(
 		systems,
 		shell,
@@ -3169,7 +3280,11 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		const firstMeasure = project.global.measures[firstIdx];
 		const lastMeasureNo = project.global.measures[lastIdx]?.no ?? 1;
 		const topEntry = activeParts[0]!;
-		const keyForInfo = firstMeasure ? resolveJianpuKey(topEntry.part, firstMeasure.no, firstMeasure.key) : 0;
+		const keyForInfo = keyPart
+			? firstMeasure
+				? resolveJianpuKey(keyPart, firstMeasure.no, firstMeasure.key)
+				: 0
+			: null;
 
 		renderPageHeader({
 			els,
@@ -3209,7 +3324,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 			els,
 			project,
 			partIndexForMeta: topEntry.partIndex,
-			footerLabel: project.meta.footerNote?.trim() || '簡譜總譜',
+			footerLabel: project.meta.footerNote?.trim() || (hasStaff ? '總譜' : '簡譜總譜'),
 			pageNo,
 			totalPages,
 			pageWidth,
@@ -3221,5 +3336,12 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		});
 	});
 
-	return finalizeSvgPages(pageElements, tracker, shell, staffStartX, staffEndX, selected);
+	return finalizeSvgPages(
+		pageElements,
+		tracker,
+		shell,
+		(p, l) => pagedSystems[p]![l]!.geometry.contentX,
+		staffEndX,
+		selected,
+	);
 }

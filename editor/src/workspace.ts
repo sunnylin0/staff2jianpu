@@ -58,7 +58,7 @@ import {
 	type PlayerState,
 } from './playback';
 import { selectionToDomSelectors } from './selection-codec';
-import { getStaffBuilder, isStaffPart, loadStaffBuilder } from './staff-loader';
+import { getStaffBuilder, isStaffPart, loadStaffBuilder, scoreHasStaff } from './staff-loader';
 import { clampFinite, resolveLayout, toggleMeasureBreak } from './styles';
 import type { BarLineLeft, BarLineRight, JianpuProject, NoteEvent, Offset2D, Part } from './types';
 
@@ -544,6 +544,12 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 					nextIssues.push({ partIdx: idx, partName: p.name, issue });
 				}
 			});
+			if (scoreHasStaff(project) && !getStaffBuilder()) {
+				beatIssues = nextIssues;
+				pagesSvg = [];
+				void loadStaffBuilderAndRedraw();
+				return;
+			}
 			pagesSvg = renderScorePagesSvg(project, {
 				selected: selection,
 				invalidMeasuresByPart: invalidByPart,

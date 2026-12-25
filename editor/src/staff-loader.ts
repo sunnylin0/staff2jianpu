@@ -22,7 +22,12 @@ export function loadStaffBuilder(): Promise<StaffBuilder> {
 	return pending;
 }
 
-/** 指定分部的分譜是否以五線譜顯示。 */
+/** 指定分部是否以五線譜顯示。 */
 export function isStaffPart(project: JianpuProject, partIdx: number): boolean {
 	return project.parts[partIdx]?.notation === 'staff';
+}
+
+/** 總譜中顯示的分部是否有五線譜。 */
+export function scoreHasStaff(project: JianpuProject): boolean {
+	return project.parts.some((part, idx) => part.showInScore !== false && isStaffPart(project, idx));
 }
