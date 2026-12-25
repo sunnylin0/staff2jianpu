@@ -125,7 +125,7 @@
 | 附點速度 | `{"beat":"4.","bpm":72}` | `Q:3/8=72` 出✓ 入✓ | `<beat-unit>quarter</beat-unit><beat-unit-dot/>` 出✓ 入✓ | 入✗（一律當四分音符） | ABC 以分數表示附點 |
 | 速度文字（Allegro） | ✗ 不能存（只能當文字） | `Q:"Allegro" 1/4=120`：出✗ 入✗ | `<words>`：出✗ 入✓（成為表情文字） | 入✗ | 依標準、依程式 |
 | 一般小節線 | `"barRight":"normal"` | `\|` 出✓ 入✓ | 不寫 `<barline>` 出✓ 入✓ | `MEAS` 標頭 `+0x0D`=`0` 入✓ | |
-| 雙小節線 | `"barRight":"double"` | `\|\|` 出✓ 入✓ | `<bar-style>light-light</bar-style>` 出✓ 入✓ | `+0x0D`=`1` 或 `2` 入✓ | ABC 若下一小節是左反覆，寫 `\|\|:`，雙線會讀不回 |
+| 雙小節線 | `"barRight":"double"` | `\|\|` 出✓ 入✓ | `<bar-style>light-light</bar-style>` 出✓ 入✓ | `+0x0D`=`1` 或 `2` 入✓ | 下一小節是左反覆時，ABC 寫 `\|\| \|:` |
 | 終止線 | `"barRight":"final"` | `\|]` 出✓ 入✓ | `<bar-style>light-heavy</bar-style>` 出✓ 入✓ | `+0x0D`=`5` 入✓ | |
 | 左反覆 | `"barLeft":"repeatStart"` | `\|:` 出✓ 入✓ | `<repeat direction="forward"/>` 出✓ 入✓ | `+0x0C`=`2` 或 `6` 入✓ | |
 | 右反覆 | `"barRight":"repeatEnd"` | `:\|` 出✓ 入✓ | `<repeat direction="backward"/>` 出✓ 入✓ | `+0x0D`=`3`、`4`、`6` 入✓ | 左右相連時 ABC 寫 `:\|\|:`（依程式） |

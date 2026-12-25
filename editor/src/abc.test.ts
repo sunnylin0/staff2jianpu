@@ -832,3 +832,47 @@ describe('ABC 換拍號後的整小節休止', () => {
 		expect(beatIssues(back)).toEqual([]);
 	});
 });
+
+describe('ABC 小節線：匯出再匯回', () => {
+	/** 各小節的左右小節線、跳房、拍號與調號。 */
+	const bars = (project: JianpuProject): string[] =>
+		project.global.measures.map(
+			(gm) => `${gm.barLeft}/${gm.barRight}/${gm.volta ?? '-'}/${gm.time.join('-')}/${gm.key}`,
+		);
+	const N = 'normal';
+
+	it('雙小節線後接左反覆時兩個記號都保留', async () => {
+		const project = await loadAbc('K:C\nC4 || |: D4 :| E4 |]');
+		const expected = [`${N}/double/-/4-4/0`, 'repeatStart/repeatEnd/-/4-4/0', `${N}/final/-/4-4/0`];
+		expect(bars(project)).toEqual(expected);
+		const abc = projectToFullAbc(project);
+		expect(abc).toContain('|| |:');
+		expect(abc).not.toContain('||:');
+		expect(bars(await abcToProject(abc))).toEqual(expected);
+	});
+
+	it('左反覆的小節同時有跳房、拍號與調號變更時也正確', async () => {
+		const project = await loadAbc('K:C\nC4 || |: D2 :| E2 |]');
+		Object.assign(project.global.measures[1]!, { volta: '1', time: [2, 4], key: 1 });
+		Object.assign(project.global.measures[2]!, { time: [2, 4], key: 1 });
+		expect(bars(await abcToProject(projectToFullAbc(project)))).toEqual(bars(project));
+	});
+
+	it('雙小節線落在行尾、左反覆落在下一行行首時也正確', async () => {
+		const project = await loadAbc('K:C\nC4 | C4 | C4 | C4 || |: D4 :| E4 |]');
+		project.layout.barsPerLine = 4;
+		expect(bars(await abcToProject(projectToFullAbc(project)))).toEqual(bars(project));
+	});
+
+	it.each([
+		['一般小節線', 'C4 | |: D4 :|', '|:'],
+		['終止線', 'C4 |] |: D4 :|', '|] |:'],
+		['左右反覆相連', '|: C4 :||: D4 :|', ':||:'],
+		['雙小節線後沒有反覆', 'C4 || D4 |]', '||'],
+	])('%s的寫法不變', async (_, body, expected) => {
+		const project = await loadAbc(`K:C\n${body}`);
+		const abc = projectToFullAbc(project);
+		expect(abc.split('\n').at(-1)).toMatch(new RegExp(` ${expected.replace(/[|\]]/g, '\\$&')} `));
+		expect(bars(await abcToProject(abc))).toEqual(bars(project));
+	});
+});

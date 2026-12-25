@@ -146,7 +146,7 @@ function formatBarRight(gm: GlobalMeasure, nextGm?: GlobalMeasure, isLineEnd = f
 	const nextRepeatStart = !isLineEnd && nextGm?.barLeft === 'repeatStart';
 	if (gm.barRight === 'repeatEnd' && nextRepeatStart) return ':||:';
 	if (gm.barRight === 'repeatEnd') return ':|';
-	if (gm.barRight === 'double') return nextRepeatStart ? '||:' : '||';
+	if (gm.barRight === 'double') return '||';
 	if (gm.barRight === 'final') return '|]';
 	return nextRepeatStart ? '|:' : '|';
 }
@@ -349,7 +349,9 @@ function renderVoiceChunk(
 		const nextSlot = globalIdx + 1 < allSlots.length ? allSlots[globalIdx + 1] : undefined;
 		const { gm, pm } = slot;
 
-		const needsLeftRepeat = gm.barLeft === 'repeatStart' && (sIdx === 0 || prevSlot?.gm.barRight === 'final');
+		// 雙小節線、終止線不能和左反覆合寫，否則匯回後只剩左反覆
+		const standsAlone = prevSlot?.gm.barRight === 'final' || prevSlot?.gm.barRight === 'double';
+		const needsLeftRepeat = gm.barLeft === 'repeatStart' && (sIdx === 0 || standsAlone);
 		if (needsLeftRepeat) lineStr += '|:';
 
 		const voltaPrefix = formatVoltaPrefix(gm.volta);
