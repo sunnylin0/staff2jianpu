@@ -583,3 +583,98 @@ describe('MusicXML 圓滑線的編號', () => {
 		expect(marks(projectToMusicXml(project))).toEqual(['(1 (2 (3 (4 (5 (6 - - 6) 5) 4) 3) 2) 1) - -']);
 	});
 });
+
+describe('MusicXML 跳房的開始與結束', () => {
+	const load = (body: string): Promise<JianpuProject> =>
+		abcToProject(`X:1\nT:t\nM:4/4\nL:1/1\nK:C\n${body}\n`);
+	/** 匯出檔中各分部每小節的小節線內容，依檔案順序列出；沒有的小節為 `-`。 */
+	const barlines = (xml: string): string[][] =>
+		[...xml.matchAll(/<part id[\s\S]*?<\/part>/g)].map(([part]) =>
+			[...part.matchAll(/<measure [\s\S]*?<\/measure>/g)].map(
+				([measure]) =>
+					[...measure.matchAll(/<barline location="(\w+)">([\s\S]*?)<\/barline>/g)]
+						.map(([, location, content]) => {
+							const items = [...content!.matchAll(/<(bar-style|ending|repeat)\b([^>]*)>([^<]*)/g)].map(
+								([, tag, attrs, text]) =>
+									tag === 'bar-style'
+										? text!.trim()
+										: [...attrs!.matchAll(/(?:type|number|direction)="([^"]*)"/g)].map((m) => m[1]).join(' '),
+							);
+							return `${location}: ${items.join(', ')}`;
+						})
+						.join(' / ') || '-',
+			),
+		);
+	const skeleton = (project: JianpuProject): string[] =>
+		project.global.measures.map((gm) => `${gm.barLeft} ${gm.barRight} ${gm.volta ?? '-'}`);
+
+	const repeatEnd = (number: string): string => `right: light-heavy, stop ${number}, backward`;
+	it.each([
+		[
+			'各一小節，最後在終止線結束',
+			'|: C |[1 D :|[2 E |]',
+			['left: forward', `left: start 1 / ${repeatEnd('1')}`, 'left: start 2 / right: light-heavy, stop 2'],
+		],
+		[
+			'涵蓋多小節',
+			'|: C |[1 D | E :|[2 F | G |]',
+			['left: forward', 'left: start 1', repeatEnd('1'), 'left: start 2', 'right: light-heavy, stop 2'],
+		],
+		[
+			'合併跳房',
+			'|: C |[1,2 D :|[3 E |]',
+			[
+				'left: forward',
+				`left: start 1,2 / ${repeatEnd('1,2')}`,
+				'left: start 3 / right: light-heavy, stop 3',
+			],
+		],
+		[
+			'沒有反覆記號時在下一個跳房之前結束',
+			'C |[1 D | E |[2 F |]',
+			['-', 'left: start 1', 'right: stop 1', 'left: start 2 / right: light-heavy, stop 2'],
+		],
+		[
+			'後面沒有可以結束的位置時不封口',
+			'|: C |[1 D :|[2 E | F | G |',
+			[
+				'left: forward',
+				`left: start 1 / ${repeatEnd('1')}`,
+				'left: start 2 / right: discontinue 2',
+				'-',
+				'-',
+			],
+		],
+		[
+			'後面接另一段反覆時不延伸到那一段',
+			'|: C |[1 D :|[2 E | F |: G |[1 A :|[2 B |]',
+			[
+				'left: forward',
+				`left: start 1 / ${repeatEnd('1')}`,
+				'left: start 2 / right: discontinue 2',
+				'-',
+				'left: forward',
+				`left: start 1 / ${repeatEnd('1')}`,
+				'left: start 2 / right: light-heavy, stop 2',
+			],
+		],
+		[
+			'多分部標記一致',
+			'%%score 1 2\nV:1\nV:2\n[V:1] |: C |[1 D :|[2 E |]\n[V:2] |: C |[1 D :|[2 E |]',
+			['left: forward', `left: start 1 / ${repeatEnd('1')}`, 'left: start 2 / right: light-heavy, stop 2'],
+		],
+	])('%s', async (_, body, expected) => {
+		const project = await load(body);
+		const xml = projectToMusicXml(project);
+		expect(barlines(xml)).toEqual(project.parts.map(() => expected));
+		expect(skeleton(musicXmlBytesToProject(strToU8(xml)))).toEqual(skeleton(project));
+	});
+
+	it('跳房與左反覆在同一小節時，先寫跳房再寫反覆', async () => {
+		const project = await load('C | D :|');
+		Object.assign(project.global.measures[1]!, { barLeft: 'repeatStart', volta: '1' });
+		const xml = projectToMusicXml(project);
+		expect(barlines(xml)).toEqual([['-', `left: start 1, forward / ${repeatEnd('1')}`]]);
+		expect(skeleton(musicXmlBytesToProject(strToU8(xml)))).toEqual(skeleton(project));
+	});
+});

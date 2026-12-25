@@ -877,6 +877,39 @@ function pairTies(events: ReadonlyArray<NoteEvent | null>): Map<NoteEvent, TieMa
 	return marks;
 }
 
+/** 跳房的結束標記；`discontinue` 為不封口。 */
+interface EndingClose {
+	number: string;
+	type: 'stop' | 'discontinue';
+}
+
+/**
+ * 找出各跳房在哪一小節（以索引表示）結束；專案檔只記錄跳房從哪裡開始。
+ *
+ * 在右反覆或終止線結束，否則在下一個跳房之前結束；都沒有，或先遇到另一段左反覆時，
+ * 只涵蓋開始的那一小節，並標成不封口。
+ */
+function closeEndings(measures: readonly GlobalMeasure[]): Map<number, EndingClose> {
+	const closes = new Map<number, EndingClose>();
+	measures.forEach(({ volta }, start) => {
+		if (!volta) return;
+		for (let i = start; i < measures.length; i++) {
+			const gm = measures[i]!;
+			if (i > start && gm.volta) {
+				closes.set(i - 1, { number: volta, type: 'stop' });
+				return;
+			}
+			if (i > start && gm.barLeft === 'repeatStart') break;
+			if (gm.barRight === 'repeatEnd' || gm.barRight === 'final') {
+				closes.set(i, { number: volta, type: 'stop' });
+				return;
+			}
+		}
+		closes.set(start, { number: volta, type: 'discontinue' });
+	});
+	return closes;
+}
+
 /** MusicXML 允許的圓滑線編號。 */
 const SLUR_NUMBERS = [1, 2, 3, 4, 5, 6];
 
@@ -1100,6 +1133,7 @@ export function projectToMusicXml(project: JianpuProject): string {
 	lines.push('  </part-list>');
 
 	const gms = project.global.measures;
+	const endingCloses = closeEndings(gms);
 	project.parts.forEach((part, pIdx) => {
 		const id = `P${pIdx + 1}`;
 		const pmByNo = new Map<number, PartMeasure>(part.measures.map((pm) => [pm.no, pm]));
@@ -1168,8 +1202,9 @@ export function projectToMusicXml(project: JianpuProject): string {
 
 			if (gm.barLeft === 'repeatStart' || gm.volta) {
 				lines.push('      <barline location="left">');
-				if (gm.barLeft === 'repeatStart') lines.push('        <repeat direction="forward"/>');
+				// 規範的順序是先跳房、再反覆
 				if (gm.volta) lines.push(`        <ending type="start" number="${escapeXml(gm.volta)}"/>`);
+				if (gm.barLeft === 'repeatStart') lines.push('        <repeat direction="forward"/>');
 				lines.push('      </barline>');
 			}
 
@@ -1242,16 +1277,18 @@ export function projectToMusicXml(project: JianpuProject): string {
 				}
 			}
 
-			if (gm.barRight !== 'normal') {
+			const endingClose = endingCloses.get(mIdx);
+			if (gm.barRight !== 'normal' || endingClose) {
 				lines.push('      <barline location="right">');
-				if (gm.barRight === 'final') {
-					lines.push('        <bar-style>light-heavy</bar-style>');
-				} else if (gm.barRight === 'double') {
-					lines.push('        <bar-style>light-light</bar-style>');
-				} else if (gm.barRight === 'repeatEnd') {
-					lines.push('        <bar-style>light-heavy</bar-style>');
-					lines.push('        <repeat direction="backward"/>');
+				if (gm.barRight !== 'normal') {
+					const barStyle = gm.barRight === 'double' ? 'light-light' : 'light-heavy';
+					lines.push(`        <bar-style>${barStyle}</bar-style>`);
 				}
+				if (endingClose) {
+					const { type, number } = endingClose;
+					lines.push(`        <ending type="${type}" number="${escapeXml(number)}"/>`);
+				}
+				if (gm.barRight === 'repeatEnd') lines.push('        <repeat direction="backward"/>');
 				lines.push('      </barline>');
 			}
 

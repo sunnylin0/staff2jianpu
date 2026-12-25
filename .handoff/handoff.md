@@ -10,7 +10,7 @@
 
 ### A. ABC、MusicXML 匯出入錯誤
 
-完整說明見[格式對照表](../docs/format-support.md)的「已知問題」。2026-12-26 已全部實測重現，並拆成 ticket，互不阻擋；10、11 是做 02 時發現的，優先處理，其餘建議照編號做；驗收條件以 ticket 為準。
+2026-12-26 已全部修正（ticket 01–11）；各格式目前的匯出入情形見[格式對照表](../docs/format-support.md)。
 
 - [x] [01](../.scratch/abc-musicxml-round-trip-fixes/issues/01-abc-staccato-and-dotted-tempo.md)：ABC 斷奏與附點速度改用標準寫法。
 - [x] [02](../.scratch/abc-musicxml-round-trip-fixes/issues/02-abc-whole-measure-rest-import.md)：ABC 的 `Z` 與 `X` 休止正確匯入。
@@ -20,7 +20,7 @@
 - [x] [06](../.scratch/abc-musicxml-round-trip-fixes/issues/06-abc-grace-chords.md)：ABC 倚音和弦匯出再匯回仍是和弦。
 - [x] [07](../.scratch/abc-musicxml-round-trip-fixes/issues/07-musicxml-cross-measure-ties.md)：MusicXML 跨小節的連結線補上結束標記。
 - [x] [08](../.scratch/abc-musicxml-round-trip-fixes/issues/08-musicxml-nested-slur-numbers.md)：MusicXML 巢狀圓滑線使用不同編號。
-- [ ] [09](../.scratch/abc-musicxml-round-trip-fixes/issues/09-musicxml-volta-endings.md)：MusicXML 跳房補上結束標記。
+- [x] [09](../.scratch/abc-musicxml-round-trip-fixes/issues/09-musicxml-volta-endings.md)：MusicXML 跳房補上結束標記。
 - [x] [10](../.scratch/abc-musicxml-round-trip-fixes/issues/10-abc-parts-with-different-line-counts.md)：ABC 各分部行數不同時音符不跑到別的分部。
 - [x] [11](../.scratch/abc-musicxml-round-trip-fixes/issues/11-abc-whole-rest-after-meter-change.md)：ABC 換拍號後的整小節休止長度正確。
 
@@ -92,7 +92,7 @@
 
 ## 5. 驗證方式
 
-ticket 08 完成時（2026-12-26）的結果：前端 572 項測試、型別、lint、建置與瀏覽器 E2E 通過。
+ticket 09 完成時（2026-12-26）的結果：前端 580 項測試、型別、lint、建置與瀏覽器 E2E 通過。
 
 - **pre-commit**（`.githooks/pre-commit`）只對提交的 TypeScript／Python 檔做格式、lint 與型別檢查，**不跑測試**；提交前要自己跑測試，也不要略過 hook。
 - **測試逾時**：同時跑全部測試時，`encore-pdf`、`export-mupdf`（600 dpi）等可能因負載逾時。失敗時先單獨重跑該檔案，再判斷是不是真的錯誤。
