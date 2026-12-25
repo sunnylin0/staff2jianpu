@@ -2,6 +2,7 @@ import { nextGrandStaffId, normalizeGrandStaves, partViewIndices, usedGrandStaff
 import { extendLineStarts } from './line-starts';
 import { createEmptyMeasure, createPart, ensureUniquePartId, slugPartId } from './project-builder';
 import { alignPartToSkeleton } from './skeleton-align';
+import { extendSkeleton } from './skeleton-edit';
 import { keySignatureLabel } from './theory';
 import type { JianpuProject, Part } from './types';
 
@@ -188,17 +189,6 @@ export function mergeLengthNote({
 	return null;
 }
 
-/** 待匯入樂譜較長時延長全曲小節骨架，沿用其拍號、調號與小節線；終止線移到新的曲尾。 */
-function extendSkeleton(target: JianpuProject, incoming: JianpuProject): void {
-	const { measures } = target.global;
-	const last = measures[measures.length - 1];
-	const added = incoming.global.measures.slice(measures.length);
-	if (added.length === 0) return;
-	if (last?.barRight === 'final') last.barRight = 'normal';
-	measures.push(...structuredClone(added));
-	if (last) extendLineStarts(target, last.no);
-}
-
 /**
  * 建立小節錨定文字的標準化去重指紋（不受 JSON 屬性鍵順序影響）。
  *
@@ -288,7 +278,11 @@ export function mergeIncomingPartsIntoProject(target: JianpuProject, incoming: J
 		}
 	}
 
-	extendSkeleton(target, incoming);
+	// 匯入的較長時延長全曲，沿用其拍號、調號與小節線
+	const oldLast = target.global.measures.at(-1);
+	const added = incoming.global.measures.slice(target.global.measures.length);
+	extendSkeleton(target, added);
+	if (oldLast && added.length > 0) extendLineStarts(target, oldLast.no);
 	for (const part of target.parts) alignPartToSkeleton(part, target.global.measures);
 	normalizeGrandStaves(target);
 	copyMeasureAnchoredTexts(target, incoming.texts, remappedPartIds);

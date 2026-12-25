@@ -2,7 +2,7 @@
 import { extendLineStarts } from './line-starts';
 import { fillRestSpans } from './skeleton-align';
 import { appendMeasures } from './skeleton-edit';
-import { pairSlurs } from './slur-ids';
+import { breakTiesInto, pairSlurs } from './slur-ids';
 import type { JianpuProject, NoteEvent, Part, PartMeasure } from './types';
 
 export type MeasureContent = Pick<PartMeasure, 'multiRest' | 'voices' | 'dynamics' | 'texts'>;
@@ -101,10 +101,7 @@ function detachLines(part: Part, from: number, to: number): void {
 		start.slurStart = without(start.slurStart, id);
 		end.slurEnd = without(end.slurEnd, id);
 	}
-	for (const { events } of part.measures[from - 1]?.voices ?? []) {
-		const last = events[events.length - 1];
-		if (last) last.tieStart = false;
-	}
+	breakTiesInto(part, from);
 }
 
 /** 重新編號圓滑線與連音，避免與分部既有的混在一起。 */

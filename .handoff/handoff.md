@@ -1,9 +1,9 @@
 # Handoff：五線譜分部、小節選取與格式匯出入
 
 - **更新日期**：2026-12-26
-- **分支**：`feat/staff-notation-beat-alignment`，最新程式提交 `fb3f39e`，比 `main` 多 43 個提交，**尚未推送或合併**。
+- **分支**：`feat/staff-notation-beat-alignment`，最新提交見 `git log`，**尚未推送或合併**。
 - **未提交**：無，也沒有進行到一半的程式。
-- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)的候選 1 與 MIDI 匯出修正已完成。
+- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)的候選 1、3 與 MIDI 匯出修正已完成。
 - **下一步**：從「待辦事項」挑選，**等使用者指定再動工**。
 
 ## 待辦事項
@@ -26,11 +26,11 @@
 
 ### B. 架構檢視的候選
 
-來源是[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)，共 6 個候選，建議順序為 3 → 2 → 其餘依需要。
+來源是[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)，共 6 個候選，下一項建議為候選 2，其餘依需要。
 
 - [x] 候選 1：每個分部的小節都對齊全曲小節骨架（`2d9eeb0`）。修正 ABC、MusicXML 的數小節休止在編輯後音符錯位，以及合併小節數不同的分部；定案做法見報告的「實作結果」。
 - [x] 候選 1 討論時發現的 MIDI 匯出錯誤：漏掉和弦、連結線重複發音（`d9c5b5e`）。
-- [ ] 候選 3：全曲小節骨架只用一種方式增刪。目前在曲尾「後方插入小節」，終止線會留在倒數第二小節。
+- [x] 候選 3：全曲小節骨架只用一種方式增刪，集中在 `skeleton-edit.ts`。修正曲尾增刪小節與合併分部時終止線留在中間或消失、刪除小節弄丟速度與換頁；規則見規格 0004 第 6.3 節。
 - [ ] 候選 2：數小節休止的規則集中到一處。目前方向鍵會停在看不見的小節。
 - [ ] 候選 4：收攏總譜與分譜各自的版面設定。
 - [ ] 候選 5：分譜改走總譜的排版流程。
@@ -72,8 +72,9 @@
 | [musicxml.ts](../editor/src/musicxml.ts) | MusicXML 匯出與匯入 |
 | [project-builder.ts](../editor/src/project-builder.ts) | 所有匯入格式都經過的 `buildJianpuProject`，在此對齊小節並整理圓滑線編號 |
 | [skeleton-align.ts](../editor/src/skeleton-align.ts) | 對齊全曲小節骨架、填補數小節休止 |
-| [editor.ts](../editor/src/editor.ts) | `insertMeasureCommand`、`deleteMeasureCommand` 等編輯指令 |
-| [measure-clipboard.ts](../editor/src/measure-clipboard.ts)、[multipart.ts](../editor/src/multipart.ts) | 貼到曲尾補小節、合併分部延長全曲；候選 3 要和插入小節合成同一種做法 |
+| [skeleton-edit.ts](../editor/src/skeleton-edit.ts) | 全曲小節骨架的增刪：插入、刪除、曲尾補小節，並重編以小節號記錄的資料 |
+| [editor.ts](../editor/src/editor.ts) | 其他編輯指令 |
+| [measure-clipboard.ts](../editor/src/measure-clipboard.ts)、[multipart.ts](../editor/src/multipart.ts) | 小節的複製貼上、合併分部；補小節與延長全曲都呼叫 `skeleton-edit.ts` |
 
 ## 4. abcjs 注意事項
 
@@ -113,7 +114,7 @@
 ## 8. 建議使用的 skills
 
 - `tdd`：待辦 A 每一項都適合先寫「匯出再匯回」的失敗測試。
-- `grilling`、`codebase-design`：動工前和使用者確認候選 2–6 的設計。
+- `grilling`、`codebase-design`：動工前和使用者確認候選 2、4–6 的設計。
 - `domain-modeling`：新增詞彙或 ADR 時使用。
 - `diagnosing-bugs`：排版或 E2E 出現不易重現的問題時使用。
 - `mp-code-review`：合併到 `main` 前，檢查整個分支。

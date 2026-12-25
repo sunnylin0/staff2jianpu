@@ -3,8 +3,8 @@ import { renumberLineStarts, type LineStarts } from './line-starts';
 import { renumberFactors, setPartWidths, setScoreWidths } from './measure-widths';
 import { createEmptyMeasure } from './project-builder';
 import { fillRestSpans } from './skeleton-align';
-import { removeSlurs } from './slur-ids';
-import type { GlobalMeasure, JianpuKeySegment, JianpuProject } from './types';
+import { breakTiesInto, removeSlurs } from './slur-ids';
+import type { GlobalMeasure, JianpuKeySegment, JianpuProject, PartMeasure } from './types';
 
 /** 沒有標記的新小節，沿用參考小節的拍號與調號。 */
 const blankMeasure = (no: number, ref: GlobalMeasure | undefined): GlobalMeasure => ({
@@ -17,6 +17,25 @@ const blankMeasure = (no: number, ref: GlobalMeasure | undefined): GlobalMeasure
 	volta: null,
 	section: null,
 });
+
+/** 曲尾延長後，把原曲尾的終止線移到新的曲尾；新曲尾已有其他小節線時保留。 */
+function moveFinalBar(measures: readonly GlobalMeasure[], oldLast: GlobalMeasure | undefined): void {
+	const last = measures[measures.length - 1];
+	if (!last || !oldLast || last === oldLast || oldLast.barRight !== 'final') return;
+	oldLast.barRight = 'normal';
+	if (last.barRight === 'normal') last.barRight = 'final';
+}
+
+/** 刪除小節時，仍有效的換行與換頁由下一小節接手。 */
+function passBreaksOn(removed: PartMeasure, next: PartMeasure): void {
+	if (removed.pageBreak) next.pageBreak = true;
+	if (removed.manualBreak) next.manualBreak = true;
+	if (removed.sysBreak && removed.manualBreak !== false) {
+		next.sysBreak = true;
+		// 下一小節取消過的是它自己的換行，不應擋住接手的換行
+		if (next.manualBreak === false) delete next.manualBreak;
+	}
+}
 
 /** 增刪小節後重新編號全曲小節號，並依映射函式順移各分部調號分段與小節錨定文字。 */
 function renumberMeasuresAndShiftRefs(
@@ -62,14 +81,16 @@ function renumberMeasuresAndShiftRefs(
 	project.texts = nextTexts;
 }
 
-/** 在指定小節後方插入新小節，同步擴充 global.measures 與全部分部並順移分段／錨定小節號。 */
+/** 在指定小節後方插入空白小節，所有分部同步；終止線留在曲尾，被切斷的連結線移除。 */
 export function insertMeasureCommand(project: JianpuProject, afterMeasureNo: number): boolean {
 	const afterIdx =
 		afterMeasureNo <= 0 ? -1 : project.global.measures.findIndex((m) => m.no === afterMeasureNo);
 	if (afterMeasureNo > 0 && afterIdx < 0) return false;
 	const insertIdx = afterIdx + 1;
 	const refGm = project.global.measures[Math.max(0, afterIdx)] ?? project.global.measures[0];
+	const oldLast = project.global.measures.at(-1);
 	project.global.measures.splice(insertIdx, 0, blankMeasure(insertIdx + 1, refGm));
+	moveFinalBar(project.global.measures, oldLast);
 	for (const part of project.parts) {
 		for (let k = 0; k < Math.min(insertIdx, part.measures.length); k += 1) {
 			const mr = part.measures[k]!.multiRest;
@@ -78,6 +99,7 @@ export function insertMeasureCommand(project: JianpuProject, afterMeasureNo: num
 				break;
 			}
 		}
+		breakTiesInto(part, insertIdx);
 		part.measures.splice(insertIdx, 0, createEmptyMeasure(insertIdx + 1));
 	}
 	renumberMeasuresAndShiftRefs(project, (no) => (no > afterMeasureNo ? no + 1 : no));
@@ -85,12 +107,23 @@ export function insertMeasureCommand(project: JianpuProject, afterMeasureNo: num
 	return true;
 }
 
-/** 刪除指定小節並同步移除所有分部對應小節與跨小節孤立圓滑線，確保全曲對齊與 multiRest 跨度一致。 */
+/**
+ * 刪除指定小節，所有分部同步，並移除有一端在該小節的圓滑線與連結線。
+ *
+ * 速度、換行與換頁移到下一小節，終止線移到新的曲尾；段落標題、反覆與跳房隨小節刪除。
+ */
 export function deleteMeasureCommand(project: JianpuProject, measureNo: number): boolean {
 	if (project.global.measures.length <= 1) return false;
 	const mIdx = project.global.measures.findIndex((m) => m.no === measureNo);
 	if (mIdx < 0) return false;
-	project.global.measures.splice(mIdx, 1);
+	const { measures } = project.global;
+	const [removedGm] = measures.splice(mIdx, 1);
+	const nextGm = measures[mIdx];
+	if (nextGm) nextGm.tempo ??= removedGm!.tempo;
+	else {
+		const last = measures[mIdx - 1]!;
+		if (removedGm!.barRight === 'final' && last.barRight !== 'repeatEnd') last.barRight = 'final';
+	}
 
 	let fallbackM1: JianpuKeySegment | undefined;
 	if (measureNo === 1 && project.parts[0]) {
@@ -138,7 +171,10 @@ export function deleteMeasureCommand(project: JianpuProject, measureNo: number):
 			}
 		}
 
+		breakTiesInto(part, rmIdx);
 		part.measures.splice(rmIdx, 1);
+		const nextPm = part.measures[rmIdx];
+		if (nextPm && rmIdx > 0) passBreaksOn(removedPm, nextPm);
 		removeSlurs(part, removedSlurs);
 	}
 	renumberMeasuresAndShiftRefs(
@@ -149,17 +185,24 @@ export function deleteMeasureCommand(project: JianpuProject, measureNo: number):
 	return true;
 }
 
+/** 只延長全曲小節骨架，終止線移到新的曲尾；分部缺少的小節由呼叫端補齊。 */
+export function extendSkeleton(project: JianpuProject, added: readonly GlobalMeasure[]): void {
+	const { measures } = project.global;
+	const oldLast = measures.at(-1);
+	measures.push(...structuredClone(added));
+	moveFinalBar(measures, oldLast);
+}
+
 /** 在曲尾補空白小節，沿用最後一小節的拍號與調號；終止線移到新的曲尾。 */
 export function appendMeasures(project: JianpuProject, count: number): void {
 	const { measures } = project.global;
 	const last = measures[measures.length - 1];
 	if (!last || count <= 0) return;
 	const oldLength = measures.length;
-	for (let i = 1; i <= count; i += 1) measures.push(blankMeasure(last.no + i, last));
-	if (last.barRight === 'final') {
-		last.barRight = 'normal';
-		measures[measures.length - 1]!.barRight = 'final';
-	}
+	extendSkeleton(
+		project,
+		Array.from({ length: count }, (_, i) => blankMeasure(last.no + i + 1, last)),
+	);
 	for (const part of project.parts) {
 		// 曲尾是數小節休止時，補上的小節接著休止
 		const tail = part.measures.findIndex(

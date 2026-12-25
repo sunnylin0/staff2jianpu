@@ -1,4 +1,4 @@
-/** 圓滑線的編號：配對兩端，並讓分部內每一條各有自己的編號。 */
+/** 圓滑線的配對、編號與移除，以及切斷跨小節的連結線。 */
 import type { NoteEvent, Part, PartMeasure } from './types';
 
 interface SlurPair {
@@ -77,6 +77,14 @@ export function separateSlurIds(part: Part): void {
 	for (const ev of events) {
 		ev.slurStart = ev.slurStart.map(renameRest);
 		ev.slurEnd = ev.slurEnd.map(renameRest);
+	}
+}
+
+/** 移除連進指定小節（以索引表示）的連結線。 */
+export function breakTiesInto(part: Part, index: number): void {
+	for (const { events } of part.measures[index - 1]?.voices ?? []) {
+		const last = events[events.length - 1];
+		if (last) last.tieStart = false;
 	}
 }
 
