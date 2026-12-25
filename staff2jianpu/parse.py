@@ -160,6 +160,13 @@ def strokes(p, k=1.0):
     return res
 
 
+def text_bbox(spans):
+    """這些文字片段的外框；同一列旁邊的音樂符號不算在內。"""
+    boxes = [s['bbox'] for s in spans]
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes),
+            max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
 def read_meta(doc):
     """從第一頁頂端抓曲名、作曲/編曲者、樂器名"""
     meta = dict(title='', composer='', instrument='')
@@ -172,7 +179,7 @@ def read_meta(doc):
             if not spans:
                 continue
             txt = unicodedata.normalize('NFKC', ''.join(s['text'] for s in spans)).strip()
-            lines.append(dict(t=txt, size=max(s['size'] for s in spans), bb=l['bbox']))
+            lines.append(dict(t=txt, size=max(s['size'] for s in spans), bb=text_bbox(spans)))
     top = [l for l in lines if l['bb'][1] < 110 and not l['t'].isdigit() and '=' not in l['t']]
     if top:
         meta['title'] = max(top, key=lambda l: l['size'])['t']
@@ -639,12 +646,13 @@ def attach_texts(p, k, sys_groups, measures, pi, meta):
     music = music_font_names(p)
     for b in p.get_text('dict')['blocks']:
         for l in b.get('lines', []):
-            txt = ''.join(s['text'] for s in l['spans'] if s['font'] not in music).strip()
-            if not txt and any(s['font'] in music for s in l['spans']):
-                txt = ''.join(s['text'] for s in l['spans'] if s['font'] not in music).strip()
-            bb = [v / k for v in l['bbox']]
+            spans = [s for s in l['spans'] if s['font'] not in music]
+            txt = ''.join(s['text'] for s in spans).strip()
             if not txt or txt.isdigit():
                 continue
+            # 速度前的音符（「♩ = 132」的 q）是標示的一部分
+            beat = [s for s in l['spans'] if '=' in txt and s['font'] in music and s['text'].strip() == 'q']
+            bb = [v / k for v in text_bbox(spans + beat)]
             if '=' in txt:
                 ttxt = '♩' + txt.replace(' ', '').replace('q', '')
             else:

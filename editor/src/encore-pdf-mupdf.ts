@@ -98,7 +98,6 @@ export function extractPdfDocumentWithMupdf(pdfBytes: Uint8Array): PdfDocumentEx
 				let hasImages = false;
 				let nextLineId = 1;
 				let curLineId = 0;
-				let curLineBbox: [number, number, number, number] = [0, 0, 0, 0];
 
 				const stext = page.toStructuredText('');
 				try {
@@ -106,9 +105,8 @@ export function extractPdfDocumentWithMupdf(pdfBytes: Uint8Array): PdfDocumentEx
 						onImageBlock() {
 							hasImages = true;
 						},
-						beginLine(bbox) {
+						beginLine() {
 							curLineId = nextLineId++;
-							curLineBbox = [bbox[0], bbox[1], bbox[2], bbox[3]];
 						},
 						onChar(c, origin, font, size, quad) {
 							chars.push({
@@ -118,7 +116,6 @@ export function extractPdfDocumentWithMupdf(pdfBytes: Uint8Array): PdfDocumentEx
 								font: font.getName(),
 								size,
 								bbox: quadToBbox(quad),
-								lineBbox: curLineBbox,
 								lineId: curLineId,
 							});
 						},

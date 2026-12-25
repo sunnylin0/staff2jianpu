@@ -4,9 +4,9 @@
 
 **Blocked by:** 無，可直接開始
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 文字的位置只依文字本身的字元判斷，不受同列的音樂符號影響。
-- [ ] 五份《繁花》與《小星星》PDF 的 Python 與網頁版解析結果一致，`tests/test_encore_parity.py` 通過。
-- [ ] 格式對照表、規格或使用說明有提到的地方同步更新，handoff 的對應項目打勾。
-- [ ] `pnpm run check` 全數通過。
+- [x] 文字的位置只依文字本身的字元判斷，不受同列的音樂符號影響。
+- [x] 五份《繁花》與《小星星》PDF 的 Python 與網頁版解析結果一致，`tests/test_encore_parity.py` 通過。
+- [x] 格式對照表、規格或使用說明有提到的地方同步更新，handoff 的對應項目打勾。
+- [x] `pnpm run check` 全數通過。

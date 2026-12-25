@@ -54,7 +54,6 @@ describe('encore-pdf unit helpers', () => {
 							font: 'Maestro',
 							size: 20,
 							bbox: [50, 40, 60, 50],
-							lineBbox: [50, 40, 60, 50],
 							lineId: 1,
 						},
 					],
@@ -255,4 +254,26 @@ describe('Encore PDF 的跳房括弧', () => {
 		});
 		expectVoltas(actual, ['126:1', '127:2']);
 	});
+});
+
+describe('《繁花》頁面文字的位置', () => {
+	it.each(['01.繁花梆笛', '02.繁花曲笛', '03.繁花新笛', '12.繁花琵琶', '17.繁花二胡'])(
+		'%s 的段落標題在第 6 小節，開頭速度為 132',
+		async (name) => {
+			const fs = await getNodeFs();
+			const path = new URL(`../../musicnote/${name}.pdf`, import.meta.url);
+			if (!fs.existsSync(path)) return;
+			const project = parseEncorePdfBytesWithMupdf(new Uint8Array(fs.readFileSync(path)), `${name}.pdf`);
+			const { measures } = project.global;
+			expect(measures[0]!.tempo?.bpm).toBe(132);
+			const where = [
+				...measures.filter((m) => m.section?.includes('桃花開')).map((m) => m.no),
+				...project.parts[0]!.measures.filter((m) => m.texts.some((t) => t.text.includes('桃花開'))).map(
+					(m) => m.no,
+				),
+			];
+			expect([...new Set(where)]).toEqual([6]);
+		},
+		20_000,
+	);
 });

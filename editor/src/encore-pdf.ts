@@ -38,7 +38,6 @@ export interface PdfCharExtract {
 	font: string;
 	size: number;
 	bbox: [number, number, number, number];
-	lineBbox: [number, number, number, number];
 	lineId: number;
 }
 
@@ -443,10 +442,20 @@ function extractPolyBeams(
 	return res;
 }
 
+function unionBbox(boxes: ReadonlyArray<PdfCharExtract['bbox']>): PdfCharExtract['bbox'] {
+	const edge = (i: number): number[] => boxes.map((b) => b[i]!);
+	return [Math.min(...edge(0)), Math.min(...edge(1)), Math.max(...edge(2)), Math.max(...edge(3))];
+}
+
+/** 逐列取出音樂字型以外的文字；mupdf 會把旁邊的音樂符號併進同一列，因此範圍只算文字本身。 */
 function collectNonMusicLines(page: PdfPageExtract, musicFonts: Set<string>): TextLineInfo[] {
 	const groups = new Map<number, PdfCharExtract[]>();
+	const beatNotes = new Map<number, PdfCharExtract>();
 	for (const ch of page.chars) {
-		if (musicFonts.has(ch.font)) continue;
+		if (musicFonts.has(ch.font)) {
+			if (ch.c === 'q') beatNotes.set(ch.lineId, ch);
+			continue;
+		}
 		const bucket = groups.get(ch.lineId);
 		if (bucket) bucket.push(ch);
 		else groups.set(ch.lineId, [ch]);
@@ -456,6 +465,8 @@ function collectNonMusicLines(page: PdfPageExtract, musicFonts: Set<string>): Te
 		const raw = chars.map((c) => c.c).join('');
 		const text = raw.normalize('NFKC').trim();
 		if (!text) continue;
+		// 速度前的音符（「♩ = 132」的 q）是標示的一部分
+		const beatNote = text.includes('=') ? beatNotes.get(chars[0]!.lineId) : undefined;
 		let maxSize = 0;
 		for (const c of chars) {
 			if (c.size > maxSize) maxSize = c.size;
@@ -463,7 +474,7 @@ function collectNonMusicLines(page: PdfPageExtract, musicFonts: Set<string>): Te
 		out.push({
 			text,
 			maxSize,
-			bbox: [...chars[0]!.lineBbox],
+			bbox: unionBbox((beatNote ? [...chars, beatNote] : chars).map((c) => c.bbox)),
 		});
 	}
 	return out;
