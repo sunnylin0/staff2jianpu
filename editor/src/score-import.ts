@@ -4,6 +4,7 @@ import { parseEncToProject } from './enc';
 import { normalizeLineStarts } from './line-starts';
 import { normalizeFactors } from './measure-widths';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
+import { revealCoveredMarks } from './multi-rest';
 import { runMupdfEmbeddedPdfImport, runMupdfPdfImport } from './mupdf-worker-client';
 import { checkProjectValues } from './project-check';
 import { DEFAULT_PROJECT_LAYOUT } from './project-builder';
@@ -120,6 +121,7 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 		const lineStarts = normalizeLineStarts(part.lineStarts);
 		if (lineStarts) part.lineStarts = lineStarts;
 		else delete part.lineStarts;
+		revealCoveredMarks(part);
 		separateSlurIds(part);
 	}
 	normalizeGrandStaves(project);

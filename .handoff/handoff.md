@@ -55,7 +55,7 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 **合併到 `main` 前建議先修：**
 
 - [x] [01](../.scratch/branch-review-fixes/issues/01-untrusted-project-values.md)：專案檔的內容不會變成網頁標籤。
-- [ ] [02](../.scratch/branch-review-fixes/issues/02-score-edit-covered-rests.md)：在總譜的數小節休止上編輯看得到結果。
+- [x] [02](../.scratch/branch-review-fixes/issues/02-score-edit-covered-rests.md)：在總譜的數小節休止上編輯看得到結果。
 - [ ] [03](../.scratch/branch-review-fixes/issues/03-minimum-spacing-across-voices.md)：寬度很窄時不同時刻的音仍前後分開。
 - [ ] [04](../.scratch/branch-review-fixes/issues/04-abc-multi-voice-key-change.md)：多聲部樂譜在 ABC 行首換調後可以匯回。
 - [ ] [05](../.scratch/branch-review-fixes/issues/05-musicxml-staff-gaps.md)：MusicXML 兩行譜表的音符留在原本的拍點。

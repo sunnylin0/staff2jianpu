@@ -1,6 +1,6 @@
 /** 小節內容的複製、清空與貼上；拍號、小節線、換行與小節寬度不屬於內容。規則見規格 0004 第 4、5 節。 */
 import { extendLineStarts } from './line-starts';
-import { restSpans } from './multi-rest';
+import { restSpans, splitRestsAround } from './multi-rest';
 import { fillRestSpans } from './skeleton-align';
 import { appendMeasures } from './skeleton-edit';
 import { breakTiesInto, pairSlurs } from './slur-ids';
@@ -31,20 +31,6 @@ export const emptyContent = (multiRest: number | null = null): MeasureContent =>
 
 const eventsOf = (measures: readonly MeasureContent[]): NoteEvent[] =>
 	measures.flatMap((m) => m.voices.flatMap((v) => v.events));
-
-/** 覆蓋 `from` 到 `to`（含）之前，把重疊的數小節休止拆開，前後剩下的各自合併。 */
-export function splitRestsAround(part: Part, from: number, to: number): void {
-	const setSpan = (at: number, count: number): void => {
-		const measure = part.measures[at];
-		if (measure && count > 0) measure.multiRest = count > 1 ? count : null;
-	};
-	for (const { start, end } of restSpans(part.measures)) {
-		if (end <= from || start > to) continue;
-		setSpan(start, from - start);
-		setSpan(to + 1, end - to - 1);
-		for (let i = Math.max(start, from); i <= to && i < end; i += 1) setSpan(i, 1);
-	}
-}
 
 /** 取出一段小節的副本；休止裁切到範圍內，只有一端在範圍內的連結線與圓滑線不保留。 */
 function extractMeasures(source: readonly MeasureContent[], start: number, count: number): MeasureContent[] {

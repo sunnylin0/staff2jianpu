@@ -34,6 +34,29 @@ export const isSilent = (measure: PartMeasure): boolean =>
 	measure.dynamics.length === 0 &&
 	measure.texts.length === 0;
 
+/** 覆蓋 `from` 到 `to`（含）之前，把重疊的數小節休止拆開，前後剩下的各自合併。 */
+export function splitRestsAround(part: Part, from: number, to: number): void {
+	const setSpan = (at: number, count: number): void => {
+		const measure = part.measures[at];
+		if (measure && count > 0) measure.multiRest = count > 1 ? count : null;
+	};
+	for (const { start, end } of restSpans(part.measures)) {
+		if (end <= from || start > to) continue;
+		setSpan(start, from - start);
+		setSpan(to + 1, end - to - 1);
+		for (let i = Math.max(start, from); i <= to && i < end; i += 1) setSpan(i, 1);
+	}
+}
+
+/** 把有記號或音符的小節移出數小節休止，內容才不會被遮住；只有休止時維持合併。 */
+export function revealCoveredMarks(part: Part): void {
+	for (const { start, end } of restSpans(part.measures)) {
+		for (let i = start; i < end && i < part.measures.length; i += 1) {
+			if (!isSilent(part.measures[i]!)) splitRestsAround(part, i, i);
+		}
+	}
+}
+
 interface RestCoverage {
 	measure: PartMeasure;
 	/** 位於數小節休止的範圍內。 */

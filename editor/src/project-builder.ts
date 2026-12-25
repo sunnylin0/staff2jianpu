@@ -1,3 +1,4 @@
+import { revealCoveredMarks } from './multi-rest';
 import { alignPartToSkeleton } from './skeleton-align';
 import { separateSlurIds } from './slur-ids';
 import type {
@@ -160,6 +161,7 @@ export interface BuildJianpuProjectOptions {
 export function buildJianpuProject(options: BuildJianpuProjectOptions): JianpuProject {
 	for (const part of options.parts) {
 		alignPartToSkeleton(part, options.globalMeasures);
+		revealCoveredMarks(part);
 		separateSlurIds(part);
 	}
 	return {

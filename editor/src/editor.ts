@@ -12,8 +12,7 @@ import {
 	type MeasureWidthFactors,
 } from './measure-widths';
 import type { LineStarts } from './line-starts';
-import { splitRestsAround } from './measure-clipboard';
-import { isMultiRest, restLength, restSpans } from './multi-rest';
+import { isMultiRest, restLength, restSpans, splitRestsAround } from './multi-rest';
 import { removeSlurs } from './slur-ids';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { refillRests } from './skeleton-align';
@@ -354,10 +353,11 @@ export function moveNoteSelection(
 	return sel;
 }
 
-/** 在數小節休止的範圍內填入音符時，把該小節移出，前後各自保留剩下的休止。 */
-function splitCoveringRest(part: Part, measureNo: number): void {
-	const target = part.measures.findIndex((m) => m.no === measureNo);
-	if (target >= 0) splitRestsAround(part, target, target);
+/** 小節內容已改變：該小節若在數小節休止的範圍內就移出，改變才看得到；一律回傳 `true`。 */
+function contentChanged({ part, pm }: { part: Part; pm: PartMeasure }): true {
+	const target = part.measures.indexOf(pm);
+	splitRestsAround(part, target, target);
+	return true;
 }
 
 /** 改寫選取音符（或單一和弦單音）簡譜級數 1–7，或傳入 0 轉為休止符；空小節可填入新音符。 */
@@ -369,8 +369,7 @@ export function setPitchDegreeCommand(project: JianpuProject, sel: EditorSelecti
 		const key = resolveJianpuKey(vCtx.part, vCtx.gm.no, vCtx.gm.key);
 		const nextPitch = jianpuToCanonicalPitch(degree, 0, key, 0, vCtx.part.octaveBase, vCtx.part.octaveShift);
 		vCtx.events.push(createNoteEvent({ type: 'note', pitches: [nextPitch], duration: '4' }));
-		splitCoveringRest(vCtx.part, vCtx.gm.no);
-		return true;
+		return contentChanged(vCtx);
 	}
 	const ev = vCtx.events[sel.eventIdx];
 	if (!ev) return false;
@@ -405,8 +404,7 @@ export function setPitchDegreeCommand(project: JianpuProject, sel: EditorSelecti
 	if (ev.type === 'rest' || ev.pitches.length === 0) {
 		ev.type = 'note';
 		ev.pitches = [nextPitch];
-		splitCoveringRest(vCtx.part, vCtx.gm.no);
-		return true;
+		return contentChanged(vCtx);
 	}
 	const idx = Math.max(0, Math.min(ev.pitches.length - 1, sel.pitchIdx));
 	const existing = ev.pitches[idx];
@@ -485,7 +483,7 @@ export function stepDurationCommand(project: JianpuProject, sel: EditorSelection
 		const baseIdx = DURATION_ORDER.indexOf('4');
 		const nextIdx = Math.max(0, Math.min(DURATION_ORDER.length - 1, baseIdx + dir));
 		vCtx.events.push(createRestEvent(DURATION_ORDER[nextIdx]!));
-		return true;
+		return contentChanged(vCtx);
 	}
 	const indices = sel.range && sel.range.length > 0 ? sel.range : [sel.eventIdx];
 	let changed = false;
@@ -500,7 +498,7 @@ export function stepDurationCommand(project: JianpuProject, sel: EditorSelection
 			changed = true;
 		}
 	}
-	return changed;
+	return changed && contentChanged(vCtx);
 }
 
 /** 切換選取音符的附點（0 ↔ 1）；空小節佔位 0 會自動具象化為附點四分休止符。 */
@@ -510,12 +508,12 @@ export function toggleDotCommand(project: JianpuProject, sel: EditorSelection): 
 	if (!vCtx) return false;
 	if (vCtx.events.length === 0 && sel.eventIdx === 0) {
 		vCtx.events.push(createRestEvent('4', 1));
-		return true;
+		return contentChanged(vCtx);
 	}
 	const ev = vCtx.events[sel.eventIdx];
 	if (!ev) return false;
 	ev.dots = ev.dots > 0 ? 0 : 1;
-	return true;
+	return contentChanged(vCtx);
 }
 
 /** 為選取單音或整顆音符設定臨時升降或還原（以目前調號為基準計算 alter）。 */
@@ -566,7 +564,7 @@ export function addChordToneCommand(project: JianpuProject, sel: EditorSelection
 	const added = jianpuToCanonicalPitch(degree, baseOct, key, 0, ctx.part.octaveBase, ctx.part.octaveShift);
 	ctx.ev.pitches.push(added);
 	ctx.ev.type = ctx.ev.pitches.length > 1 ? 'chord' : 'note';
-	return true;
+	return contentChanged(ctx);
 }
 
 /** 第一聲部增刪音符後，調整力度與表情文字所屬的音符索引。 */
@@ -607,7 +605,7 @@ export function insertNoteAfterCommand(project: JianpuProject, sel: EditorSelect
 	const insertAt = refEv ? sel.eventIdx + 1 : 0;
 	vCtx.events.splice(insertAt, 0, cloned);
 	if (sel.voiceIdx === 0) shiftMeasureMarks(vCtx.pm, (at) => (at >= insertAt ? at + 1 : at));
-	return true;
+	return contentChanged(vCtx);
 }
 
 /** 切換連結線 tieStart。 */
@@ -636,12 +634,12 @@ export function toggleSlurCommand(project: JianpuProject, sel: EditorSelection):
 	if (existingId) {
 		firstEv.slurStart = firstEv.slurStart.filter((id) => id !== existingId);
 		lastEv.slurEnd = lastEv.slurEnd.filter((id) => id !== existingId);
-		return true;
+		return contentChanged(ctx);
 	}
 	const slurId = nextSlurId(ctx.part, ctx.pm.no, range[0]!);
 	firstEv.slurStart.push(slurId);
 	lastEv.slurEnd.push(slurId);
-	return true;
+	return contentChanged(ctx);
 }
 
 /** 於選取的 3 個音符建立或取消三連音（tuplet actual=3, normal=2）。 */
@@ -664,7 +662,7 @@ export function toggleTupletCommand(project: JianpuProject, sel: EditorSelection
 			e.tuplet = { actual: 3, normal: 2, id };
 		});
 	}
-	return true;
+	return contentChanged(ctx);
 }
 
 /** 設定或循環切換手動減時線分組狀態（'auto' ↔ 'break' ↔ 'join'）。 */
@@ -712,13 +710,13 @@ export function toggleArticulationCommand(
 	if (!ctx) return false;
 	if (attr === 'tremolo') {
 		ctx.ev.tremolo = ctx.ev.tremolo > 0 ? 0 : 3;
-		return true;
+		return contentChanged(ctx);
 	}
 	const exists = ctx.ev.articulations.includes(attr);
 	ctx.ev.articulations = exists
 		? ctx.ev.articulations.filter((a) => a !== attr)
 		: [...ctx.ev.articulations, attr];
-	return true;
+	return contentChanged(ctx);
 }
 
 /** 依目前選取目標種類執行獨立刪除，不影響所在音符或鄰近元素。 */
@@ -871,7 +869,7 @@ export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelect
 			removeEventAt(ctx, sel.voiceIdx, i);
 		}
 		cleanupOrphanedSlursAndTuplets(ctx.part, ctx.events, removedSlurs, removedTuplets);
-		return true;
+		return contentChanged(ctx);
 	}
 
 	if (sel.pitchIdx >= 0 && sel.pitchIdx < ctx.ev.pitches.length) {
@@ -993,7 +991,7 @@ export function setEventLyricCommand(
 	ctx.ev.lyrics = [...ctx.ev.lyrics.filter((ly) => ly.verse !== verse), entry].sort(
 		(a, b) => a.verse - b.verse,
 	);
-	return true;
+	return contentChanged(ctx);
 }
 
 /** 設定或清空音符起拍處的和弦名稱；只放在第一聲部，休止符也可以標示。 */
@@ -1002,8 +1000,9 @@ export function setEventChordNameCommand(
 	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>,
 	rawInput: string,
 ): boolean {
-	const ev = sel.voiceIdx === 0 ? getTargetEvent(project, sel)?.ev : undefined;
-	if (!ev || ev.grace) return false;
+	const ctx = sel.voiceIdx === 0 ? getTargetEvent(project, sel) : null;
+	if (!ctx || ctx.ev.grace) return false;
+	const { ev } = ctx;
 	const name = normalizeChordName(rawInput);
 	if (name === (ev.chordName ?? null)) return false;
 	if (name) ev.chordName = name;
@@ -1011,7 +1010,7 @@ export function setEventChordNameCommand(
 		delete ev.chordName;
 		delete ev.chordNameOffset;
 	}
-	return true;
+	return contentChanged(ctx);
 }
 
 /**
@@ -1028,7 +1027,7 @@ export function setDynamicCommand(project: JianpuProject, sel: EditorSelection, 
 	if (idx < 0) dynamics.push({ at: sel.eventIdx, text });
 	else if (dynamics[idx]!.text === text) dynamics.splice(idx, 1);
 	else dynamics[idx]!.text = text;
-	return true;
+	return contentChanged(ctx);
 }
 
 /** 可拖動的記號：和弦名稱與力度；回傳目前的偏移與寫入方式，其他選取回傳 `null`。 */
