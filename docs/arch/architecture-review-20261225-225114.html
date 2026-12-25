@@ -30,7 +30,7 @@ article li { margin-left: 1.1rem; list-style: disc; }
 
 <header class="space-y-4">
   <h1 class="text-4xl font-bold">staff2jianpu 架構檢視</h1>
-  <p class="text-slate-600">2026-12-25 · <code>d07cd97</code> · 範圍：最近 60 筆提交最常改動的 <code>editor/src/</code> · 2026-12-26 更新：候選 1、2、3、5 已完成</p>
+  <p class="text-slate-600">2026-12-25 · <code>d07cd97</code> · 範圍：最近 60 筆提交最常改動的 <code>editor/src/</code> · 2026-12-26 更新：候選 1、2、3、5、6 已完成</p>
   <div class="flex flex-wrap gap-4 text-sm items-center">
     <span class="box mod">module</span>
     <span class="w-20 seam"></span><span>seam</span>
@@ -45,7 +45,7 @@ article li { margin-left: 1.1rem; list-style: disc; }
       <tr><td class="p-2"><a class="underline" href="#c3">3. 全曲小節骨架的增刪</a></td><td class="p-2"><strong>已完成</strong></td><td class="p-2">原本曲尾增刪小節後，終止線會留在中間或消失，已修正</td></tr>
       <tr><td class="p-2"><a class="underline" href="#c4">4. 各檢視的版面設定</a></td><td class="p-2">Worth exploring</td><td class="p-2">加一項設定要動約 10 個檔案</td></tr>
       <tr><td class="p-2"><a class="underline" href="#c5">5. 分譜與總譜的排版流程</a></td><td class="p-2"><strong>已完成</strong></td><td class="p-2">原本每項排版功能要接兩次，已合成同一條流程</td></tr>
-      <tr><td class="p-2"><a class="underline" href="#c6">6. 右鍵選單動作</a></td><td class="p-2">Worth exploring</td><td class="p-2">加一個動作要改 6～8 處</td></tr>
+      <tr><td class="p-2"><a class="underline" href="#c6">6. 右鍵選單動作</a></td><td class="p-2"><strong>已完成</strong></td><td class="p-2">加一個動作要改 6～8 處</td></tr>
     </tbody>
   </table></div>
 </header>
@@ -231,7 +231,14 @@ article li { margin-left: 1.1rem; list-style: disc; }
 
 <article id="c6" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
   <h2 class="text-2xl font-bold">6. 右鍵選單動作只宣告一次</h2>
-  <div class="flex flex-wrap gap-2 text-xs"><span class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-semibold">Worth exploring</span><span class="px-2 py-1 rounded bg-slate-100">local-substitutable</span></div>
+  <div class="flex flex-wrap gap-2 text-xs"><span class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-semibold">Worth exploring</span><span class="px-2 py-1 rounded bg-slate-100">local-substitutable</span><span class="px-2 py-1 rounded bg-sky-100 text-sky-900 font-semibold">已完成</span></div>
+  <div class="box bg-sky-50 border border-sky-200 text-sm space-y-1"><p class="font-semibold">實作結果：與拆分 <code>createWorkspace</code> 一起完成</p>
+  <ul class="list-disc pl-5 space-y-1">
+    <li><code>workspace.ts</code>：保存狀態，負責復原、重畫、選取與文字編輯；對外介面不變。</li>
+    <li><code>workspace-core.ts</code>：各模組共用的狀態與基本操作（<code>WorkspaceCore</code>）。修改樂譜一律經過 <code>mutate</code>，才會記錄復原。</li>
+    <li><code>workspace-drag.ts</code>（拖動）、<code>workspace-measures.ts</code>（小節內容與換行）、<code>workspace-menu.ts</code>（執行選單動作）、<code>workspace-keys.ts</code>（快捷鍵）、<code>workspace-playback.ts</code>（播放）。</li>
+    <li><code>workspace-menu-items.ts</code>：選單項目的名稱、動作與可用條件只在這裡宣告；<code>main.ts</code> 依 <code>entries</code> 產生按鈕並轉送點選。快捷鍵與選單共用同一組修改音符的動作。</li>
+  </ul></div>
   <p class="font-mono text-sm text-slate-600">index.html · main.ts:197, 1588–1642, 1978–2082 · workspace.ts:190–245, 1368–1400, 1519–1680</p>
   <div class="grid md:grid-cols-2 gap-4">
     <div class="panel"><p class="label mb-2">Before · 一個動作經過的地方</p><div class="space-y-1">
@@ -249,9 +256,9 @@ article li { margin-left: 1.1rem; list-style: disc; }
 
 <section id="top-recommendation" class="deep rounded-xl p-8 space-y-3">
   <p class="text-sm text-slate-300">Top recommendation</p>
-  <h2 class="text-2xl font-bold">候選 1、2、3、5 已完成</h2>
-  <p>已重現的錯誤都已修正；候選 4、6 是結構改善，有相關需求時再做。</p>
-  <p class="text-sm text-slate-300">建議順序：<s>1</s> → <s>3</s> → <s>2</s> → <s>5</s> → 其餘依需要。</p>
+  <h2 class="text-2xl font-bold">候選 1、2、3、5、6 已完成</h2>
+  <p>已重現的錯誤都已修正；候選 4 是結構改善，有相關需求時再做。</p>
+  <p class="text-sm text-slate-300">建議順序：<s>1</s> → <s>3</s> → <s>2</s> → <s>5</s> → <s>6</s> → 其餘依需要。</p>
 </section>
 
 <section class="text-sm text-slate-600 space-y-2">

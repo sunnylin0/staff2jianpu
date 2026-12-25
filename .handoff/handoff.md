@@ -21,7 +21,7 @@ ticket 01–11 見 `.scratch/abc-musicxml-round-trip-fixes/issues/`，各格式�
 
 ### B. 架構檢視的候選
 
-來源是[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)，共 6 個候選，前三個已完成，其餘依需要。
+來源是[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)，共 6 個候選，只剩候選 4，依需要再做。
 
 - [x] 候選 1：每個分部的小節都對齊全曲小節骨架（`2d9eeb0`）。修正 ABC、MusicXML 的數小節休止在編輯後音符錯位，以及合併小節數不同的分部；定案做法見報告的「實作結果」。
 - [x] 候選 1 討論時發現的 MIDI 匯出錯誤：漏掉和弦、連結線重複發音（`d9c5b5e`）。
@@ -29,7 +29,7 @@ ticket 01–11 見 `.scratch/abc-musicxml-round-trip-fixes/issues/`，各格式�
 - [x] 候選 2：數小節休止的規則集中到 `multi-rest.ts`。休止在拍號、反覆等標記處斷開（只影響顯示與匯出），並修正方向鍵、播放游標、曲尾終止線與 ABC 匯出；改拍號、調號會延續到下一個變更處，並重填整小節休止。
 - [ ] 候選 4：收攏總譜與分譜各自的版面設定。
 - [x] 候選 5：分譜改走總譜的排版流程（待辦 E 的 11）。
-- [ ] 候選 6：右鍵選單動作只宣告一次。
+- [x] 候選 6：右鍵選單動作只宣告一次，與拆分 `createWorkspace` 一起完成（待辦 E 的 15）；切法見報告。
 
 ### C. 其他
 
@@ -83,7 +83,7 @@ ticket 沒寫的線索：
 - [x] [12](../.scratch/branch-review-fixes/issues/12-clickable-area-for-marks.md)：速度與換調標示容易點選。
 - [x] [13](../.scratch/branch-review-fixes/issues/13-deduplicate-small-helpers.md)：合併重複的小段程式並釐清命名。
 - [x] [14](../.scratch/branch-review-fixes/issues/14-shared-mark-sizes-and-arc-kind.md)：記號尺寸與連結線種類只定義一次。
-- [ ] [15](../.scratch/branch-review-fixes/issues/15-split-workspace.md)：拆分編輯器狀態管理。
+- [x] [15](../.scratch/branch-review-fixes/issues/15-split-workspace.md)：拆分編輯器狀態管理。
 - [ ] [16](../.scratch/branch-review-fixes/issues/16-outdated-documents.md)：更新過時的文件。
 
 ## 1. 先讀這些
@@ -126,6 +126,7 @@ ticket 沒寫的線索：
 | [multi-rest.ts](../editor/src/multi-rest.ts) | 數小節休止蓋住哪些小節，以及分譜要顯示成哪些欄（`measureColumns`） |
 | [skeleton-edit.ts](../editor/src/skeleton-edit.ts) | 全曲小節骨架的增刪：插入、刪除、曲尾補小節，並重編以小節號記錄的資料 |
 | [editor.ts](../editor/src/editor.ts) | 其他編輯指令 |
+| [workspace.ts](../editor/src/workspace.ts)、`workspace-*.ts` | 編輯器狀態、復原與選取；拖動、小節操作、選單、快捷鍵、播放各一個檔案 |
 | [measure-clipboard.ts](../editor/src/measure-clipboard.ts)、[multipart.ts](../editor/src/multipart.ts) | 小節的複製貼上、合併分部；補小節與延長全曲都呼叫 `skeleton-edit.ts` |
 
 ## 4. abcjs 注意事項

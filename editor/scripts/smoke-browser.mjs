@@ -786,7 +786,7 @@ async function main() {
 					const rect = document.querySelector('#canvas .score-part-row[data-part-idx="1"] .measure-group[data-measure-no="6"] > rect');
 					const box = rect.getBoundingClientRect();
 					rect.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: box.left + 3, clientY: box.bottom - 3 }));
-					const btn = document.querySelector('[data-ctx-action="measureContent"][data-ctx-arg="${op}"]');
+					const btn = document.querySelector('[data-ctx-item="measureContent:${op}"]');
 					const enabled = !btn.disabled;
 					btn.click();
 					return enabled;
@@ -858,7 +858,7 @@ async function main() {
 				client.eval(`(() => {
 					document.querySelector('#canvas .measure-group')
 						.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
-					const btn = document.getElementById('ctx-reset-lines-btn');
+					const btn = document.querySelector('[data-ctx-item="resetLines"]');
 					const enabled = !btn.disabled;
 					btn.click();
 					return enabled;
@@ -870,9 +870,9 @@ async function main() {
 						.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
 					document.querySelector('${selector}').click();
 				})()`);
-			await menuClick(8, '#ctx-sysbreak-btn');
+			await menuClick(8, '[data-ctx-item="toggleSysBreak"]');
 			const linesBroken = await lineCounts();
-			await menuClick(1, '[data-ctx-action="measureOp"][data-ctx-arg="insertAfter"]');
+			await menuClick(1, '[data-ctx-item="measureOp:insertAfter"]');
 			const linesInserted = await lineCounts();
 			for (let i = 0; i < 2; i += 1) {
 				await client.eval("document.getElementById('undo-btn').click()");
@@ -942,7 +942,7 @@ async function main() {
 			if (!marcatoEl) return '點擊工具列按鈕後未繪出 marcato';
 
 			pitchEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
-			const ctxFermata = document.getElementById('ctx-fermata-btn');
+			const ctxFermata = document.querySelector('[data-ctx-item="art:fermata"]');
 			if (!ctxFermata || ctxFermata.hidden) return '右鍵選單缺少延長記號選項';
 			ctxFermata.click();
 			if (!document.querySelector('#canvas [data-select-type="articulation"][data-attr="fermata"]')) {
@@ -970,7 +970,7 @@ async function main() {
 			const pitchEl = document.querySelector('#canvas .selectable[data-select-type="pitch"][data-voice="0"]')
 				?? document.querySelector('#canvas .selectable[data-select-type="pitch"]');
 			pitchEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
-			const btn = document.getElementById('ctx-chord-name-btn');
+			const btn = document.querySelector('[data-ctx-item="editChordName"]');
 			if (!btn || btn.disabled) return { error: '右鍵選單無法設定和弦名稱' };
 			const originalPrompt = window.prompt;
 			window.prompt = () => 'Am      D';
@@ -980,7 +980,7 @@ async function main() {
 			const lastNote = [...document.querySelectorAll('#canvas .selectable[data-select-type="pitch"]')].at(-1);
 			const count = dynamicCount();
 			lastNote.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
-			const ffBtn = document.querySelector('[data-ctx-action="dynamic"][data-ctx-arg="ff"]');
+			const ffBtn = document.querySelector('[data-ctx-item="dynamic:ff"]');
 			if (!ffBtn || ffBtn.disabled) return { error: '右鍵選單無法新增力度' };
 			ffBtn.click();
 			if (dynamicCount() !== count + 1) return { error: '點選力度後未繪出' };
@@ -1056,12 +1056,12 @@ async function main() {
 			throw new Error('復原後小節線未回到原位');
 		}
 		// 右鍵還原此小節與全部還原，整行都還原後回到原位
-		const resetWidth = (id) =>
+		const resetWidth = (op) =>
 			client.eval(`(() => {
 				const bar = document.querySelector('#canvas .selectable[data-select-type="barline"][data-barline-side="right"]');
 				const r = bar.getBoundingClientRect();
 				bar.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left, clientY: r.top }));
-				const btn = document.getElementById('${id}');
+				const btn = document.querySelector('[data-ctx-item="widthOp:${op}"]');
 				const disabled = btn.disabled;
 				btn.click();
 				document.getElementById('measure-context-menu').hidden = true;
@@ -1072,9 +1072,9 @@ async function main() {
 			return bars.some((bar, i) => Math.abs(bar.x - barsBefore[i].x) > 0.01);
 		};
 		await dragX(barsUndone[0], 12);
-		if (await resetWidth('ctx-reset-width-btn')) throw new Error('調整過的小節無法還原寬度');
-		if (!(await resetWidth('ctx-reset-width-btn'))) throw new Error('已還原的小節仍可再還原');
-		if (await resetWidth('ctx-reset-all-widths-btn')) throw new Error('無法全部還原小節寬度');
+		if (await resetWidth('resetOne')) throw new Error('調整過的小節無法還原寬度');
+		if (!(await resetWidth('resetOne'))) throw new Error('已還原的小節仍可再還原');
+		if (await resetWidth('resetAll')) throw new Error('無法全部還原小節寬度');
 		if (await movedBars()) throw new Error('全部還原後小節線未回到原位');
 		await dragX(barsUndone.at(-1), -20);
 		const barsEnd = await barlines();
@@ -1127,7 +1127,7 @@ async function main() {
 		const styleErr = await client.eval(`(() => {
 			const pitchEl = document.querySelector('#canvas .selectable[data-select-type="pitch"]');
 			pitchEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
-			document.querySelector('[data-ctx-action="chord"][data-ctx-arg="5"]').click();
+			document.querySelector('[data-ctx-item="chord:5"]').click();
 			const sizes = () => ({
 				chord: document.querySelector('#canvas [data-select-type="pitch"][data-pitch-idx="1"] text')?.getAttribute('font-size'),
 				chordName: document.querySelector('#canvas [data-select-type="chordName"] text')?.getAttribute('font-size'),

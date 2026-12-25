@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { abcToProject } from './abc-import';
+import { createWorkspace, type Workspace } from './workspace';
+import type { ContextMenuItem, ContextMenuModel } from './workspace-menu-items';
+
+async function openOnNote(): Promise<{ ws: Workspace; menu: ContextMenuModel }> {
+	const ws = createWorkspace();
+	ws.loadProject(await abcToProject('X:1\nM:4/4\nL:1/4\nK:C\nCDEF | GABc |]\n'));
+	const hit = { kind: 'pitch', partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 1, pitchIdx: 0 } as const;
+	return { ws, menu: ws.openContextMenu({ partIdx: 0, measureNo: 1, hit })! };
+}
+
+const itemsOf = (menu: ContextMenuModel): ContextMenuItem[] =>
+	menu.entries.flatMap((entry) =>
+		entry.kind === 'separator' ? [] : entry.kind === 'item' ? [entry.item] : entry.items,
+	);
+
+const itemOf = (menu: ContextMenuModel, id: string): ContextMenuItem =>
+	itemsOf(menu).find((item) => item.id === id)!;
+
+describe('右鍵選單項目', () => {
+	it('識別字不重複，名稱不留空', async () => {
+		const items = itemsOf((await openOnNote()).menu);
+		expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
+		expect(items.filter(({ label }) => label.trim() === '')).toEqual([]);
+	});
+
+	it('依選取決定各項目能否使用', async () => {
+		const { ws, menu } = await openOnNote();
+		expect(itemOf(menu, 'art:fermata').enabled).toBe(true);
+		expect(itemOf(menu, 'editTextSize').enabled).toBe(false);
+		expect(itemOf(menu, 'measureContent:paste').enabled).toBe(false);
+
+		ws.closeContextMenu();
+		ws.setSelection(null);
+		const onMeasure = ws.openContextMenu({ partIdx: 0, measureNo: 2 })!;
+		expect(itemOf(onMeasure, 'art:fermata').enabled).toBe(false);
+		expect(itemOf(onMeasure, 'measureOp:insertAfter').enabled).toBe(true);
+	});
+
+	it('設定換行後，項目名稱改為取消', async () => {
+		const { ws } = await openOnNote();
+		const labelOf = (): string =>
+			itemOf(ws.openContextMenu({ partIdx: 0, measureNo: 2 })!, 'toggleSysBreak').label;
+		expect(labelOf()).toBe('設定手動換行');
+		ws.executeContextAction({ type: 'toggleSysBreak' });
+		expect(labelOf()).toBe('取消手動換行');
+	});
+
+	it('選單項目的動作會修改所選的音符', async () => {
+		const { ws, menu } = await openOnNote();
+		expect(ws.executeContextAction(itemOf(menu, 'art:fermata').action)).toBe(true);
+		expect(ws.getSelectedEvent()?.articulations).toContain('fermata');
+		expect(ws.getSnapshot().contextMenu).toBeNull();
+	});
+});

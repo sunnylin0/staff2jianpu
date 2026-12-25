@@ -160,7 +160,7 @@
 | --- | --- |
 | `editor/src/jianpu.ts` | `breakLines()`、`shouldBreakLine()`；小節的點選範圍 |
 | `editor/src/editor.ts` | 複製、貼上、清空、換行調整指令；增刪小節時移動行首小節號 |
-| `editor/src/workspace.ts` | 選取狀態、`pressKey()`、右鍵選單、`toggleSysBreak` |
+| `editor/src/workspace.ts` | 選取狀態；小節操作與換行在 `workspace-measures.ts`，快捷鍵在 `workspace-keys.ts`，右鍵選單在 `workspace-menu.ts`、`workspace-menu-items.ts` |
 | `editor/src/types.ts`、`editor/src/styles.ts` | 專案檔欄位與讀檔檢查 |
 | `editor/src/main.ts`、`editor/index.html`、`editor/src/style.css` | 點選事件、選單項目、選取底色 |
 

@@ -300,6 +300,12 @@ button:hover {
   gap: 2px;
 }
 
+.ctx-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .ctx-row {
   display: flex;
   align-items: center;

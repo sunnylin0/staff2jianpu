@@ -2,7 +2,6 @@ import './style.css';
 import {
 	setAnchoredTextSizeCommand,
 	setPartNotationCommand,
-	type ArticulationAttr,
 	type EditorSelection,
 	hasAdjustedLines,
 } from './editor';
@@ -72,22 +71,9 @@ import {
 	setCategoryStyle,
 } from './styles';
 import { KEY_TONICS } from './theory';
-import type {
-	Clef,
-	BarLineLeft,
-	BarLineRight,
-	ElementStyle,
-	JianpuKeySegment,
-	JianpuProject,
-	Part,
-	StyleCategoryKey,
-} from './types';
-import {
-	createWorkspace,
-	type ContextMenuAction,
-	type InlineStepMode,
-	type WorkspaceSnapshot,
-} from './workspace';
+import type { Clef, ElementStyle, JianpuKeySegment, JianpuProject, Part, StyleCategoryKey } from './types';
+import { createWorkspace, type InlineStepMode, type WorkspaceSnapshot } from './workspace';
+import type { ContextMenuEntry, ContextMenuItem } from './workspace-menu-items';
 import { setupZoom } from './zoom';
 
 type KeyModeChoice = { mode: 'follow' } | { mode: 'fixed'; key: number };
@@ -198,21 +184,7 @@ const deleteTemplateBtn = document.getElementById('delete-template-btn') as HTML
 
 const contextMenu = document.getElementById('measure-context-menu') as HTMLElement;
 const ctxMeasureTitle = document.getElementById('ctx-measure-title') as HTMLElement;
-const ctxSysBreakBtn = document.getElementById('ctx-sysbreak-btn') as HTMLButtonElement;
-const ctxPageBreakBtn = document.getElementById('ctx-pagebreak-btn') as HTMLButtonElement;
-const ctxWholeEventBtn = document.getElementById('ctx-whole-event-btn') as HTMLButtonElement;
-const ctxLyricBtn = document.getElementById('ctx-lyric-btn') as HTMLButtonElement;
-const ctxChordNameBtn = document.getElementById('ctx-chord-name-btn') as HTMLButtonElement;
-const ctxTextSizeBtn = document.getElementById('ctx-textsize-btn') as HTMLButtonElement;
-const ctxDeleteBtn = document.getElementById('ctx-delete-btn') as HTMLButtonElement;
-const ctxResetMeasureNoBtn = document.getElementById('ctx-reset-measure-no-btn') as HTMLButtonElement;
-const ctxResetAllMeasureNoBtn = document.getElementById('ctx-reset-all-measure-no-btn') as HTMLButtonElement;
-const ctxResetWidthBtn = document.getElementById('ctx-reset-width-btn') as HTMLButtonElement;
-const ctxResetAllWidthsBtn = document.getElementById('ctx-reset-all-widths-btn') as HTMLButtonElement;
-const ctxResetLinesBtn = document.getElementById('ctx-reset-lines-btn') as HTMLButtonElement;
-const ctxResetMarkBtn = document.getElementById('ctx-reset-mark-btn') as HTMLButtonElement;
-const ctxResetLyricBtn = document.getElementById('ctx-reset-lyric-btn') as HTMLButtonElement;
-const ctxResetAllLyricBtn = document.getElementById('ctx-reset-all-lyric-btn') as HTMLButtonElement;
+const ctxEntries = document.getElementById('ctx-entries') as HTMLElement;
 const inlineEditBox = document.getElementById('inline-edit-box') as HTMLElement;
 const inlineEditLabel = document.getElementById('inline-edit-label') as HTMLElement;
 const inlineEditInput = document.getElementById('inline-edit-input') as HTMLInputElement;
@@ -280,9 +252,6 @@ function findChoiceIndex(seg: JianpuKeySegment): number {
 	const idx = KEY_MODE_CHOICES.findIndex((c) => c.choice.mode === 'fixed' && c.choice.key === (seg.key ?? 0));
 	return idx >= 0 ? idx : 0;
 }
-
-const VALID_BAR_LEFT = new Set<BarLineLeft>(['normal', 'repeatStart']);
-const VALID_BAR_RIGHT = new Set<BarLineRight>(['normal', 'double', 'repeatEnd', 'final']);
 
 function activePartIndex(): number {
 	return snap().activePartIdx;
@@ -1590,6 +1559,40 @@ function syncInlineEditDom(st: WorkspaceSnapshot): void {
 	positionInlineBox(anchorEl?.getBoundingClientRect() ?? null);
 }
 
+function createContextMenuButton({ id, label, title, enabled }: ContextMenuItem): HTMLButtonElement {
+	const btn = document.createElement('button');
+	btn.type = 'button';
+	btn.dataset['ctxItem'] = id;
+	btn.textContent = label;
+	btn.disabled = !enabled;
+	if (title) btn.title = title;
+	return btn;
+}
+
+function createContextMenuEntry(entry: ContextMenuEntry): HTMLElement {
+	if (entry.kind === 'separator') {
+		const line = document.createElement('hr');
+		line.className = 'ctx-sep';
+		return line;
+	}
+	if (entry.kind === 'item') return createContextMenuButton(entry.item);
+	const row = document.createElement('div');
+	row.className = 'ctx-row';
+	if (entry.title) row.title = entry.title;
+	if (entry.label) {
+		const label = document.createElement('span');
+		label.className = 'ctx-row-label';
+		label.textContent = entry.label;
+		row.append(label);
+	}
+	for (const item of entry.items) {
+		const btn = createContextMenuButton(item);
+		btn.className = 'ctx-mini';
+		row.append(btn);
+	}
+	return row;
+}
+
 function syncContextMenuDom(st: WorkspaceSnapshot): void {
 	const menu = st.contextMenu;
 	if (!menu) {
@@ -1597,47 +1600,7 @@ function syncContextMenuDom(st: WorkspaceSnapshot): void {
 		return;
 	}
 	ctxMeasureTitle.textContent = menu.title;
-	ctxSysBreakBtn.textContent = menu.sysBreakLabel;
-	ctxPageBreakBtn.textContent = menu.pageBreakLabel;
-	ctxWholeEventBtn.textContent = menu.wholeEventLabel;
-
-	contextMenu.querySelectorAll<HTMLElement>('[data-ctx-role="pitch"]').forEach((el) => {
-		if (el instanceof HTMLButtonElement) {
-			el.disabled = !menu.availability.pitch;
-		} else {
-			el.querySelectorAll('button').forEach((btn) => {
-				btn.disabled = !menu.availability.pitch;
-			});
-		}
-	});
-	contextMenu
-		.querySelectorAll<HTMLButtonElement>(
-			'[data-ctx-action="barline"], [data-ctx-action="skel"], [data-ctx-action="measureOp"]',
-		)
-		.forEach((btn) => {
-			btn.disabled = !menu.availability.measure;
-		});
-	contextMenu.querySelectorAll<HTMLButtonElement>('[data-ctx-action="dynamic"]').forEach((btn) => {
-		btn.disabled = !menu.availability.dynamic;
-	});
-	contextMenu.querySelectorAll<HTMLButtonElement>('[data-ctx-action="measureContent"]').forEach((btn) => {
-		const { copyMeasures, pasteMeasures } = menu.availability;
-		btn.disabled = !(btn.dataset['ctxArg']?.startsWith('paste') ? pasteMeasures : copyMeasures);
-	});
-	ctxSysBreakBtn.disabled = !menu.availability.measure;
-	ctxPageBreakBtn.disabled = !menu.availability.measure;
-	ctxLyricBtn.disabled = !menu.availability.lyric;
-	ctxChordNameBtn.disabled = !menu.availability.chordName;
-	ctxTextSizeBtn.disabled = !menu.availability.textSize;
-	ctxDeleteBtn.disabled = !menu.availability.delete;
-	ctxResetMeasureNoBtn.disabled = !menu.availability.resetMeasureNo;
-	ctxResetAllMeasureNoBtn.disabled = !menu.availability.resetAllMeasureNo;
-	ctxResetWidthBtn.disabled = !menu.availability.resetWidth;
-	ctxResetAllWidthsBtn.disabled = !menu.availability.resetAllWidths;
-	ctxResetLinesBtn.disabled = !menu.availability.resetLines;
-	ctxResetMarkBtn.disabled = !menu.availability.resetMark;
-	ctxResetLyricBtn.disabled = !menu.availability.resetLyric;
-	ctxResetAllLyricBtn.disabled = !menu.availability.resetAllLyric;
+	ctxEntries.replaceChildren(...menu.entries.map(createContextMenuEntry));
 
 	contextMenu.hidden = false;
 	const menuW = contextMenu.offsetWidth || 256;
@@ -1971,119 +1934,14 @@ canvas.addEventListener('contextmenu', (e) => {
 	if (opened) e.preventDefault();
 });
 
-const VALID_ARTICULATION_ATTRS = new Set<ArticulationAttr>([
-	'accent',
-	'marcato',
-	'staccato',
-	'tenuto',
-	'fermata',
-	'tremolo',
-]);
-
-function parseContextMenuButtonAction(action: string, arg: string | null): ContextMenuAction | null {
-	switch (action) {
-		case 'pitch':
-			return { type: 'pitch', degree: Number(arg) };
-		case 'chord':
-			return { type: 'chord', degree: Number(arg) };
-		case 'oct':
-			return { type: 'oct', dir: Number(arg) > 0 ? 1 : -1 };
-		case 'dur':
-			return { type: 'dur', dir: Number(arg) > 0 ? 1 : -1 };
-		case 'dot':
-			return { type: 'dot' };
-		case 'acc':
-			return { type: 'acc', mode: (arg ?? 'natural') as 'sharp' | 'flat' | 'natural' };
-		case 'beam':
-			return { type: 'beam', mode: (arg ?? 'auto') as 'auto' | 'break' | 'join' };
-		case 'tie':
-			return { type: 'tie' };
-		case 'slur':
-			return { type: 'slur' };
-		case 'tuplet':
-			return { type: 'tuplet' };
-		case 'art': {
-			if (!arg || !VALID_ARTICULATION_ATTRS.has(arg as ArticulationAttr)) return null;
-			return { type: 'art', attr: arg as ArticulationAttr };
-		}
-		case 'dynamic':
-			return arg ? { type: 'dynamic', text: arg } : null;
-		case 'insert':
-			return { type: 'insertNote' };
-		case 'barline': {
-			if (!arg) return null;
-			const [side, kind] = arg.split(':');
-			if (side === 'left' && VALID_BAR_LEFT.has(kind as BarLineLeft)) {
-				return { type: 'barline', side: 'left', kind: kind as BarLineLeft };
-			}
-			if (side === 'right' && VALID_BAR_RIGHT.has(kind as BarLineRight)) {
-				return { type: 'barline', side: 'right', kind: kind as BarLineRight };
-			}
-			return null;
-		}
-		case 'skel':
-			return arg === 'time' || arg === 'key' || arg === 'tempo' || arg === 'volta' || arg === 'section'
-				? { type: 'skeleton', field: arg }
-				: null;
-		case 'measureOp':
-			return arg === 'insertAfter' || arg === 'delete' ? { type: 'measureOp', op: arg } : null;
-		case 'measureNoOp':
-			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'measureNoOp', op: arg } : null;
-		case 'widthOp':
-			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'widthOp', op: arg } : null;
-		case 'measureContent':
-			return arg === 'copy' || arg === 'cut' || arg === 'paste' || arg === 'pasteNotes' || arg === 'clear'
-				? { type: 'measureContent', op: arg }
-				: null;
-		case 'resetLines':
-			return { type: 'resetLines' };
-		case 'lyricOp':
-			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'lyricOp', op: arg } : null;
-		default:
-			return null;
-	}
-}
-
 contextMenu.addEventListener('click', (e) => {
-	const btn = (e.target as Element | null)?.closest('button');
-	if (!btn || btn.disabled) return;
-	if (btn === ctxSysBreakBtn) {
-		workspace.executeContextAction({ type: 'toggleSysBreak' });
-		return;
-	}
-	if (btn === ctxPageBreakBtn) {
-		workspace.executeContextAction({ type: 'togglePageBreak' });
-		return;
-	}
-	if (btn === ctxLyricBtn) {
-		workspace.executeContextAction({ type: 'openLyric' });
-		return;
-	}
-	if (btn === ctxResetMarkBtn) {
-		workspace.executeContextAction({ type: 'resetMark' });
-		return;
-	}
-	if (btn === ctxChordNameBtn) {
-		workspace.executeContextAction({ type: 'editChordName' });
-		return;
-	}
-	if (btn === ctxTextSizeBtn) {
-		workspace.executeContextAction({ type: 'editTextSize' });
-		return;
-	}
-	if (btn === ctxWholeEventBtn) {
-		workspace.executeContextAction({ type: 'toggleWholeEvent' });
-		return;
-	}
-	if (btn === ctxDeleteBtn) {
-		workspace.executeContextAction({ type: 'deleteSelection' });
-		return;
-	}
-	const action = btn.getAttribute('data-ctx-action');
-	if (action) {
-		const cmd = parseContextMenuButtonAction(action, btn.getAttribute('data-ctx-arg'));
-		if (cmd) workspace.executeContextAction(cmd);
-	}
+	const id = (e.target as Element | null)?.closest('button')?.dataset['ctxItem'];
+	const items = snap().contextMenu?.entries.flatMap((entry) => {
+		if (entry.kind === 'separator') return [];
+		return entry.kind === 'item' ? [entry.item] : entry.items;
+	});
+	const item = items?.find((it) => it.id === id);
+	if (item?.enabled) workspace.executeContextAction(item.action);
 });
 
 document.addEventListener('click', (e) => {
