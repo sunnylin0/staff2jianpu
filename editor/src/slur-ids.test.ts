@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { abcToProject } from './abc-import';
-import { deleteMeasureCommand, setPartNotationCommand } from './editor';
+import { setPartNotationCommand } from './editor';
+import { deleteMeasureCommand } from './skeleton-edit';
 import { renderPartPagesSvg } from './jianpu';
 import { musicXmlBytesToProject } from './musicxml';
 import { parseJianpuProjectJson } from './score-import';

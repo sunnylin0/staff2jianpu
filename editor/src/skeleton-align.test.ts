@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { projectToFullAbc } from './abc';
 import { abcToProject } from './abc-import';
-import { deleteMeasureCommand, insertMeasureCommand, validatePartBeats } from './editor';
+import { validatePartBeats } from './editor';
+import { deleteMeasureCommand, insertMeasureCommand } from './skeleton-edit';
 import { clearMeasuresCommand, copyMeasures, pasteMeasuresCommand } from './measure-clipboard';
 import { mergeIncomingPartsIntoProject, mergeLengthNote, compareProjectSkeletons } from './multipart';
 import { musicXmlBytesToProject, projectToMusicXml } from './musicxml';

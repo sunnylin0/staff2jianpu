@@ -4,15 +4,16 @@ import { partViewIndices } from './grand-staff';
 import {
 	clampBarlineShift,
 	mergeFactors,
-	renumberFactors,
 	resetFactors,
+	setPartWidths,
+	setScoreWidths,
 	shiftedFactors,
 	type InnerBarline,
 	type MeasureWidthFactors,
 } from './measure-widths';
-import { renumberLineStarts, type LineStarts } from './line-starts';
+import type { LineStarts } from './line-starts';
 import { splitRestsAround } from './measure-clipboard';
-import { fillRestSpans } from './skeleton-align';
+import { removeSlurs } from './slur-ids';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
 import {
@@ -33,7 +34,6 @@ import type {
 	CanonicalPitch,
 	DurationValue,
 	GlobalMeasure,
-	JianpuKeySegment,
 	JianpuProject,
 	LyricEntry,
 	MetaField,
@@ -204,20 +204,7 @@ function cleanupOrphanedSlursAndTuplets(
 	removedSlurIds: Set<string>,
 	removedTupletIds: Set<string>,
 ): void {
-	if (removedSlurIds.size > 0) {
-		for (const pm of part.measures) {
-			for (const v of pm.voices) {
-				for (const ev of v.events) {
-					if (ev.slurStart.length > 0) {
-						ev.slurStart = ev.slurStart.filter((id) => !removedSlurIds.has(id));
-					}
-					if (ev.slurEnd.length > 0) {
-						ev.slurEnd = ev.slurEnd.filter((id) => !removedSlurIds.has(id));
-					}
-				}
-			}
-		}
-	}
+	removeSlurs(part, removedSlurIds);
 	for (const tid of removedTupletIds) {
 		const survivors = events.filter((ev) => ev.tuplet?.id === tid);
 		if (survivors.length < 2) {
@@ -1084,16 +1071,6 @@ export function nudgeMarkCommand(
 /** 小節寬度與逐行小節數的範圍：總譜共用一組，每份分譜各有一組。 */
 export type MeasureWidthScope = { partIdx: number } | 'score';
 
-function setPartWidths(part: Part, factors: MeasureWidthFactors | undefined): void {
-	if (factors) part.measureWidths = factors;
-	else delete part.measureWidths;
-}
-
-function setScoreWidths({ layout }: JianpuProject, factors: MeasureWidthFactors | undefined): void {
-	if (factors) layout.scoreMeasureWidths = factors;
-	else delete layout.scoreMeasureWidths;
-}
-
 /** 取得範圍內的倍率與寫回方式；大譜表共用第一個分部的倍率。 */
 function widthTarget(
 	project: JianpuProject,
@@ -1250,155 +1227,6 @@ export function setMeasureSkeletonCommand(
 		changed = true;
 	}
 	return changed;
-}
-
-/** 增刪小節後重新編號全曲小節號，並依映射函式順移各分部調號分段與小節錨定文字。 */
-function renumberMeasuresAndShiftRefs(
-	project: JianpuProject,
-	shiftFrom: (fromNo: number) => number | null,
-	fallbackM1Seg?: JianpuKeySegment,
-): void {
-	project.global.measures.forEach((gm, idx) => {
-		gm.no = idx + 1;
-	});
-	for (const part of project.parts) {
-		part.measures.forEach((pm, idx) => {
-			pm.no = idx + 1;
-		});
-		const nextSegs: JianpuKeySegment[] = [];
-		for (const seg of part.jianpuKey) {
-			const mapped = shiftFrom(seg.from);
-			if (mapped !== null) nextSegs.push({ ...seg, from: mapped });
-		}
-		if (!nextSegs.some((s) => s.from === 1)) {
-			nextSegs.unshift(fallbackM1Seg ? { ...fallbackM1Seg, from: 1 } : { from: 1, mode: 'follow' });
-		}
-		nextSegs.sort((a, b) => a.from - b.from);
-		part.jianpuKey = nextSegs;
-	}
-	setScoreWidths(project, renumberFactors(project.layout.scoreMeasureWidths, shiftFrom));
-	for (const part of project.parts) setPartWidths(part, renumberFactors(part.measureWidths, shiftFrom));
-	const { layout, global } = project;
-	const moveStarts = (starts: LineStarts | undefined): LineStarts | undefined =>
-		renumberLineStarts(starts, shiftFrom, global.measures.length);
-	if (layout.scoreLineStarts) layout.scoreLineStarts = moveStarts(layout.scoreLineStarts);
-	for (const part of project.parts) if (part.lineStarts) part.lineStarts = moveStarts(part.lineStarts);
-
-	const nextTexts: JianpuProject['texts'] = [];
-	for (const t of project.texts ?? []) {
-		if (t.anchor !== 'measure') {
-			nextTexts.push(t);
-			continue;
-		}
-		const mapped = shiftFrom(t.measure ?? 1);
-		if (mapped !== null) nextTexts.push({ ...t, measure: mapped });
-	}
-	project.texts = nextTexts;
-}
-
-/** 在指定小節後方插入新小節，同步擴充 global.measures 與全部分部並順移分段／錨定小節號。 */
-export function insertMeasureCommand(project: JianpuProject, afterMeasureNo: number): boolean {
-	const afterIdx =
-		afterMeasureNo <= 0 ? -1 : project.global.measures.findIndex((m) => m.no === afterMeasureNo);
-	if (afterMeasureNo > 0 && afterIdx < 0) return false;
-	const insertIdx = afterIdx + 1;
-	const refGm = project.global.measures[Math.max(0, afterIdx)] ?? project.global.measures[0];
-	const newGm: GlobalMeasure = {
-		no: insertIdx + 1,
-		time: refGm ? [refGm.time[0], refGm.time[1]] : [4, 4],
-		key: refGm ? refGm.key : 0,
-		tempo: null,
-		barLeft: 'normal',
-		barRight: 'normal',
-		volta: null,
-		section: null,
-	};
-	project.global.measures.splice(insertIdx, 0, newGm);
-	for (const part of project.parts) {
-		for (let k = 0; k < Math.min(insertIdx, part.measures.length); k += 1) {
-			const mr = part.measures[k]!.multiRest;
-			if (mr && mr > 1 && k + mr > insertIdx) {
-				part.measures[k]!.multiRest = mr + 1;
-				break;
-			}
-		}
-		part.measures.splice(insertIdx, 0, {
-			no: insertIdx + 1,
-			multiRest: null,
-			voices: [{ events: [] }],
-			dynamics: [],
-			texts: [],
-		});
-	}
-	renumberMeasuresAndShiftRefs(project, (no) => (no > afterMeasureNo ? no + 1 : no));
-	for (const part of project.parts) fillRestSpans(part, project.global.measures);
-	return true;
-}
-
-/** 刪除指定小節並同步移除所有分部對應小節與跨小節孤立圓滑線，確保全曲對齊與 multiRest 跨度一致。 */
-export function deleteMeasureCommand(project: JianpuProject, measureNo: number): boolean {
-	if (project.global.measures.length <= 1) return false;
-	const mIdx = project.global.measures.findIndex((m) => m.no === measureNo);
-	if (mIdx < 0) return false;
-	project.global.measures.splice(mIdx, 1);
-
-	let fallbackM1: JianpuKeySegment | undefined;
-	if (measureNo === 1 && project.parts[0]) {
-		const m1Seg = project.parts[0].jianpuKey.find((s) => s.from === 1);
-		if (m1Seg) fallbackM1 = { ...m1Seg };
-	}
-
-	for (const part of project.parts) {
-		const pIdx = part.measures.findIndex((pm) => pm.no === measureNo);
-		const rmIdx = pIdx >= 0 ? pIdx : mIdx < part.measures.length ? mIdx : -1;
-		if (rmIdx < 0) continue;
-
-		const removedPm = part.measures[rmIdx]!;
-		const removedSlurs = new Set<string>();
-		for (const v of removedPm.voices) {
-			for (const ev of v.events) {
-				ev.slurStart.forEach((id) => removedSlurs.add(id));
-				ev.slurEnd.forEach((id) => removedSlurs.add(id));
-			}
-		}
-
-		// 若為連續休止起點或區間內刪除，調整或順移 multiRest
-		if (removedPm.multiRest && removedPm.multiRest > 1 && rmIdx + 1 < part.measures.length) {
-			const nextSpan = removedPm.multiRest - 1;
-			part.measures[rmIdx + 1]!.multiRest = nextSpan > 1 ? nextSpan : null;
-			// 剩下的休止仍是同一欄，寬度跟著移到下一小節
-			const factor = part.measureWidths?.[measureNo];
-			if (factor !== undefined) part.measureWidths = { ...part.measureWidths, [measureNo + 1]: factor };
-		} else {
-			for (let k = 0; k < rmIdx; k += 1) {
-				const mr = part.measures[k]!.multiRest;
-				if (mr && mr > 1 && k + mr > rmIdx) {
-					const nextSpan = mr - 1;
-					part.measures[k]!.multiRest = nextSpan > 1 ? nextSpan : null;
-					break;
-				}
-			}
-		}
-
-		if (measureNo === 1) {
-			const m1Seg = part.jianpuKey.find((s) => s.from === 1);
-			const m2Seg = part.jianpuKey.find((s) => s.from === 2);
-			if (m1Seg && !m2Seg) {
-				part.jianpuKey.push({ ...m1Seg, from: 2 });
-			}
-		}
-
-		part.measures.splice(rmIdx, 1);
-		if (removedSlurs.size > 0) {
-			cleanupOrphanedSlursAndTuplets(part, [], removedSlurs, new Set());
-		}
-	}
-	renumberMeasuresAndShiftRefs(
-		project,
-		(no) => (no === measureNo ? null : no > measureNo ? no - 1 : no),
-		fallbackM1,
-	);
-	return true;
 }
 
 /** 原地修改雙擊項目文字（曲名、副標、編曲、分部名、頁尾、段落、速度、力度、和弦名稱或表情／插入文字）。 */

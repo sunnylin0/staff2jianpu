@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { deleteMeasureCommand, insertMeasureCommand, setPartNotationCommand } from './editor';
+import { setPartNotationCommand } from './editor';
+import { deleteMeasureCommand, insertMeasureCommand } from './skeleton-edit';
 import { groupGrandStaffCommand, ungroupGrandStaffCommand } from './grand-staff';
 import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import type { MeasureLine } from './measure-widths';

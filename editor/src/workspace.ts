@@ -2,10 +2,8 @@ import { formatLyricDisplayText } from './elements/text-metrics';
 import {
 	EditorHistory,
 	addChordToneCommand,
-	deleteMeasureCommand,
 	deleteSelectionCommand,
 	insertAnchoredTextCommand,
-	insertMeasureCommand,
 	insertNoteAfterCommand,
 	moveAnchoredTextCommand,
 	moveBarlineCommand,
@@ -51,6 +49,7 @@ import {
 	type BeatValidationIssue,
 	type EditorSelection,
 } from './editor';
+import { deleteMeasureCommand, insertMeasureCommand } from './skeleton-edit';
 import {
 	DEFAULT_PAGE_TEXT_X,
 	DEFAULT_PAGE_TEXT_Y,

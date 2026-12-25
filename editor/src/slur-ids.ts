@@ -79,3 +79,14 @@ export function separateSlurIds(part: Part): void {
 		ev.slurEnd = ev.slurEnd.map(renameRest);
 	}
 }
+
+/** 移除分部中指定編號的圓滑線兩端。 */
+export function removeSlurs(part: Part, ids: ReadonlySet<string>): void {
+	if (ids.size === 0) return;
+	for (const { events } of part.measures.flatMap((m) => m.voices)) {
+		for (const ev of events) {
+			ev.slurStart = ev.slurStart.filter((id) => !ids.has(id));
+			ev.slurEnd = ev.slurEnd.filter((id) => !ids.has(id));
+		}
+	}
+}

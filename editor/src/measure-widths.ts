@@ -1,5 +1,6 @@
 /** 小節寬度倍率：套用到一行、拖動小節線的範圍限制、倍率換算與存檔格式。 */
 import { distributeWidths } from './elements/spacing';
+import type { JianpuProject, Part } from './types';
 
 /** 以小節號為鍵的寬度倍率；沒有列出的小節視為 1。 */
 export type MeasureWidthFactors = Record<number, number>;
@@ -144,6 +145,18 @@ export function renumberFactors(
 		return next === null ? [] : [[next, factor]];
 	});
 	return mergeFactors(undefined, new Map(moved));
+}
+
+/** 寫回分譜的倍率；沒有倍率時移除欄位。 */
+export function setPartWidths(part: Part, factors: MeasureWidthFactors | undefined): void {
+	if (factors) part.measureWidths = factors;
+	else delete part.measureWidths;
+}
+
+/** 寫回總譜的倍率；沒有倍率時移除欄位。 */
+export function setScoreWidths({ layout }: JianpuProject, factors: MeasureWidthFactors | undefined): void {
+	if (factors) layout.scoreMeasureWidths = factors;
+	else delete layout.scoreMeasureWidths;
 }
 
 /** 驗證專案檔中的倍率，移除無效的小節號與數值。 */

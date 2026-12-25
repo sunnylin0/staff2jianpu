@@ -1,6 +1,7 @@
 /** 小節內容的複製、清空與貼上；拍號、小節線、換行與小節寬度不屬於內容。規則見規格 0004 第 4、5 節。 */
 import { extendLineStarts } from './line-starts';
 import { fillRestSpans } from './skeleton-align';
+import { appendMeasures } from './skeleton-edit';
 import { pairSlurs } from './slur-ids';
 import type { JianpuProject, NoteEvent, Part, PartMeasure } from './types';
 
@@ -175,38 +176,6 @@ export function clearMeasuresCommand(
 export function missingMeasures(project: JianpuProject, clip: MeasureClip, fromNo: number): number {
 	const needed = indexOfMeasure(project, fromNo) + (clip.parts[0]?.length ?? 0);
 	return Math.max(0, needed - project.global.measures.length);
-}
-
-/** 在曲尾補空白小節，沿用最後一小節的拍號與調號；終止線移到新的曲尾。 */
-function appendMeasures(project: JianpuProject, count: number): void {
-	const { measures } = project.global;
-	const last = measures[measures.length - 1];
-	if (!last || count <= 0) return;
-	const lastIdx = measures.length - 1;
-	for (let i = 1; i <= count; i += 1) {
-		measures.push({
-			no: last.no + i,
-			time: [...last.time],
-			key: last.key,
-			tempo: null,
-			barLeft: 'normal',
-			barRight: 'normal',
-			volta: null,
-			section: null,
-		});
-	}
-	if (last.barRight === 'final') {
-		last.barRight = 'normal';
-		measures[measures.length - 1]!.barRight = 'final';
-	}
-	for (const part of project.parts) {
-		// 曲尾是數小節休止時，補上的小節接著休止
-		const tail = restSpans(part.measures).find(({ start, end }) => start <= lastIdx && end > lastIdx);
-		if (tail) part.measures[tail.start]!.multiRest = measures.length - tail.start;
-		for (const { no } of measures.slice(part.measures.length)) {
-			part.measures.push({ no, ...emptyContent() });
-		}
-	}
 }
 
 /** 以小節貼上：從指定小節起逐小節取代內容，曲尾放不下時補小節；`partIdxs` 依順序對應複製的分部。 */

@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	EditorHistory,
 	addChordToneCommand,
-	deleteMeasureCommand,
 	deleteSelectionCommand,
 	insertAnchoredTextCommand,
-	insertMeasureCommand,
 	insertNoteAfterCommand,
 	moveAnchoredTextCommand,
 	moveLyricAnchorCommand,
@@ -37,6 +35,7 @@ import {
 	validatePartBeats,
 	type EditorSelection,
 } from './editor';
+import { deleteMeasureCommand, insertMeasureCommand } from './skeleton-edit';
 import { renderPartPagesSvg } from './jianpu';
 import { jianpuToCanonicalPitch, pitchToJianpu } from './theory';
 import type { JianpuProject, NoteEvent, PartMeasure } from './types';
