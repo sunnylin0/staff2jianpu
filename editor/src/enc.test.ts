@@ -395,6 +395,12 @@ describe('parseEncToProject', () => {
 		expect(project.meta.composer).toBe('民謠');
 		expect(project.meta.sourceApp).toContain('Encore');
 		expect(project.parts.map((p) => p.name)).toEqual(['人聲', '鋼琴（上）', '鋼琴（下）']);
+		expect(project.parts.map((p) => [p.grandStaffId, p.notation])).toEqual([
+			[undefined, undefined],
+			['grand-1', 'staff'],
+			['grand-1', 'staff'],
+		]);
+		expect(project.parts.map((p) => p.clef)).toEqual([undefined, 'treble', 'bass']);
 		expect(project.global.measures).toHaveLength(26);
 
 		// Key & time signature & tempo checkpoints
@@ -616,6 +622,8 @@ describe('parseEncToProject', () => {
 		expect(chEv.lyrics[0]!.syllabic).toBe('begin');
 		// 2/4 single hidden rest measure gets half rest '2'
 		expect(proj.parts[1]!.measures[0]!.voices[0]!.events[0]!.duration).toBe('2');
+		// 這裡只檢查簡譜的記號，先還原成簡譜顯示
+		for (const part of proj.parts) part.notation = 'jianpu';
 		const svg = renderPartPagesSvg(proj, 0)[0]!;
 		expect(svg).toContain('data-attr="marcato"');
 		expect(svg).toContain('data-attr="fermata"');

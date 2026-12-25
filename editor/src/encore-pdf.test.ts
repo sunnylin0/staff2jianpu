@@ -185,8 +185,12 @@ describe('parseEncorePdfBytesWithMupdf integration', () => {
 		expect(proj.meta.composer).toBe('民謠');
 		expect(proj.global.measures).toHaveLength(26);
 		expect(proj.parts.map((p) => p.name)).toEqual(['人聲', '鋼琴（上）', '鋼琴（下）']);
+		expect(proj.parts.map((p) => [p.grandStaffId, p.notation])).toEqual([
+			[undefined, undefined],
+			['grand-1', 'staff'],
+			['grand-1', 'staff'],
+		]);
 		expect(proj.parts.map((p) => p.clef)).toEqual(['treble', 'treble', 'bass']);
-		expect(proj.parts.every((p) => p.notation === undefined)).toBe(true);
 		expect(proj.global.measures[0]!.key).toBe(0);
 		expect(proj.global.measures[14]!.key).toBe(2);
 		expect(proj.global.measures[0]!.tempo).toEqual({ beat: 'quarter', bpm: 80 });

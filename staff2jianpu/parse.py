@@ -220,7 +220,7 @@ def parse(pdf_path):
             continue
         sys_groups = group_systems(A, staves)
         if pi == 0:
-            roles = staff_names(T, sys_groups[0])
+            roles, meta['grand_staves'] = staff_names(T, sys_groups[0])
             meta['parts'] = roles
         for sg in sys_groups:
             if len(sg) != len(roles):
@@ -533,8 +533,10 @@ def group_systems(A, staves):
 def staff_names(T, first_system):
     """第一個系統左側的樂器名（例如「人聲」「鋼琴」）。
     名字對到最近的一行譜表；沒有名字的譜表（如鋼琴下行）沿用大括號連起來的同一個名字；
-    同名的多行加上（上）（下）。"""
+    同名的多行加上（上）（下）。
+    另回傳大譜表（大括號連起來、屬於同一樂器的兩行譜表）的上行索引。"""
     names: list = [None] * len(first_system)
+    grand_staves: list[int] = []
     left_x = min(st['x0'] for st in first_system)
     spans = {}
     top_y = first_system[0]['B'] - 30
@@ -556,6 +558,9 @@ def staff_names(T, first_system):
         if bot is None:
             continue
         idx = [i for i, st in enumerate(first_system) if st['B'] - 20 <= bot['y'] + 25 and st['B'] >= top['y'] - 5]
+        # 兩行各有不同名稱時是兩個樂器，不成組
+        if len(idx) == 2 and len({names[i] for i in idx if names[i]}) <= 1:
+            grand_staves.append(idx[0])
         name = next((names[i] for i in idx if names[i]), None)
         for i in idx:
             names[i] = names[i] or name
@@ -570,7 +575,7 @@ def staff_names(T, first_system):
             if counts[n] > 1:
                 seen[n] = seen.get(n, 0) + 1
                 names[i] = f"{n}（{'上' if seen[n] == 1 else '下' if seen[n] == counts[n] else seen[n]}）"
-    return names
+    return names, grand_staves
 
 
 def assign_tuplets(page_measures, threes):

@@ -1,4 +1,5 @@
 import { normalizeChordName } from './chord-name';
+import { groupImportedStaves } from './grand-staff';
 import { buildJianpuProject, createEmptyMeasure, createNoteEvent, createPart } from './project-builder';
 import { STEPS, keyAlter, wholeFractionToDuration } from './theory';
 import type {
@@ -82,6 +83,8 @@ interface ParsedElem {
 
 interface ParsedStaff {
 	title?: string[];
+	/** `%%score` 的大括號範圍。 */
+	brace?: 'start' | 'continue' | 'end';
 	clef?: { type?: string };
 	key?: ParsedKeySig;
 	meter?: ParsedMeter;
@@ -461,6 +464,7 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 	const staffBuckets: Array<{
 		name: string;
 		clef: string;
+		brace: ParsedStaff['brace'];
 		initKey: number;
 		initTime: [number, number];
 		voices: ParsedElem[][];
@@ -479,6 +483,7 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 				bucket = {
 					name: (st.title?.[0] ?? '').trim() || `Part ${sIdx + 1}`,
 					clef: st.clef?.type ?? 'treble',
+					brace: st.brace,
 					initKey: keySigToFifths(st.key),
 					initTime: meterToTime(st.meter),
 					voices: [],
@@ -601,6 +606,11 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 	});
 
 	refineHyphenatedLyrics(parts);
+
+	// 大括號剛好涵蓋兩行譜表時才是大譜表
+	staffBuckets.forEach(({ brace }, idx) => {
+		if (brace === 'start' && staffBuckets[idx + 1]?.brace === 'end') groupImportedStaves(parts, idx);
+	});
 
 	return buildJianpuProject({
 		meta: {

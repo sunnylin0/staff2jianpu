@@ -318,6 +318,16 @@ def measures_to_project(
             part_out['clef'] = clef
         parts_out.append(part_out)
 
+    # 同一樂器的兩行譜表組成大譜表，並以五線譜顯示
+    index_by_name = {name: i for i, (name, _) in enumerate(parts_raw)}
+    for seq, upper in enumerate(meta.get('grand_staves', []), start=1):
+        top = index_by_name.get(meta['parts'][upper])
+        if top is None or top + 1 >= len(parts_out):
+            continue
+        for part in parts_out[top : top + 2]:
+            part['grandStaffId'] = f'grand-{seq}'
+            part['notation'] = 'staff'
+
     return {
         'format': 'jianpu-project',
         'version': 1,

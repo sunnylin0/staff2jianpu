@@ -6,6 +6,7 @@ import {
 	createPart,
 	slugPartId,
 } from './project-builder';
+import { groupImportedStaves } from './grand-staff';
 import { keyAlter } from './theory';
 import type {
 	Clef,
@@ -288,6 +289,8 @@ interface RawScoreMeta {
 	composer: string;
 	instrument: string;
 	parts: string[];
+	/** 組成大譜表的上行譜表索引（對應 `parts`）。 */
+	grandStaves: number[];
 }
 
 interface TextLineInfo {
@@ -465,7 +468,7 @@ function collectNonMusicLines(page: PdfPageExtract, musicFonts: Set<string>): Te
 }
 
 function readPdfMeta(doc: PdfDocumentExtract): RawScoreMeta {
-	const meta: RawScoreMeta = { title: '', composer: '', instrument: '', parts: [] };
+	const meta: RawScoreMeta = { title: '', composer: '', instrument: '', parts: [], grandStaves: [] };
 	const page0 = doc.pages[0];
 	if (!page0) return meta;
 	const music = musicFontNames(page0);
@@ -564,7 +567,12 @@ function groupSystems(A: GlyphItem[], staves: StaffInfo[]): StaffInfo[][] {
 	return groups;
 }
 
-function staffNames(T: GlyphItem[], firstSystem: StaffInfo[]): string[] {
+/** 第一個系統各行譜表的分部名稱，以及大括號連起來、屬於同一樂器的兩行譜表。 */
+export function staffNames(
+	T: GlyphItem[],
+	firstSystem: StaffInfo[],
+): { names: string[]; grandStaves: number[] } {
+	const grandStaves: number[] = [];
 	const names: Array<string | null> = firstSystem.map(() => null);
 	const leftX = Math.min(...firstSystem.map((st) => st.x0));
 	const spans = new Map<number, GlyphItem[]>();
@@ -613,6 +621,9 @@ function staffNames(T: GlyphItem[], firstSystem: StaffInfo[]): string[] {
 			const st = firstSystem[i]!;
 			if (st.B - 20 <= bot.y + 25 && st.B >= top.y - 5) idx.push(i);
 		}
+		// 兩行各有不同名稱時是兩個樂器，不成組
+		const ownNames = new Set(idx.flatMap((i) => names[i] ?? []));
+		if (idx.length === 2 && ownNames.size <= 1) grandStaves.push(idx[0]!);
 		let sharedName: string | null = null;
 		for (const i of idx) {
 			if (names[i]) {
@@ -641,7 +652,7 @@ function staffNames(T: GlyphItem[], firstSystem: StaffInfo[]): string[] {
 			}
 		}
 	}
-	return resolved;
+	return { names: resolved, grandStaves };
 }
 
 interface HeadGroup {
@@ -1639,6 +1650,12 @@ function measuresToProject(measures: RawMeasure[], meta: RawScoreMeta, sourceNam
 			measures: partMeasures,
 		});
 	});
+	for (const upper of meta.grandStaves) {
+		groupImportedStaves(
+			partsOut,
+			partsRaw.findIndex(([name]) => name === meta.parts[upper]),
+		);
+	}
 
 	return buildJianpuProject({
 		meta: {
@@ -1710,8 +1727,10 @@ export function parseEncorePdfExtractToProject(
 
 		const sysGroups = groupSystems(A, staves);
 		if (pi === 0) {
-			roles = staffNames(T, sysGroups[0]!);
+			const first = staffNames(T, sysGroups[0]!);
+			roles = first.names;
 			meta.parts = roles;
+			meta.grandStaves = first.grandStaves;
 		}
 		for (const sg of sysGroups) {
 			if (sg.length !== roles.length) {

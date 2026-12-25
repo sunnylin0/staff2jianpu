@@ -305,81 +305,80 @@ async function main() {
 			throw new Error(`預期純靜態模式徽章，實得：${badge}`);
 		}
 
-		// 2. 準備測試檔（優先使用真實小星星.enc，無檔則建立最小 .jianpu.json）
+		// 2. 準備測試檔（先用最小 .jianpu.json 確認純簡譜，再用真實小星星.enc）
 		const realEnc = path.join(ROOT, 'musicnote', '小星星', '小星星.enc');
-		let inputFilePath = realEnc;
-		if (!existsSync(realEnc)) {
-			inputFilePath = path.join(tempDir, 'smoke.jianpu.json');
-			writeFileSync(
-				inputFilePath,
-				JSON.stringify({
-					format: 'jianpu-project',
-					version: 1,
-					meta: { title: '煙霧測試', composer: '', source: 'smoke.json', sourceApp: 'Test' },
-					global: {
+		const minimalProject = path.join(tempDir, 'smoke.jianpu.json');
+		const inputFilePath = existsSync(realEnc) ? realEnc : minimalProject;
+
+		writeFileSync(
+			minimalProject,
+			JSON.stringify({
+				format: 'jianpu-project',
+				version: 1,
+				meta: { title: '煙霧測試', composer: '', source: 'smoke.json', sourceApp: 'Test' },
+				global: {
+					measures: [
+						{
+							no: 1,
+							time: [4, 4],
+							key: 0,
+							tempo: null,
+							barLeft: 'normal',
+							barRight: 'final',
+							volta: null,
+							section: null,
+						},
+					],
+				},
+				parts: [
+					{
+						id: 'p1',
+						name: '主奏',
+						octaveBase: 'C4',
+						octaveShift: 0,
+						jianpuKey: [{ from: 1, mode: 'follow' }],
 						measures: [
 							{
 								no: 1,
-								time: [4, 4],
-								key: 0,
-								tempo: null,
-								barLeft: 'normal',
-								barRight: 'final',
-								volta: null,
-								section: null,
+								multiRest: null,
+								voices: [
+									{
+										events: [
+											{
+												type: 'note',
+												pitches: [{ step: 'C', octave: 4, alter: 0 }],
+												duration: '1',
+												dots: 0,
+												tuplet: null,
+												tieStart: false,
+												slurStart: [],
+												slurEnd: [],
+												articulations: [],
+												ornaments: [],
+												tremolo: 0,
+												techniques: [],
+												lyrics: [],
+												grace: false,
+											},
+										],
+									},
+								],
+								dynamics: [{ at: 0, text: 'mf' }],
+								texts: [],
 							},
 						],
 					},
-					parts: [
-						{
-							id: 'p1',
-							name: '主奏',
-							octaveBase: 'C4',
-							octaveShift: 0,
-							jianpuKey: [{ from: 1, mode: 'follow' }],
-							measures: [
-								{
-									no: 1,
-									multiRest: null,
-									voices: [
-										{
-											events: [
-												{
-													type: 'note',
-													pitches: [{ step: 'C', octave: 4, alter: 0 }],
-													duration: '1',
-													dots: 0,
-													tuplet: null,
-													tieStart: false,
-													slurStart: [],
-													slurEnd: [],
-													articulations: [],
-													ornaments: [],
-													tremolo: 0,
-													techniques: [],
-													lyrics: [],
-													grace: false,
-												},
-											],
-										},
-									],
-									dynamics: [{ at: 0, text: 'mf' }],
-									texts: [],
-								},
-							],
-						},
-					],
-				}),
-				'utf8',
-			);
-		}
+				],
+			}),
+			'utf8',
+		);
 
 		const docNode = await client.send('DOM.getDocument', { depth: 1 });
 		const inputNode = await client.send('DOM.querySelector', {
 			nodeId: docNode.root.nodeId,
 			selector: '#enc-file-input',
 		});
-		await client.send('DOM.setFileInputFiles', { nodeId: inputNode.nodeId, files: [inputFilePath] });
+		await client.send('DOM.setFileInputFiles', { nodeId: inputNode.nodeId, files: [minimalProject] });
 
 		const svgCount = await waitUntil(
 			async () => {
@@ -404,6 +403,42 @@ async function main() {
 
 		if (hasLoadedAbcjs(DIST_DIR, requestedAssets)) {
 			throw new Error('純簡譜操作不應載入 abcjs');
+		}
+
+		// 匯入含鋼琴兩行譜表的樂譜會自動成組並顯示五線譜；之後解散並改回簡譜，供後續檢查使用
+		if (inputFilePath === realEnc) {
+			await client.send('DOM.setFileInputFiles', { nodeId: inputNode.nodeId, files: [realEnc] });
+			await waitUntil(
+				() => client.eval("document.querySelectorAll('.part-grand-staff .part-row-item').length === 2"),
+				15000,
+				'imported grand staff',
+			);
+			const setSelect = (id, value) =>
+				client.eval(`(() => {
+					const el = document.getElementById('${id}');
+					el.value = '${value}';
+					el.dispatchEvent(new Event('change'));
+				})()`);
+			await setSelect('view-mode-select', 'part');
+			await setSelect('part-select', '1');
+			await waitUntil(
+				() =>
+					client.eval(
+						"document.querySelectorAll('#canvas .grand-staff-brace').length > 0 && document.querySelectorAll('#canvas .staff-line .abcjs-notehead').length > 0",
+					),
+				15000,
+				'imported grand staff notation',
+			);
+			await client.eval("document.querySelector('.part-grand-staff .part-ungroup-btn').click()");
+			for (const idx of ['1', '2']) {
+				await setSelect('part-select', idx);
+				await setSelect('notation-select', 'jianpu');
+			}
+			await setSelect('part-select', '0');
+			const left = await client.eval(
+				"document.querySelectorAll('.part-grand-staff, #canvas .staff-line').length",
+			);
+			if (left !== 0) throw new Error('自動成組的大譜表無法解散或改回簡譜');
 		}
 
 		// 3a. 切換成五線譜：首次才載入 abcjs，第一個音符頭對齊共用拍點，可復原與重做

@@ -62,6 +62,18 @@ export function groupGrandStaffCommand(project: JianpuProject, upperIdx: number)
 	return true;
 }
 
+/** 匯入時將同一樂器的兩行譜表（上行與緊接的下一個分部）組成大譜表，並以五線譜顯示。 */
+export function groupImportedStaves(parts: readonly Part[], upperIdx: number): void {
+	const pair = parts.slice(upperIdx, upperIdx + 2);
+	if (upperIdx < 0 || pair.length < 2 || pair.some((part) => part.grandStaffId)) return;
+	const id = nextGrandStaffId(new Set(parts.flatMap((part) => part.grandStaffId ?? [])));
+	for (const part of pair) {
+		part.grandStaffId = id;
+		part.notation = 'staff';
+		part.clef ??= resolveClef(part);
+	}
+}
+
 /** 解散指定分部所屬的大譜表，兩個分部都保留。 */
 export function ungroupGrandStaffCommand(project: JianpuProject, partIdx: number): boolean {
 	const id = project.parts[partIdx]?.grandStaffId;

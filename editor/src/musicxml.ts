@@ -7,6 +7,7 @@ import {
 	suffixToMusicXmlKind,
 } from './chord-name';
 import { unzipSync } from 'fflate';
+import { groupImportedStaves } from './grand-staff';
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
 import { eventDurationTicks, resolveClef, wholeFractionToDuration } from './theory';
 import { childText, decodeXmlBytes, escapeXml, findChild, findChildren, parseXml, type XmlNode } from './xml';
@@ -750,6 +751,12 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 				}),
 			);
 		}
+		// 吉他的六線譜等非一般譜號不是大譜表
+		const plainClefs = [1, 2].every((staffNum) => {
+			const sign = pp.state.firstClefs.get(staffNum);
+			return !sign || SIGN_TO_CLEF[sign] !== undefined;
+		});
+		if (staffCount === 2 && plainClefs) groupImportedStaves(parts, parts.length - 2);
 	}
 
 	return buildJianpuProject({

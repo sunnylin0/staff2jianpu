@@ -6,6 +6,7 @@ import {
 	createRestEvent,
 	ensureUniquePartId,
 } from './project-builder';
+import { groupImportedStaves } from './grand-staff';
 import { keyAlter } from './theory';
 import type {
 	BarLineLeft,
@@ -905,6 +906,11 @@ export function parseEncToProject(input: ArrayBuffer | Uint8Array, sourceName = 
 			name,
 			measures,
 		});
+	});
+	orderedPartKeys.forEach((pk, idx) => {
+		const track = pk.split(':')[0]!;
+		const sameTrack = orderedPartKeys[idx + 1]?.split(':')[0] === track;
+		if (sameTrack && staffKeysByTrack.get(Number(track))?.size === 2) groupImportedStaves(partsOut, idx);
 	});
 
 	return buildJianpuProject({
