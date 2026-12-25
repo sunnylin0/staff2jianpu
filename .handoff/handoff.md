@@ -28,7 +28,7 @@ ticket 01–11 見 `.scratch/abc-musicxml-round-trip-fixes/issues/`，各格式�
 - [x] 候選 3：全曲小節骨架只用一種方式增刪，集中在 `skeleton-edit.ts`。修正曲尾增刪小節與合併分部時終止線留在中間或消失、刪除小節弄丟速度與換頁；規則見規格 0004 第 6.3 節。
 - [x] 候選 2：數小節休止的規則集中到 `multi-rest.ts`。休止在拍號、反覆等標記處斷開（只影響顯示與匯出），並修正方向鍵、播放游標、曲尾終止線與 ABC 匯出；改拍號、調號會延續到下一個變更處，並重填整小節休止。
 - [ ] 候選 4：收攏總譜與分譜各自的版面設定。
-- [ ] 候選 5：分譜改走總譜的排版流程。
+- [x] 候選 5：分譜改走總譜的排版流程（待辦 E 的 11）。
 - [ ] 候選 6：右鍵選單動作只宣告一次。
 
 ### C. 其他
@@ -79,7 +79,7 @@ ticket 沒寫的線索：
 
 **整理與文件**（11 即待辦 B 的候選 5；15 要先討論切法，可與候選 6 一起；16 即待辦 C 的文件過時）：
 
-- [ ] [11](../.scratch/branch-review-fixes/issues/11-shared-line-drawing.md)：分譜與總譜共用一行的繪製流程。
+- [x] [11](../.scratch/branch-review-fixes/issues/11-shared-line-drawing.md)：分譜與總譜共用一行的繪製流程。
 - [ ] [12](../.scratch/branch-review-fixes/issues/12-clickable-area-for-marks.md)：速度與換調標示容易點選。
 - [ ] [13](../.scratch/branch-review-fixes/issues/13-deduplicate-small-helpers.md)：合併重複的小段程式並釐清命名。
 - [ ] [14](../.scratch/branch-review-fixes/issues/14-shared-mark-sizes-and-arc-kind.md)：記號尺寸與連結線種類只定義一次。

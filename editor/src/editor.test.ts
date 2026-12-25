@@ -431,8 +431,8 @@ describe('Ticket 04 — SVG 互動外框、beam 減時線與拍數異常標紅 (
 			eventIdx: 0,
 			pitchIdx: 1,
 		};
-		const invalidMeasures = new Set([2]);
-		const svg = renderPartPagesSvg(proj, 0, { selected, invalidMeasures })[0]!;
+		const invalidMeasuresByPart = new Map([[0, new Set([2])]]);
+		const svg = renderPartPagesSvg(proj, 0, { selected, invalidMeasuresByPart })[0]!;
 
 		expect(svg).toContain('data-select-type="pitch"');
 		expect(svg).toContain('data-pitch-idx="1"');

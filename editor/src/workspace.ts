@@ -622,7 +622,6 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			}
 			pagesSvg = renderPartPagesSvg(project, activePartIdx, {
 				selected: selection,
-				invalidMeasures: invalidByPart.get(activePartIdx),
 				invalidMeasuresByPart: invalidByPart,
 				onCrowdedLines,
 				onMeasureLines,

@@ -4,10 +4,10 @@
 
 **Blocked by:** 無，可直接開始
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 分譜、總譜、大譜表共用同一份單行繪製，版面基準與輸出逐字相同。
-- [ ] `renderPartPagesSvg` 符合 CODING_STANDARDS 的函式規模。
-- [ ] 架構檢視報告與 handoff 的候選 5 標示完成。
-- [ ] 格式對照表、規格或使用說明有提到的地方同步更新，handoff 的對應項目打勾。
-- [ ] `pnpm run check` 全數通過。
+- [x] 分譜、總譜、大譜表共用同一份單行繪製，版面基準與輸出逐字相同。
+- [x] `renderPartPagesSvg` 符合 CODING_STANDARDS 的函式規模。
+- [x] 架構檢視報告與 handoff 的候選 5 標示完成。
+- [x] 格式對照表、規格或使用說明有提到的地方同步更新，handoff 的對應項目打勾。
+- [x] `pnpm run check` 全數通過。

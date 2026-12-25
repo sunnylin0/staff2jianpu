@@ -264,21 +264,9 @@ export interface CrowdedLine {
 	lastMeasureNo: number;
 }
 
-export interface RenderSvgOptions {
+export interface RenderOptions {
 	selected?: EditorSelection | null;
-	invalidMeasures?: Set<number>;
-	/** 大譜表各分部拍數不符的小節，以分部索引為鍵。 */
-	invalidMeasuresByPart?: Map<number, Set<number>>;
-	/** 排版後回報放不下的行；沒有時傳入空陣列。 */
-	onCrowdedLines?: (lines: CrowdedLine[]) => void;
-	/** 排版後回報每一行各小節的寬度，供拖動小節線使用。 */
-	onMeasureLines?: (lines: MeasureLine[]) => void;
-	/** 排版後回報每個小節在頁面上的位置，供選取小節使用。 */
-	onMeasureBox?: (box: MeasureBox) => void;
-}
-
-export interface RenderScoreOptions {
-	selected?: EditorSelection | null;
+	/** 各分部拍數不符的小節，以分部索引為鍵。 */
 	invalidMeasuresByPart?: Map<number, Set<number>>;
 	/** 排版後回報放不下的行；沒有時傳入空陣列。 */
 	onCrowdedLines?: (lines: CrowdedLine[]) => void;
@@ -389,19 +377,6 @@ function createStaffContent(
 	const { boxes, signatureWidth } = builder.measureStaffMeasure(measure, tracker.prevStaff ?? undefined);
 	tracker.prevStaff = measure;
 	return { measure, signatureWidth: signatureWidth * scale, boxes };
-}
-
-/** 建立單一分部分譜的小節列表，數小節休止合併為一欄。 */
-function buildVisibleSlots(
-	globalMeasures: GlobalMeasure[],
-	part: Part,
-	sizes: JianpuSizes,
-	staff: StaffContext | null,
-): MeasureSlot[] {
-	const tracker: SlotTrackerState = { prevKey: null, prevTs: null, prevStaff: null };
-	return measureColumns(globalMeasures, [part]).map(({ globalMeasure, measures }) =>
-		createMeasureSlot(globalMeasure, measures[0]!, part, tracker, sizes, false, staff),
-	);
 }
 
 /** 建立總譜專用展開小節列表：將各分部之 `multiRest` 自動展開為逐小節全休止，使縱向小節一對一對齊。 */
@@ -1537,7 +1512,7 @@ interface RenderMeasureSlotContext {
 	lineIdx: number;
 	selected: EditorSelection | null;
 	invalidMeasures?: Set<number>;
-	onMeasureBox?: RenderScoreOptions['onMeasureBox'];
+	onMeasureBox?: RenderOptions['onMeasureBox'];
 	suppressLyrics?: boolean;
 	showSectionVolta?: boolean;
 	isLineStart: boolean;
@@ -3143,204 +3118,6 @@ function lineBarRange(
 }
 
 /**
- * 渲染單一分部的分頁 SVG 字串陣列，依分部的記譜方式繪製簡譜或五線譜；大譜表同時繪製兩行。
- *
- * @param project 簡譜專案資料
- * @param partIndex 目標分部索引（預設 `0`）
- * @param options 繪製選取高亮與拍數不符警示設定
- * @returns 每頁對應的完整 SVG 字串陣列
- */
-export function renderPartPagesSvg(
-	project: JianpuProject,
-	partIndex = 0,
-	options?: RenderSvgOptions,
-): string[] {
-	const part = project.parts[partIndex];
-	if (!part) return [];
-	const viewIndices = partViewIndices(project, partIndex);
-	if (viewIndices.length > 1) return renderGrandStaffPagesSvg(project, viewIndices, options);
-	const selected = options?.selected ?? null;
-	const invalidMeasures = options?.invalidMeasures;
-
-	const shell = createPageRenderShell(project);
-	const { st, lyCfg, pageWidth, pageHeight, marginLeft, marginRight, fontSize, noteScale } = shell;
-	const staffStartX = marginLeft + 18;
-	const staffEndX = pageWidth - marginRight;
-	const usableWidth = Math.max(80, staffEndX - staffStartX);
-
-	const staff = isStaffPart(project, partIndex) ? createStaffContext(part, st) : null;
-	const spacingSt = spacingStyles(st, [staff]);
-	const slots = buildVisibleSlots(project.global.measures, part, jianpuSizes(spacingSt), staff);
-	const leadWidth = (index: number): number => maxStaffLead([{ slots, staff }], index);
-	const metrics = collectMeasureMetrics([slots], spacingSt);
-	const spacingNoteScale = spacingSt.note.size / DEFAULT_NOTE_SIZE;
-	const { lineStarts } = part;
-	const brokenLines = breakLines(metrics, usableWidth, spacingNoteScale, lyCfg, leadWidth, lineStarts);
-	options?.onCrowdedLines?.(crowdedLines(brokenLines, metrics));
-	const lineWidths = layoutLineWidths(
-		brokenLines,
-		metrics,
-		usableWidth,
-		leadWidth,
-		spacingNoteScale,
-		part.measureWidths,
-	);
-	options?.onMeasureLines?.(lineWidths.map((line) => line.measures));
-	const allLines = brokenLines.map(({ indices }, lineIdx) => {
-		const lineSlots = pickLineSlots(slots, indices, staff !== null);
-		const lead = leadWidth(indices[0]!);
-		const geometry = layoutLineGeometry([lineSlots], staffStartX + lead, lineWidths[lineIdx]!, spacingSt);
-		if (!staff) return computeLineLayoutMetrics(lineSlots, st, lyCfg, geometry);
-		return layoutStaffLine(lineSlots, st, lyCfg, geometry, staff, {
-			staffX: staffStartX - 4,
-			showTime: showsTime(slots, indices[0]!),
-			suppressLyrics: false,
-		});
-	});
-	const pagesLines = paginateByHeight(
-		allLines,
-		shell,
-		(line) => line.slots[0]?.partMeasure.pageBreak === true,
-		(line) => line.lineHeight,
-	);
-
-	const totalPages = pagesLines.length;
-	const pageElements: string[][] = pagesLines.map(() => []);
-	const tracker = createSlurTrackerState();
-
-	pagesLines.forEach((lines, pageIdx) => {
-		const els = pageElements[pageIdx]!;
-		const pageNo = pageIdx + 1;
-		const firstSlot = lines[0]?.slots[0];
-		const lastLine = lines[lines.length - 1];
-		const lastSlot = lastLine?.slots[lastLine.slots.length - 1];
-		const lastEndNo = (lastSlot?.globalMeasure.no ?? 1) + restLength(lastSlot?.partMeasure) - 1;
-		const jianpuKey = firstSlot
-			? resolveJianpuKey(part, firstSlot.globalMeasure.no, firstSlot.globalMeasure.key)
-			: 0;
-		const keyForInfo = staff ? null : jianpuKey;
-
-		renderPageHeader({
-			els,
-			pageNo,
-			project,
-			partLabel: staff ? part.name : `${part.name}簡譜`,
-			partIndexForMeta: partIndex,
-			firstMeasure: firstSlot?.globalMeasure,
-			lastMeasureNo: lastEndNo,
-			keyForInfo,
-			st,
-			lyCfg,
-			pageWidth,
-			selected,
-		});
-
-		let lineY = shell.pageTopBodyY(pageNo);
-		lines.forEach((line, lineIdx) => {
-			const baselineY = lineY + line.topSpace;
-			const { barTop, barBottom } = lineBarRange(line, baselineY, shell);
-			if (line.staff) els.push(line.staff.render(baselineY));
-
-			const firstMeasureNo = line.slots[0]?.globalMeasure.no ?? 1;
-			const firstBarLeft = line.staff ? 'normal' : (line.slots[0]?.globalMeasure.barLeft ?? 'normal');
-			els.push(
-				wrapBarlineSvg(
-					renderLeftBarline(staffStartX - 4, barTop, barBottom, firstBarLeft),
-					firstMeasureNo,
-					'left',
-					staffStartX - 4,
-					barTop,
-					barBottom,
-					selected,
-					partIndex,
-				),
-			);
-
-			let cursorX = line.geometry.contentX;
-			const rowTop = createRowTop();
-			for (const [slotIdx, slot] of line.slots.entries()) {
-				const measureWidth = line.geometry.measureWidths[slotIdx]!;
-				renderMeasureSlotBody({
-					project,
-					part,
-					partIndex,
-					slot,
-					isLineStart: slotIdx === 0,
-					rowTop,
-					staff: line.staff,
-					st,
-					lyCfg,
-					measureX0: cursorX,
-					measureWidth,
-					beats: line.geometry.beats[slotIdx]!,
-					lineY,
-					lineHeight: line.lineHeight,
-					baselineY,
-					barTop,
-					barBottom,
-					pageIdx,
-					lineIdx,
-					selected,
-					invalidMeasures,
-					onMeasureBox: options?.onMeasureBox,
-					slurEndpoints: tracker.slurEndpoints,
-					pendingTieByPartVoice: tracker.pendingTieByPartVoice,
-					autoTieSeqRef: tracker.autoTieSeqRef,
-					els,
-				});
-				cursorX += measureWidth;
-			}
-			finishRowTop(rowTop, noteScale);
-			if (line.staff) {
-				els.push(renderStaffArcs(line.staff, baselineY, partIndex, selected));
-				els.push(renderStaffHits(line.staff, baselineY, partIndex, selected));
-			}
-
-			const measureNoSvg = renderMeasureNumberSvg({
-				layout: lyCfg,
-				firstSlot: line.slots[0],
-				lastSlot: line.slots[line.slots.length - 1],
-				leftBarX: staffStartX - 4,
-				rightBarX: cursorX,
-				// 五線譜的譜號高出第五線，小節號要排在它的上方
-				barTop: barTop - (line.staff?.above ?? 0),
-				baselineY,
-				noteSize: fontSize,
-				style: st.measureNo,
-				partIdx: partIndex,
-				selected,
-			});
-			if (measureNoSvg) els.push(measureNoSvg);
-
-			lineY += line.lineHeight;
-		});
-
-		renderPageTextsAndFooter({
-			els,
-			project,
-			partIndexForMeta: partIndex,
-			footerLabel: project.meta.footerNote?.trim() || (staff ? '' : formatFooterOctaveText(part)),
-			pageNo,
-			totalPages,
-			pageWidth,
-			pageHeight,
-			st,
-			lyCfg,
-			selected,
-		});
-	});
-
-	return finalizeSvgPages(
-		pageElements,
-		tracker,
-		shell,
-		(p, l) => pagesLines[p]![l]!.geometry.contentX,
-		staffEndX,
-		selected,
-	);
-}
-
-/**
  * 計算每個小節的斷行依據。分譜傳入單一分部；總譜傳入所有分部，取合併後的寬度與換行／換頁旗標。
  *
  * @param rows 各分部的小節，索引須一一對應
@@ -3412,18 +3189,18 @@ function collectMeasureMetrics(
 /**
  * 依斷行結果組成總譜系統，並計算所有分部共用的拍點、各分部列高度與系統總高度。
  *
- * @param expandedByPart 已展開的總譜分部資料
+ * @param config 樂譜主體左邊界與是否只有一個分部
+ * @param expandedByPart 各分部的小節
  * @param lines 所有分部共用的斷行結果
  * @param metrics 各小節的斷行依據
- * @param staffStartX 樂譜主體左邊界
  * @param lineWidths 每一行各小節的寬度
  * @returns 總譜系統列表
  */
 function buildScoreSystems(
+	{ isSinglePart, staffStartX }: SystemPagesConfig,
 	expandedByPart: ExpandedScorePart[],
 	lines: readonly BrokenLine[],
 	metrics: readonly MeasureMetric[],
-	staffStartX: number,
 	lineWidths: readonly LineWidths[],
 	st: ResolvedStyles,
 	lyCfg: ResolvedLayout,
@@ -3459,7 +3236,7 @@ function buildScoreSystems(
 				line,
 			};
 		});
-		const totalHeight = rows.reduce((sum, r) => sum + r.line.lineHeight, 0) + 10;
+		const totalHeight = rows.reduce((sum, r) => sum + r.line.lineHeight, 0) + (isSinglePart ? 0 : 10);
 		return {
 			measureIndices: indices,
 			geometry,
@@ -3471,7 +3248,7 @@ function buildScoreSystems(
 }
 
 /**
- * 繪製總譜單一系統中的個別分部列（含分部名稱、`data-part-idx` 包裝、小節內容與頂部小節號）。
+ * 繪製一行中的個別分部，分譜與總譜共用（含分部名稱、`data-part-idx` 包裝、小節內容與頂部小節號）。
  */
 function renderScorePartRow(params: {
 	project: JianpuProject;
@@ -3487,6 +3264,8 @@ function renderScorePartRow(params: {
 	sysIdx: number;
 	/** 系統中是否有五線譜；有的話所有分部的行首反覆記號都排在譜號之後。 */
 	hasStaff: boolean;
+	/** 只有一個分部的分譜不加外層群組。 */
+	isSinglePart: boolean;
 	staffStartX: number;
 	marginLeft: number;
 	/** 左側分部名稱的字級；`null` 表示不標示。 */
@@ -3496,7 +3275,7 @@ function renderScorePartRow(params: {
 	lyCfg: ResolvedLayout;
 	selected: EditorSelection | null;
 	invalidMeasuresByPart?: Map<number, Set<number>>;
-	onMeasureBox?: RenderScoreOptions['onMeasureBox'];
+	onMeasureBox?: RenderOptions['onMeasureBox'];
 	tracker: SlurTrackerState;
 	els: string[];
 }): void {
@@ -3507,6 +3286,7 @@ function renderScorePartRow(params: {
 		pageIdx,
 		sysIdx,
 		hasStaff,
+		isSinglePart,
 		staffStartX,
 		marginLeft,
 		labelSize,
@@ -3521,7 +3301,7 @@ function renderScorePartRow(params: {
 	} = params;
 	const { row, rowY: rY, baselineY, barTop, barBottom } = rowPos;
 	const { part, partIndex, suppressLyrics, line } = row;
-	els.push(`<g class="score-part-row" data-part-idx="${partIndex}">`);
+	if (!isSinglePart) els.push(`<g class="score-part-row" data-part-idx="${partIndex}">`);
 	if (line.staff) els.push(line.staff.render(baselineY));
 	// 左側分部名稱標籤；五線譜對齊譜表中央
 	if (labelSize !== null) {
@@ -3595,6 +3375,7 @@ function renderScorePartRow(params: {
 			lastSlot: line.slots[line.slots.length - 1],
 			leftBarX: staffStartX - 4,
 			rightBarX: cursorX,
+			// 五線譜的譜號高出第五線，小節號要排在它的上方
 			barTop: barTop - (line.staff?.above ?? 0),
 			baselineY,
 			noteSize: fontSize,
@@ -3604,7 +3385,7 @@ function renderScorePartRow(params: {
 		});
 		if (measureNoSvg) els.push(measureNoSvg);
 	}
-	els.push('</g>');
+	if (!isSinglePart) els.push('</g>');
 }
 
 /** 大括號的寬度，與它右側到系統線的間隔。 */
@@ -3673,12 +3454,13 @@ function renderScoreSystem(params: {
 	sysIdx: number;
 	sysY: number;
 	pageIdx: number;
+	isSinglePart: boolean;
 	staffStartX: number;
 	labelSize: number | null;
 	shell: PageRenderShell;
 	selected: EditorSelection | null;
 	invalidMeasuresByPart?: Map<number, Set<number>>;
-	onMeasureBox?: RenderScoreOptions['onMeasureBox'];
+	onMeasureBox?: RenderOptions['onMeasureBox'];
 	tracker: SlurTrackerState;
 	els: string[];
 }): void {
@@ -3688,6 +3470,7 @@ function renderScoreSystem(params: {
 		sysIdx,
 		sysY,
 		pageIdx,
+		isSinglePart,
 		staffStartX,
 		labelSize,
 		shell,
@@ -3737,6 +3520,7 @@ function renderScoreSystem(params: {
 			pageIdx,
 			sysIdx,
 			hasStaff,
+			isSinglePart,
 			staffStartX,
 			marginLeft,
 			labelSize,
@@ -3761,7 +3545,7 @@ function renderScoreSystem(params: {
  * @param options 總譜選取高亮與各分部拍數警示設定
  * @returns 每頁對應的完整 SVG 字串陣列
  */
-export function renderScorePagesSvg(project: JianpuProject, options?: RenderScoreOptions): string[] {
+export function renderScorePagesSvg(project: JianpuProject, options?: RenderOptions): string[] {
 	const activeParts = project.parts
 		.map((part, partIndex) => ({ part, partIndex }))
 		.filter(({ part }) => part.showInScore !== false);
@@ -3800,6 +3584,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		shell,
 		{
 			rows: expandedByPart,
+			isSinglePart: false,
 			staffStartX: marginLeft + partLabelColumnW + braceColumnW,
 			labelSize,
 			widthFactors: project.layout.scoreMeasureWidths,
@@ -3811,12 +3596,19 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 	);
 }
 
-/** 繪製大譜表的分譜：兩個分部共用拍點、換行與小節寬度，並以大括號相連。 */
-function renderGrandStaffPagesSvg(
-	project: JianpuProject,
-	partIndices: readonly number[],
-	options: RenderSvgOptions | undefined,
-): string[] {
+/**
+ * 渲染分譜的分頁 SVG 字串陣列，依記譜方式繪製簡譜或五線譜。
+ *
+ * 大譜表的兩個分部共用拍點、換行與小節寬度，並以大括號相連；一般分譜是只有一個分部的系統。
+ *
+ * @param project 簡譜專案資料
+ * @param partIndex 目標分部索引（預設 `0`）
+ * @param options 選取高亮、拍數不符警示與排版回報
+ * @returns 每頁對應的完整 SVG 字串陣列
+ */
+export function renderPartPagesSvg(project: JianpuProject, partIndex = 0, options?: RenderOptions): string[] {
+	if (!project.parts[partIndex]) return [];
+	const partIndices = partViewIndices(project, partIndex);
 	const shell = createPageRenderShell(project);
 	const { st, marginLeft } = shell;
 	const parts = partIndices.map((idx) => project.parts[idx]!);
@@ -3843,6 +3635,7 @@ function renderGrandStaffPagesSvg(
 		shell,
 		{
 			rows,
+			isSinglePart: parts.length === 1,
 			staffStartX: marginLeft + 18,
 			labelSize: null,
 			widthFactors: parts[0]!.measureWidths,
@@ -3856,6 +3649,8 @@ function renderGrandStaffPagesSvg(
 
 interface SystemPagesConfig {
 	rows: ExpandedScorePart[];
+	/** 只有一個分部的分譜：沒有分部的外層群組，行距也不加寬。 */
+	isSinglePart: boolean;
 	/** 樂譜主體的左邊界。 */
 	staffStartX: number;
 	/** 左側分部名稱的字級；分譜為 `null`，不標示也不留欄位。 */
@@ -3867,14 +3662,14 @@ interface SystemPagesConfig {
 	defaultFooter: string;
 }
 
-/** 將上下對齊的多個分部排成系統並分頁；總譜與大譜表的分譜共用。 */
+/** 將上下對齊的多個分部排成系統並分頁；分譜、大譜表與總譜共用。 */
 function renderSystemPagesSvg(
 	project: JianpuProject,
 	shell: PageRenderShell,
 	config: SystemPagesConfig,
-	options: RenderScoreOptions | undefined,
+	options: RenderOptions | undefined,
 ): string[] {
-	const { staffStartX, labelSize, partLabel, defaultFooter } = config;
+	const { isSinglePart, staffStartX, labelSize, partLabel, defaultFooter } = config;
 	// 速度為所有分部共用，只在最上方的分部標示
 	const expandedByPart = config.rows.map((entry, rowIdx) =>
 		rowIdx === 0 ? entry : { ...entry, slots: entry.slots.map((slot) => ({ ...slot, tempoChange: null })) },
@@ -3909,7 +3704,7 @@ function renderSystemPagesSvg(
 		widthFactors,
 	);
 	options?.onMeasureLines?.(lineWidths.map((line) => line.measures));
-	const systems = buildScoreSystems(expandedByPart, brokenLines, metrics, staffStartX, lineWidths, st, lyCfg);
+	const systems = buildScoreSystems(config, expandedByPart, brokenLines, metrics, lineWidths, st, lyCfg);
 	const pagedSystems = paginateByHeight(
 		systems,
 		shell,
@@ -3962,6 +3757,7 @@ function renderSystemPagesSvg(
 				sysIdx,
 				sysY,
 				pageIdx,
+				isSinglePart,
 				staffStartX,
 				labelSize,
 				shell,
@@ -3986,7 +3782,7 @@ function renderSystemPagesSvg(
 			st,
 			lyCfg,
 			selected,
-			includePartAttr: true,
+			includePartAttr: !isSinglePart,
 		});
 	});
 

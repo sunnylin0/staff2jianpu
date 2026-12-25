@@ -30,7 +30,7 @@ article li { margin-left: 1.1rem; list-style: disc; }
 
 <header class="space-y-4">
   <h1 class="text-4xl font-bold">staff2jianpu 架構檢視</h1>
-  <p class="text-slate-600">2026-12-25 · <code>d07cd97</code> · 範圍：最近 60 筆提交最常改動的 <code>editor/src/</code> · 2026-12-26 更新：候選 1、2、3 已完成</p>
+  <p class="text-slate-600">2026-12-25 · <code>d07cd97</code> · 範圍：最近 60 筆提交最常改動的 <code>editor/src/</code> · 2026-12-26 更新：候選 1、2、3、5 已完成</p>
   <div class="flex flex-wrap gap-4 text-sm items-center">
     <span class="box mod">module</span>
     <span class="w-20 seam"></span><span>seam</span>
@@ -44,7 +44,7 @@ article li { margin-left: 1.1rem; list-style: disc; }
       <tr><td class="p-2"><a class="underline" href="#c2">2. 數小節休止的「欄」</a></td><td class="p-2"><strong>已完成</strong></td><td class="p-2">原本約 15 處各自判斷，已集中到一處</td></tr>
       <tr><td class="p-2"><a class="underline" href="#c3">3. 全曲小節骨架的增刪</a></td><td class="p-2"><strong>已完成</strong></td><td class="p-2">原本曲尾增刪小節後，終止線會留在中間或消失，已修正</td></tr>
       <tr><td class="p-2"><a class="underline" href="#c4">4. 各檢視的版面設定</a></td><td class="p-2">Worth exploring</td><td class="p-2">加一項設定要動約 10 個檔案</td></tr>
-      <tr><td class="p-2"><a class="underline" href="#c5">5. 分譜與總譜的排版流程</a></td><td class="p-2">Worth exploring</td><td class="p-2">每項排版功能要接兩次</td></tr>
+      <tr><td class="p-2"><a class="underline" href="#c5">5. 分譜與總譜的排版流程</a></td><td class="p-2"><strong>已完成</strong></td><td class="p-2">原本每項排版功能要接兩次，已合成同一條流程</td></tr>
       <tr><td class="p-2"><a class="underline" href="#c6">6. 右鍵選單動作</a></td><td class="p-2">Worth exploring</td><td class="p-2">加一個動作要改 6～8 處</td></tr>
     </tbody>
   </table></div>
@@ -206,7 +206,8 @@ article li { margin-left: 1.1rem; list-style: disc; }
 
 <article id="c5" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
   <h2 class="text-2xl font-bold">5. 分譜改走總譜的排版流程</h2>
-  <div class="flex flex-wrap gap-2 text-xs"><span class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-semibold">Worth exploring</span><span class="px-2 py-1 rounded bg-slate-100">in-process</span></div>
+  <div class="flex flex-wrap gap-2 text-xs"><span class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-semibold">Worth exploring</span><span class="px-2 py-1 rounded bg-slate-100">in-process</span><span class="px-2 py-1 rounded bg-sky-100 text-sky-900 font-semibold">已完成</span></div>
+  <p class="text-sm text-slate-600">定案：分譜是只有一個分部的系統，由 <code>renderPartPagesSvg</code> 準備欄與頁首，其餘交給 <code>renderSystemPagesSvg</code>；沒有外層的分部群組，原有的屬性順序不變。拍數錯誤只傳一種格式。</p>
   <p class="font-mono text-sm text-slate-600">jianpu.ts（3,988 行）：3143–3341、3541–3576 · workspace.ts:623</p>
   <div class="grid md:grid-cols-2 gap-4">
     <div class="panel"><p class="label mb-2">Before · 兩條平行流程</p>
@@ -248,9 +249,9 @@ article li { margin-left: 1.1rem; list-style: disc; }
 
 <section id="top-recommendation" class="deep rounded-xl p-8 space-y-3">
   <p class="text-sm text-slate-300">Top recommendation</p>
-  <h2 class="text-2xl font-bold">候選 1、2、3 已完成</h2>
-  <p>已重現的錯誤都已修正；候選 4、5、6 是結構改善，有相關需求時再做。</p>
-  <p class="text-sm text-slate-300">建議順序：<s>1</s> → <s>3</s> → <s>2</s> → 其餘依需要。</p>
+  <h2 class="text-2xl font-bold">候選 1、2、3、5 已完成</h2>
+  <p>已重現的錯誤都已修正；候選 4、6 是結構改善，有相關需求時再做。</p>
+  <p class="text-sm text-slate-300">建議順序：<s>1</s> → <s>3</s> → <s>2</s> → <s>5</s> → 其餘依需要。</p>
 </section>
 
 <section class="text-sm text-slate-600 space-y-2">
