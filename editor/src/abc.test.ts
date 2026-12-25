@@ -2,6 +2,7 @@ import abcjs from 'abcjs';
 import { describe, expect, it } from 'vitest';
 import { projectToFullAbc } from './abc';
 import { abcToProject } from './abc-import';
+import { validatePartBeats } from './editor';
 import type { GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 
 function evNote(
@@ -606,5 +607,92 @@ describe('ABC 標準寫法：匯出再匯回', () => {
 			{ beat, bpm: 72 },
 			{ beat, bpm: 90 },
 		]);
+	});
+});
+
+describe('ABC 整小節休止 Z 與 X 的匯入', () => {
+	const load = (body: string): Promise<JianpuProject> =>
+		abcToProject(`X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=100\n${body}\n`);
+	/** 每小節各聲部的內容；數小節休止的開頭以 `R小節數` 標示。 */
+	const content = (project: JianpuProject, partIdx = 0): string[] =>
+		project.parts[partIdx]!.measures.map(
+			(m) =>
+				(m.multiRest ? `R${m.multiRest} ` : '') +
+				m.voices
+					.map((v) =>
+						v.events
+							.map((ev) => `${ev.pitches[0]?.step ?? 'r'}${ev.duration}${'.'.repeat(ev.dots)}`)
+							.join(' '),
+					)
+					.join(' & '),
+		);
+	const issues = (project: JianpuProject): number[] =>
+		project.parts.flatMap((part) =>
+			validatePartBeats(project.global.measures, part).map((issue) => issue.measureNo),
+		);
+
+	it.each(['Z', 'Z1', 'X', 'X1'])('%s 是一個整小節休止，長度依當時的拍號', async (rest) => {
+		const project = await load(
+			`K:C\nC4 | ${rest} | [M:3/4] ${rest} | [M:6/8] ${rest} | [M:5/4] ${rest} | [M:4/4] C4 |]`,
+		);
+		expect(content(project)).toEqual(['C1', 'r1', 'r2.', 'r2.', 'r1 r4', 'C1']);
+		expect(issues(project)).toEqual([]);
+	});
+
+	it('拍號只寫在另一個分部時，休止長度仍依全曲的拍號', async () => {
+		const project = await load('K:C\nV:1\nV:2\n[V:1] C4 | [M:3/4] C3 | C3 | C3 |]\n[V:2] C4 | Z | X | C3 |]');
+		expect(content(project, 1)).toEqual(['C1', 'r2.', 'r2.', 'C2.']);
+		expect(issues(project)).toEqual([]);
+	});
+
+	it('整小節休止上的和弦名稱與延長記號保留', async () => {
+		const project = await load('K:C\n"Am"Z | "F"!fermata!X |]');
+		expect(content(project)).toEqual(['r1', 'r1']);
+		const events = project.parts[0]!.measures.map((m) => m.voices[0]!.events[0]!);
+		expect(events.map((ev) => ev.chordName)).toEqual(['Am', 'F']);
+		expect(events[1]!.articulations).toEqual(['fermata']);
+	});
+
+	it.each(['Z', 'X'])('%s2 是兩小節的數小節休止，後面的小節不位移', async (rest) => {
+		const project = await load(
+			`K:C\nV:1\nV:2\n[V:1] C4 | C4 | [M:3/4] C3 | C3 |]\n[V:2] C4 | ${rest}2 | E3 |]`,
+		);
+		expect(content(project, 1)).toEqual(['C1', 'R2 r1', 'r2.', 'E2.']);
+		expect(issues(project)).toEqual([]);
+	});
+
+	it.each(['Z', 'X'])('另一聲部有音符時，第二聲部的 %s2 填成逐小節休止', async (rest) => {
+		const project = await load(
+			`%%score (1 2)\nK:C\nV:1\nV:2\n[V:1] C4 | [M:3/4] C3 | C3 |]\n[V:2] ${rest}2 | E3 |]`,
+		);
+		expect(content(project)).toEqual(['C1 & r1', 'C2. & r2.', 'C2. & E2.']);
+		expect(issues(project)).toEqual([]);
+	});
+
+	it('兩個聲部都休止時仍合併成數小節休止', async () => {
+		const project = await load('%%score (1 2)\nK:C\nV:1\nV:2\n[V:1] X2 | C4 |]\n[V:2] X2 | E4 |]');
+		expect(content(project)).toEqual(['R2 r1', 'r1', 'C1 & E1']);
+		expect(issues(project)).toEqual([]);
+	});
+
+	it('各聲部的數小節休止互相重疊時不遮住音符，匯出再匯回仍保留', async () => {
+		const project = await load('%%score (1 2)\nK:C\nV:1\nV:2\n[V:1] X2 | C4 | D4 |]\n[V:2] E4 | X2 | G4 |]');
+		const expected = ['r1 & E1', 'r1 & r1', 'C1 & r1', 'D1 & G1'];
+		expect(content(project)).toEqual(expected);
+		expect(content(await abcToProject(projectToFullAbc(project)))).toEqual(expected);
+	});
+
+	it('各聲部的休止長度不同時，每一小節都填滿', async () => {
+		const project = await load(
+			'%%score (1 2 3)\nK:C\nV:1\nV:2\nV:3\n[V:1] X2 | C4 |]\n[V:2] X3 |]\n[V:3] E4 | E4 | E4 |]',
+		);
+		expect(content(project)).toEqual(['r1 & r1 & E1', 'r1 & r1 & E1', 'C1 & r1 & E1']);
+		expect(issues(project)).toEqual([]);
+	});
+
+	it('休止前有倚音時，長度仍依當時的拍號', async () => {
+		const project = await load('K:C\nC4 | [M:3/4] {d}Z | {d}X |]');
+		expect(content(project)).toEqual(['C1', 'D8 r2.', 'D8 r2.']);
+		expect(issues(project)).toEqual([]);
 	});
 });

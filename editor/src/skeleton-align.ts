@@ -7,7 +7,7 @@ import type { GlobalMeasure, NoteEvent, Part, PartMeasure } from './types';
 const isRest = (ev: NoteEvent): boolean => ev.type === 'rest';
 
 /** 依拍號填滿一小節的休止符。 */
-function fullMeasureRests({ time }: GlobalMeasure): NoteEvent[] {
+export function fullMeasureRests({ time }: GlobalMeasure): NoteEvent[] {
 	const beats = (time[0] * 4) / time[1];
 	return (notateBeats(beats) ?? []).map(({ duration, dots }) => createRestEvent(duration, dots));
 }

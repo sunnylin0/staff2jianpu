@@ -1,7 +1,8 @@
 import { normalizeChordName } from './chord-name';
 import { groupImportedStaves } from './grand-staff';
 import { restLength } from './multi-rest';
-import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
+import { buildJianpuProject, createEmptyMeasure, createNoteEvent, createPart } from './project-builder';
+import { fullMeasureRests } from './skeleton-align';
 import { STEPS, keyAlter, wholeFractionToDuration } from './theory';
 import type {
 	BarLineLeft,
@@ -236,6 +237,7 @@ function refineHyphenatedLyrics(parts: Part[]): void {
 
 interface MeasureAccum {
 	events: NoteEvent[];
+	/** `Z`、`X` 休止的小節數；為 1 時 `events` 是時值待定的整小節休止。 */
 	multiRest: number | null;
 	key?: number;
 	time?: [number, number];
@@ -243,6 +245,17 @@ interface MeasureAccum {
 	barLeft: BarLineLeft;
 	barRight: BarLineRight;
 	volta: string | null;
+}
+
+/** 將單獨的 `Z`、`X` 換成符合該小節拍號的休止，保留倚音、和弦名稱與記號。 */
+function fitWholeMeasureRest({ events, multiRest }: MeasureAccum, measure: GlobalMeasure): NoteEvent[] {
+	if (multiRest !== 1 || events.filter((ev) => !ev.grace).length !== 1) return events;
+	return events.flatMap((ev) => {
+		if (ev.grace) return [ev];
+		return fullMeasureRests(measure).map((rest, i) =>
+			i === 0 ? { ...ev, duration: rest.duration, dots: rest.dots } : rest,
+		);
+	});
 }
 
 function applyBarType(barType: string | undefined, target: MeasureAccum): { nextBarLeft: BarLineLeft } {
@@ -358,10 +371,9 @@ function parseVoiceTimeline(
 		}
 		if (el.el_type !== 'note') continue;
 
-		if (el.rest?.type === 'multimeasure') {
-			const count = typeof el.rest.text === 'number' && el.rest.text > 1 ? el.rest.text : 1;
-			current.multiRest = count;
-			continue;
+		if (el.rest?.type === 'multimeasure' || el.rest?.type === 'invisible-multimeasure') {
+			current.multiRest = Math.max(1, Number(el.rest.text) || 1);
+			if (current.multiRest > 1) continue;
 		}
 
 		if (el.gracenotes && el.gracenotes.length > 0) {
@@ -447,6 +459,56 @@ function parseVoiceTimeline(
 		measures[0].time = [initTime[0], initTime[1]];
 	}
 	return measures;
+}
+
+/**
+ * 將一個分部的各聲部合併成小節。
+ *
+ * 所有聲部同時休止的範圍才成為數小節休止，並在任一聲部重新開始休止處分段；
+ * 其餘逐小節填休止，以免遮住其他聲部的音符。
+ */
+function mergeVoices(voices: MeasureAccum[][], globalMeasures: GlobalMeasure[]): PartMeasure[] {
+	const measures = globalMeasures.map(({ no }) => ({
+		...createEmptyMeasure(no),
+		voices: [] as PartMeasure['voices'],
+	}));
+	const setVoice = (idx: number, vIdx: number, events: NoteEvent[]): void => {
+		const target = measures[idx]!.voices;
+		while (target.length <= vIdx) target.push({ events: [] });
+		target[vIdx] = { events };
+	};
+
+	// 各聲部被數小節休止蓋住的小節；值為 true 表示休止從該小節開始
+	const covered = voices.map((voice, vIdx) => {
+		const rests = new Map<number, boolean>();
+		let idx = 0;
+		for (const m of voice) {
+			const span = restLength(m);
+			if (span === 1) setVoice(idx, vIdx, fitWholeMeasureRest(m, globalMeasures[idx]!));
+			for (let i = idx; span > 1 && i < idx + span; i++) {
+				setVoice(i, vIdx, fullMeasureRests(globalMeasures[i]!));
+				rests.set(i, i === idx);
+			}
+			idx += span;
+		}
+		return { rests, end: idx };
+	});
+
+	const spans: PartMeasure[][] = [];
+	let open = false;
+	measures.forEach((measure, idx) => {
+		const active = covered.filter(({ end }) => idx < end);
+		const allRest = active.length > 0 && active.every(({ rests }) => rests.has(idx));
+		if (allRest && open && !active.some(({ rests }) => rests.get(idx))) spans.at(-1)!.push(measure);
+		else if (allRest) spans.push([measure]);
+		open = allRest;
+	});
+	for (const span of spans.filter(({ length }) => length > 1)) {
+		span[0]!.multiRest = span.length;
+		for (const measure of span) measure.voices = measure.voices.slice(0, 1);
+	}
+	// 沒有任何聲部寫到的小節交由骨架對齊補齊
+	return measures.filter((measure) => measure.voices.length > 0);
 }
 
 /**
@@ -563,38 +625,14 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 	}
 
 	const parts: Part[] = partsTimelines.map((pt, pIdx) => {
-		const measureByNo = new Map<number, PartMeasure>();
-		for (let vIdx = 0; vIdx < pt.voices.length; vIdx++) {
-			const vMeasures = pt.voices[vIdx]!;
-			let no = 1;
-			for (const m of vMeasures) {
-				const span = restLength(m);
-				let pm = measureByNo.get(no);
-				if (!pm) {
-					pm = {
-						no,
-						multiRest: span > 1 ? span : null,
-						voices: [],
-						dynamics: [],
-						texts: [],
-					};
-					measureByNo.set(no, pm);
-				}
-				while (pm.voices.length <= vIdx) {
-					pm.voices.push({ events: [] });
-				}
-				pm.voices[vIdx] = { events: m.events };
-				no += span;
-			}
-		}
-
+		const measures = mergeVoices(pt.voices, globalMeasures);
 		const clef = abcClefToClef(pt.bucket.clef);
 		return createPart({
 			id: `part-${pIdx + 1}`,
 			name: pt.bucket.name,
 			octaveBase: clef === 'bass' ? 'C3' : 'C4',
 			clef,
-			measures: [...measureByNo.values()],
+			measures,
 		});
 	});
 
