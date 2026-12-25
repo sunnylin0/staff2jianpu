@@ -58,7 +58,7 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 - [x] [02](../.scratch/branch-review-fixes/issues/02-score-edit-covered-rests.md)：在總譜的數小節休止上編輯看得到結果。
 - [x] [03](../.scratch/branch-review-fixes/issues/03-minimum-spacing-across-voices.md)：寬度很窄時不同時刻的音仍前後分開。
 - [x] [04](../.scratch/branch-review-fixes/issues/04-abc-multi-voice-key-change.md)：多聲部樂譜在 ABC 行首換調後可以匯回。
-- [ ] [05](../.scratch/branch-review-fixes/issues/05-musicxml-staff-gaps.md)：MusicXML 兩行譜表的音符留在原本的拍點。
+- [x] [05](../.scratch/branch-review-fixes/issues/05-musicxml-staff-gaps.md)：MusicXML 兩行譜表的音符留在原本的拍點。
 
 ticket 沒寫的線索：
 

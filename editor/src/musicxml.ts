@@ -9,11 +9,13 @@ import {
 import { unzipSync } from 'fflate';
 import { groupImportedStaves } from './grand-staff';
 import { isMultiRest, measureColumns, restLength } from './multi-rest';
-import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
+import { buildJianpuProject, createNoteEvent, createPart, createRestEvent } from './project-builder';
 import { pairSlurs } from './slur-ids';
 import {
+	BEAT_EPSILON,
 	eventDurationTicks,
 	eventQuarterBeats,
+	notateBeats,
 	parseTempoBeat,
 	pitchToMidi,
 	resolveClef,
@@ -244,6 +246,8 @@ interface ParsedMeasureRecord {
 	barRight: BarLineRight;
 	volta: string | null;
 	multiRest: number | null;
+	/** 音符與休止實際寫到第幾拍（四分音符為 1）。 */
+	beats: number;
 	/** `(staffNum)` -> ordered `(voiceId -> events)` */
 	eventsByStaff: Map<number, Map<string, NoteEvent[]>>;
 	dynamicsByStaff: Map<number, DynamicEntry[]>;
@@ -287,6 +291,41 @@ function hasTieStart(noteNode: XmlNode): boolean {
 	return ties.some((node) => node.attrib['type'] === 'start');
 }
 
+/** 以休止填滿一段空拍；一般時值寫不出來時，沿用相鄰的連音，沒有時用三連音。 */
+function restsForGap(start: number, end: number, neighbor: TupletInfo | null, newId: string): NoteEvent[] {
+	const plain = notateBeats(end - start, start);
+	const written = plain?.reduce((sum, piece) => sum + piece.beats, 0) ?? 0;
+	// 連音的空拍不能以長度相近的一般休止代替
+	if (plain && Math.abs(written - (end - start)) < 1e-3)
+		return plain.map(({ duration, dots }) => createRestEvent(duration, dots));
+	const tuplet = neighbor ?? { id: newId, actual: 3, normal: 2 };
+	const pieces = notateBeats(((end - start) * tuplet.actual) / tuplet.normal, start) ?? [];
+	return pieces.map(({ duration, dots }) => ({ ...createRestEvent(duration, dots), tuplet }));
+}
+
+/** 將聲部在小節內空出的拍子補成休止，讓後面的音留在原本的拍點；`beats` 為小節實際的拍數。 */
+function fillVoiceGaps(
+	items: ReadonlyArray<{ start: number; end: number; event: NoteEvent }>,
+	beats: number,
+): NoteEvent[] {
+	const out: NoteEvent[] = [];
+	let reached = 0;
+	const fillTo = (beat: number, next?: NoteEvent): void => {
+		if (beat - reached > BEAT_EPSILON) {
+			const neighbor = out.at(-1)?.tuplet ?? next?.tuplet ?? null;
+			out.push(...restsForGap(reached, beat, neighbor, `gap${out.length}`));
+		}
+		reached = Math.max(reached, beat);
+	};
+	for (const { start, end, event } of items) {
+		fillTo(start, event);
+		out.push(event);
+		reached = Math.max(reached, end);
+	}
+	fillTo(beats);
+	return out;
+}
+
 function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartState): ParsedMeasureRecord {
 	const parsedNo = Number.parseInt(measureNode.attrib['number'] ?? '', 10);
 	const no = Number.isFinite(parsedNo) && parsedNo > 0 ? parsedNo : fallbackNo;
@@ -297,6 +336,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 		barRight: 'normal',
 		volta: null,
 		multiRest: null,
+		beats: 0,
 		eventsByStaff: new Map(),
 		dynamicsByStaff: new Map(),
 		textsByStaff: new Map(),
@@ -306,6 +346,8 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 		tick: number;
 		order: number;
 		event: NoteEvent;
+		/** 來源標示的長度；倚音為 0。 */
+		ticks: number;
 	}
 	interface VoiceBucket {
 		items: BucketItem[];
@@ -588,16 +630,26 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			pendingChordNames.delete(staffNum);
 		}
 
-		voiceBucket.items.push({ tick: noteStartTick, order: orderSeq++, event: ev });
+		voiceBucket.items.push({ tick: noteStartTick, order: orderSeq++, event: ev, ticks: isGrace ? 0 : ticks });
 	}
 
+	const allItems = [...staffVoiceBuckets.values()].flatMap((m) => [...m.values()].flatMap((b) => b.items));
+	const endTick = allItems.reduce((end, { tick, ticks }) => Math.max(end, tick + ticks), 0);
+	record.beats = endTick / state.divisions;
 	for (const [staffNum, buckets] of staffVoiceBuckets.entries()) {
 		const voiceMap = new Map<string, NoteEvent[]>();
 		for (const [voiceId, bucket] of buckets.entries()) {
 			bucket.items.sort((a, b) => a.tick - b.tick || a.order - b.order);
 			voiceMap.set(
 				voiceId,
-				bucket.items.map((it) => it.event),
+				fillVoiceGaps(
+					bucket.items.map(({ tick, ticks, event }) => ({
+						start: tick / state.divisions,
+						end: (tick + ticks) / state.divisions,
+						event,
+					})),
+					record.beats,
+				),
 			);
 		}
 		record.eventsByStaff.set(staffNum, voiceMap);
@@ -737,6 +789,8 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 				}));
 				// 若所有 voice 皆無事件，精簡為單一空 voice
 				const nonEmpty = voices.some((v) => v.events.length > 0);
+				// 音符都寫在另一行譜表時，這一行整小節休止
+				if (!nonEmpty && staffCount > 1 && m) voices[0]!.events = fillVoiceGaps([], m.beats);
 				const firstVoice = (nonEmpty ? voices : [voices[0]!])[0]!.events;
 				const anchorToEvent = <T extends { at: number }>(mark: T): T => ({
 					...mark,
