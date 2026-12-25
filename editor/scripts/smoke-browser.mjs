@@ -860,6 +860,27 @@ async function main() {
 					btn.click();
 					return enabled;
 				})()`);
+			// 調整後仍可設定手動換行，插入小節時只有那一行多一小節
+			const menuClick = (no, selector) =>
+				client.eval(`(() => {
+					document.querySelector('#canvas .measure-group[data-measure-no="${no}"]')
+						.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
+					document.querySelector('${selector}').click();
+				})()`);
+			await menuClick(8, '#ctx-sysbreak-btn');
+			const linesBroken = await lineCounts();
+			await menuClick(1, '[data-ctx-action="measureOp"][data-ctx-arg="insertAfter"]');
+			const linesInserted = await lineCounts();
+			for (let i = 0; i < 2; i += 1) {
+				await client.eval("document.getElementById('undo-btn').click()");
+			}
+			if (
+				linesBroken.slice(0, 4).join() !== '5,2,2,5' ||
+				linesInserted.slice(0, 4).join() !== '6,2,2,5' ||
+				(await lineCounts()).join() !== linesAdjusted.join()
+			) {
+				throw new Error(`調整後換行異常：${JSON.stringify({ linesAdjusted, linesBroken, linesInserted })}`);
+			}
 			const couldReset = await resetLines();
 			const linesReset = await lineCounts();
 			const canResetAgain = await resetLines();

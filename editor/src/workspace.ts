@@ -59,7 +59,7 @@ import {
 	type CrowdedLine,
 } from './jianpu';
 import { partViewIndices } from './grand-staff';
-import { moveLineStarts } from './line-starts';
+import { moveLineStarts, toggleLineStart } from './line-starts';
 import {
 	clearMeasuresCommand,
 	copyMeasures,
@@ -1369,7 +1369,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			partIdx: contextPartIdx,
 			measureNo: contextMeasureNo,
 			title: pm ? `第 ${pm.no} 小節` : '頁面錨定文字',
-			sysBreakLabel: pm && partsBreakingAt(project, pm.no).length > 0 ? '取消手動換行' : '設定手動換行',
+			sysBreakLabel: pm && hasLineBreakAt(project, pm.no) ? '取消手動換行' : '設定手動換行',
 			pageBreakLabel: pm && pm.pageBreak ? '取消手動換頁' : '設定手動換頁',
 			wholeEventLabel:
 				selection?.kind === 'pitch' && selection.wholeEvent
@@ -1405,15 +1405,33 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		return partViewIndices(proj, activePartIdx).map((idx) => proj.parts[idx]!);
 	}
 
+	/** 目前檢視每一行各欄的小節號。 */
+	const lineMeasureNos = (): number[][] => measureLines.map((line) => line.map(({ no }) => no));
+
+	/** 指定小節是否有可取消的換行；調整過每行小節數時，以目前的行首為準。 */
+	function hasLineBreakAt(proj: JianpuProject, measureNo: number): boolean {
+		if (!hasAdjustedLines(proj, widthScope())) return partsBreakingAt(proj, measureNo).length > 0;
+		return measureLines.slice(1).some((line) => line[0]?.no === measureNo);
+	}
+
+	/** 在調整過每行小節數的檢視設定或取消換行，只影響目前的總譜或分譜。 */
+	function toggleAdjustedBreak(measureNo: number): boolean {
+		if (!project) return false;
+		const startsPage = lineBreakParts(project).some((p) =>
+			p.measures.some((m) => m.no === measureNo && m.pageBreak),
+		);
+		const starts = startsPage ? null : toggleLineStart(lineMeasureNos(), measureNo);
+		if (starts) return mutate((proj) => setLineStartsCommand(proj, widthScope(), starts));
+		showStatus(startsPage ? '這一小節已因手動換頁而另起一行' : '第一小節本來就是行首');
+		return false;
+	}
+
 	/** 把選取小節所在行的第一小節移到前一行（`-1`），或最後一小節移到後一行（`1`）。 */
 	function moveSelectedLine(measureNo: number, dir: 1 | -1): boolean {
 		if (!project) return false;
 		const parts = lineBreakParts(project);
-		const starts = moveLineStarts(
-			measureLines.map((line) => line.map(({ no }) => no)),
-			measureNo,
-			dir,
-			(no) => parts.some((p) => p.measures.some((m) => m.no === no && m.pageBreak)),
+		const starts = moveLineStarts(lineMeasureNos(), measureNo, dir, (no) =>
+			parts.some((p) => p.measures.some((m) => m.no === no && m.pageBreak)),
 		);
 		if (starts) return mutate((proj) => setLineStartsCommand(proj, widthScope(), starts));
 		statusMessage = dir === -1 ? '這一行前面沒有可以移入的行' : '這一行只有一小節，而且後面沒有可以移入的行';
@@ -1507,6 +1525,9 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				const kind = action.type === 'toggleSysBreak' ? 'sysBreak' : 'pageBreak';
 				const pIdx = contextPartIdx;
 				const mNo = contextMeasureNo;
+				if (kind === 'sysBreak' && hasAdjustedLines(project, widthScope())) {
+					return finish(toggleAdjustedBreak(mNo));
+				}
 				return finish(
 					mutate((proj) => {
 						const p = proj.parts[pIdx];

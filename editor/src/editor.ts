@@ -10,7 +10,7 @@ import {
 	type InnerBarline,
 	type MeasureWidthFactors,
 } from './measure-widths';
-import type { LineStarts } from './line-starts';
+import { renumberLineStarts, type LineStarts } from './line-starts';
 import { splitRestsAround } from './measure-clipboard';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
@@ -1273,6 +1273,11 @@ function renumberMeasuresAndShiftRefs(
 	}
 	setScoreWidths(project, renumberFactors(project.layout.scoreMeasureWidths, shiftFrom));
 	for (const part of project.parts) setPartWidths(part, renumberFactors(part.measureWidths, shiftFrom));
+	const { layout, global } = project;
+	const moveStarts = (starts: LineStarts | undefined): LineStarts | undefined =>
+		renumberLineStarts(starts, shiftFrom, global.measures.length);
+	if (layout.scoreLineStarts) layout.scoreLineStarts = moveStarts(layout.scoreLineStarts);
+	for (const part of project.parts) if (part.lineStarts) part.lineStarts = moveStarts(part.lineStarts);
 
 	const nextTexts: JianpuProject['texts'] = [];
 	for (const t of project.texts ?? []) {

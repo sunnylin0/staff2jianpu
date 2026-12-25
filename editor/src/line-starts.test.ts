@@ -214,3 +214,142 @@ describe('用 Ctrl＋←／→ 調整每行小節數', () => {
 		expect(normalizeLineStarts({ 1: 5 })).toBeUndefined();
 	});
 });
+
+describe('調整後的手動換行、增刪與補小節', () => {
+	/** 總譜調整成 5、4、5、4、4、4。 */
+	function openAdjusted(project = littleStar()): Workspace {
+		const ws = open(project);
+		select(ws, 6);
+		move(ws, 'Left');
+		select(ws, 15);
+		move(ws, 'Left');
+		expect(lineCounts(ws)).toEqual([5, 4, 5, 4, 4, 4]);
+		return ws;
+	}
+	const menu = (ws: Workspace, measureNo: number) =>
+		ws.openContextMenu({ partIdx: ws.getSnapshot().activePartIdx, measureNo });
+	const toggle = (ws: Workspace, measureNo: number): boolean => {
+		menu(ws, measureNo);
+		return ws.executeContextAction({ type: 'toggleSysBreak' });
+	};
+	const measureOp = (ws: Workspace, measureNo: number, op: 'insertAfter' | 'delete'): boolean => {
+		menu(ws, measureNo);
+		return ws.executeContextAction({ type: 'measureOp', op });
+	};
+
+	it('新設的手動換行會生效，也可以取消；只影響目前的檢視', () => {
+		const ws = openAdjusted();
+		const marks = JSON.stringify(ws.getSnapshot().project!.parts);
+		expect(menu(ws, 8)?.sysBreakLabel).toBe('設定手動換行');
+		expect(toggle(ws, 8)).toBe(true);
+		expect(lineCounts(ws)).toEqual([5, 2, 2, 5, 4, 4, 4]);
+		expect(menu(ws, 8)?.sysBreakLabel).toBe('取消手動換行');
+		expect(toggle(ws, 8)).toBe(true);
+		expect(lineCounts(ws)).toEqual([5, 4, 5, 4, 4, 4]);
+		expect(JSON.stringify(ws.getSnapshot().project!.parts)).toBe(marks);
+		ws.undo();
+		expect(lineCounts(ws)).toEqual([5, 2, 2, 5, 4, 4, 4]);
+	});
+
+	it('第一小節與換頁處不能切換換行，也不留下復原紀錄', () => {
+		const project = littleStar();
+		project.parts[0]!.measures[14]!.pageBreak = true;
+		const ws = open(project);
+		select(ws, 6);
+		move(ws, 'Left');
+		const lines = lineCounts(ws);
+		for (const no of [1, 15]) expect(toggle(ws, no)).toBe(false);
+		expect(lineCounts(ws)).toEqual(lines);
+		ws.undo();
+		expect(ws.getSnapshot().canUndo).toBe(false);
+	});
+
+	it('原有的換行標記保留，還原自動換行後恢復', () => {
+		const project = littleStar();
+		project.parts[0]!.measures[6]!.manualBreak = true;
+		const original = lineCounts(open(structuredClone(project)));
+		const ws = open(project);
+		select(ws, 1);
+		move(ws, 'Right');
+		expect(lineCounts(ws)).not.toEqual(original);
+		toggle(ws, 3);
+		menu(ws, 1);
+		ws.executeContextAction({ type: 'resetLines' });
+		expect(lineCounts(ws)).toEqual(original);
+	});
+
+	it.each([
+		['insertAfter', 7, [5, 5, 5, 4, 4, 4]],
+		['insertAfter', 9, [5, 5, 5, 4, 4, 4]],
+		['insertAfter', 26, [5, 4, 5, 4, 4, 5]],
+		['delete', 7, [5, 3, 5, 4, 4, 4]],
+		['delete', 6, [5, 3, 5, 4, 4, 4]],
+		['delete', 1, [4, 4, 5, 4, 4, 4]],
+		['delete', 26, [5, 4, 5, 4, 4, 3]],
+	] as const)('%s 第 %i 小節後只有那一行改變', (op, no, expected) => {
+		const ws = openAdjusted();
+		expect(measureOp(ws, no, op)).toBe(true);
+		expect(lineCounts(ws)).toEqual(expected);
+		ws.undo();
+		expect(lineCounts(ws)).toEqual([5, 4, 5, 4, 4, 4]);
+	});
+
+	it('刪除某行唯一的小節後，該行消失，其他行不變', () => {
+		const ws = openAdjusted();
+		toggle(ws, 7);
+		expect(lineCounts(ws)).toEqual([5, 1, 3, 5, 4, 4, 4]);
+		measureOp(ws, 6, 'delete');
+		expect(lineCounts(ws)).toEqual([5, 3, 5, 4, 4, 4]);
+	});
+
+	it('在總譜增刪小節時，分譜的設定也跟著正確的小節', () => {
+		const ws = open(littleStar(), 'part');
+		select(ws, 6);
+		move(ws, 'Left');
+		const [first, second, third, ...rest] = lineCounts(ws);
+		ws.setViewMode('score');
+		measureOp(ws, 2, 'insertAfter');
+		ws.setViewMode('part');
+		expect(lineCounts(ws)).toEqual([first! + 1, second, third, ...rest]);
+	});
+
+	it('貼上時補在曲尾的小節，先補滿最後一行再另起新行', () => {
+		const ws = open();
+		select(ws, 23);
+		move(ws, 'Right');
+		// 最後兩行為 3、3
+		const lines = lineCounts(ws);
+		expect(lines).toEqual([4, 4, 4, 4, 4, 3, 3]);
+		select(ws, 6);
+		move(ws, 'Left');
+		expect(lineCounts(ws)).toEqual([5, 4, 4, 4, 4, 3, 2]);
+		select(ws, 1);
+		select(ws, 6, true);
+		ws.pressKey({ key: 'c', ctrlKey: true });
+		select(ws, 26);
+		ws.pressKey({ key: 'v', ctrlKey: true });
+		expect(lineCounts(ws)).toEqual([5, 4, 4, 4, 4, 3, 3, 3, 1]);
+		ws.undo();
+		expect(lineCounts(ws)).toEqual([5, 4, 4, 4, 4, 3, 2]);
+	});
+
+	it('分譜的曲尾是數小節休止時，補上的小節也依規則排列', () => {
+		const project = littleStar();
+		const [part] = project.parts;
+		for (const m of part!.measures.slice(22)) m.voices = [{ events: [] }];
+		part!.measures[22]!.multiRest = 4;
+		part!.lineStarts = [1, 5, 9, 13, 17, 21];
+		const ws = open(project, 'part');
+		expect(lineCounts(ws)).toEqual([4, 4, 4, 4, 4, 3]);
+		select(ws, 1);
+		select(ws, 3, true);
+		ws.pressKey({ key: 'c', ctrlKey: true });
+		// 在第二個分部補小節時，第一個分部接著休止，行數不變
+		ws.setActivePart(1);
+		select(ws, 26);
+		ws.pressKey({ key: 'v', ctrlKey: true });
+		ws.setActivePart(0);
+		expect(lineCounts(ws)).toEqual([4, 4, 4, 4, 4, 3]);
+		expect(ws.getSnapshot().measureBoxes.at(-1)).toMatchObject({ firstNo: 23, lastNo: 28 });
+	});
+});

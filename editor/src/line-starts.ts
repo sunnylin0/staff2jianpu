@@ -1,5 +1,8 @@
 /** 逐行小節數：在行與行之間移動小節，並以每行第一小節的小節號保存。 */
 
+import { partViewIndices, shareMeasures } from './grand-staff';
+import type { JianpuProject, Part } from './types';
+
 /** 由前到後每一行第一小節的小節號；沒有調整過時為 `undefined`。 */
 export type LineStarts = number[];
 
@@ -68,6 +71,88 @@ export function moveLineStarts(
 	});
 	const firstNo = (line: Line): number => line[0]!;
 	return [...lines.slice(0, from).map(firstNo), ...moved, ...lines.slice(to).map(firstNo)];
+}
+
+/** 切換指定小節是否為行首，其他行不變；已在曲首時回傳 `null`。 */
+export function toggleLineStart(lines: readonly Line[], measureNo: number): LineStarts | null {
+	const starts = lines.map((line) => line[0]!);
+	if (starts[0] === measureNo || !lines.some((line) => line.includes(measureNo))) return null;
+	return starts.includes(measureNo)
+		? starts.filter((no) => no !== measureNo)
+		: [...starts, measureNo].sort((a, b) => a - b);
+}
+
+/**
+ * 增刪小節後更新行首的小節號；`mapNo` 回傳 `null` 表示該小節已刪除。
+ *
+ * 行首小節刪除後由同一行的下一小節遞補，整行都刪除時該行消失。
+ */
+export function renumberLineStarts(
+	starts: LineStarts | undefined,
+	mapNo: (no: number) => number | null,
+	measureCount: number,
+): LineStarts | undefined {
+	if (!starts) return undefined;
+	const moved = starts.map((no) => mapNo(no) ?? no).filter((no) => no <= measureCount);
+	// 第一行永遠從曲首開始，在曲首插入小節時也一樣
+	return [...new Set([1, ...moved.slice(starts[0] === 1 ? 1 : 0)])];
+}
+
+/** 在曲尾補小節後逐一排入：最後一行先補到前一行的數量，滿了才另起新行。 */
+function appendToLines(
+	starts: LineStarts,
+	columns: readonly number[],
+	lastNo: number,
+	startsPage: (measureNo: number) => boolean,
+): LineStarts {
+	const counts: number[] = [];
+	const next = [...starts];
+	for (const no of columns) {
+		const [last, previous] = [counts.at(-1), counts.at(-2)];
+		const isAdded = no > lastNo;
+		const breaks = isAdded
+			? last === undefined || previous === undefined || last >= previous
+			: starts.includes(no) || startsPage(no);
+		if (breaks || last === undefined) {
+			counts.push(1);
+			if (isAdded) next.push(no);
+		} else counts[counts.length - 1] = last + 1;
+	}
+	return next;
+}
+
+/** 分譜中各欄的第一個小節號；合併顯示的數小節休止為一欄。 */
+function partColumns(project: JianpuProject, parts: readonly Part[]): number[] {
+	const { measures } = project.global;
+	if (parts.length > 1) return shareMeasures(measures, parts).map(({ globalMeasure }) => globalMeasure.no);
+	const spans = new Map(parts[0]!.measures.map((m) => [m.no, m.multiRest ?? 1]));
+	const columns: number[] = [];
+	for (let i = 0; i < measures.length;) {
+		const { no } = measures[i]!;
+		columns.push(no);
+		i += Math.max(1, spans.get(no) ?? 1);
+	}
+	return columns;
+}
+
+/** 曲尾補小節後，將新的小節排入總譜與各分譜已調整過的行；`lastNo` 為原本的最後一小節。 */
+export function extendLineStarts(project: JianpuProject, lastNo: number): void {
+	const startsPageIn =
+		(parts: readonly Part[]) =>
+		(no: number): boolean =>
+			parts.some((part) => part.measures.some((m) => m.no === no && m.pageBreak));
+	const { layout } = project;
+	if (layout.scoreLineStarts) {
+		const visible = project.parts.filter((part) => part.showInScore !== false);
+		const columns = project.global.measures.map((m) => m.no);
+		layout.scoreLineStarts = appendToLines(layout.scoreLineStarts, columns, lastNo, startsPageIn(visible));
+	}
+	project.parts.forEach((part, idx) => {
+		if (!part.lineStarts) return;
+		const parts = partViewIndices(project, idx).map((i) => project.parts[i]!);
+		const columns = partColumns(project, parts);
+		part.lineStarts = appendToLines(part.lineStarts, columns, lastNo, startsPageIn(parts));
+	});
 }
 
 /** 驗證專案檔中的行首小節號：移除無效與重複的值，並由小到大排列。 */
