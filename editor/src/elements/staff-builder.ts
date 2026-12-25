@@ -160,6 +160,8 @@ export interface StaffNoteExtent {
 	bottom: number;
 	/** 音符頭以外的符桿區段；沒有符桿時為 `null`。 */
 	stem: { x: number; top: number; bottom: number } | null;
+	/** 各音符頭的左右緣與中心高度，由低音到高音；休止符為空陣列。 */
+	heads: Array<{ left: number; right: number; y: number }>;
 }
 
 /** 連音數字的高度與左右寬度，單位分別為音級與像素。 */
@@ -213,6 +215,12 @@ function noteExtents(voice: AbcVoiceElement, yOf: (pitch: number) => number): St
 				top: yOf(Math.max(el.top ?? 0, ...spans.map((t) => t.high))),
 				bottom: yOf(Math.min(el.bottom ?? 0, ...spans.map((t) => t.low))),
 				stem: stem && { x: stem.x, top: yOf(stem.high), bottom: yOf(stem.low) },
+				heads:
+					el.type === 'note'
+						? [...el.heads]
+								.sort((a, b) => a.pitch - b.pitch)
+								.map((h) => ({ left: h.x, right: h.x + h.w, y: yOf(h.pitch) }))
+						: [],
 			};
 		});
 }

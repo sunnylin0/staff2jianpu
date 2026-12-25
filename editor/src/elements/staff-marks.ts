@@ -7,6 +7,8 @@ import { stackAbove, techniqueMetrics, textMarkWidth, type MarkBox } from './mar
 export interface StaffNoteBox extends MarkBox {
 	/** 可以畫震音斜線的符桿區段；沒有符桿時為 `null`。 */
 	stem: { x: number; top: number; bottom: number } | null;
+	/** 各音符頭，由低音到高音；休止符為空陣列。 */
+	heads: ReadonlyArray<{ left: number; right: number; y: number }>;
 }
 
 export interface StaffMarkInput {
@@ -76,20 +78,23 @@ export function placeStaffMarks(
 		noteSize,
 		articulationScale,
 		measureHeight,
+		arcs,
 	}: {
 		staffHeight: number;
 		noteSize: number;
 		articulationScale: number;
 		measureHeight: (event: NoteEvent) => number;
+		/** 弧線在譜表上下兩側占用的範圍，記號要往外讓開。 */
+		arcs: { above: readonly MarkBox[]; below: readonly MarkBox[] };
 	},
 ): { marks: PlacedStaffMarks[]; extent: { top: number; bottom: number } | null } {
 	const { size, rowHeight, gap } = techniqueMetrics(noteSize);
 	const markGap = (MARK_GAP * noteSize) / DEFAULT_NOTE_SIZE;
 	// 下方的記號以上下翻轉的座標計算，沿用同一套往上錯開的規則
-	const occupiedAbove = notes.map(({ box }) => ({ ...box }));
-	const occupiedBelow = notes.map(({ box }) => flip(box));
-	let top = Infinity;
-	let bottom = -Infinity;
+	const occupiedAbove: MarkBox[] = [...notes.map(({ box }) => ({ ...box })), ...arcs.above];
+	const occupiedBelow = [...notes.map(({ box }) => box), ...arcs.below].map(flip);
+	let top = Math.min(...arcs.above.map((box) => box.top));
+	let bottom = Math.max(...arcs.below.map((box) => box.bottom));
 
 	const marks = notes.map(({ box, ...note }): PlacedStaffMarks => {
 		const { event, centerX, voiceIndex } = note;
@@ -126,5 +131,6 @@ export function placeStaffMarks(
 			),
 		};
 	});
-	return { marks, extent: top < bottom ? { top, bottom } : null };
+	const hasExtent = Number.isFinite(top) || Number.isFinite(bottom);
+	return { marks, extent: hasExtent ? { top: Math.min(top, 0), bottom: Math.max(bottom, 0) } : null };
 }

@@ -27,6 +27,14 @@ import {
 	type StaffBox,
 	type StaffMeasure,
 } from './elements/staff-elements';
+import {
+	collectStaffArcs,
+	placeStaffArcs,
+	renderArcCurve,
+	type ArcSide,
+	type PlacedStaffArc,
+	type StaffArc,
+} from './elements/staff-arcs';
 import { placeStaffMarks, type PlacedStaffMarks, type StaffMarkInput } from './elements/staff-marks';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
 import {
@@ -124,6 +132,9 @@ interface StaffContext {
 	clef: Clef;
 	/** 相對於 abcjs 原尺寸的倍率。 */
 	scale: number;
+	arcs: StaffArc[];
+	/** 各弧線彎曲的方向；跨行時各行一致，須由前往後排版。 */
+	arcSides: Map<StaffArc, ArcSide>;
 }
 
 /** 五線譜大小相對於音符字級的倍率；未單獨調整時為 1。 */
@@ -214,6 +225,8 @@ interface StaffLineGraphic {
 	below: number;
 	/** 各小節的共用記號，以小節號為鍵；高度相對於最下面一線。 */
 	marks: ReadonlyMap<number, PlacedStaffMarks[]>;
+	/** 連結線與圓滑線；高度相對於最下面一線。 */
+	arcs: PlacedStaffArc[];
 }
 
 interface PlacedNoteMeta extends BeamMeta {
@@ -631,9 +644,10 @@ function layoutStaffLine(
 	styles: ResolvedStyles,
 	layout: ResolvedLayout,
 	geometry: LineGeometry,
-	{ builder, scale }: StaffContext,
+	context: StaffContext,
 	{ staffX, showTime, suppressLyrics }: { staffX: number; showTime: boolean; suppressLyrics: boolean },
 ): LineLayout {
+	const { builder, scale } = context;
 	const noteScale = styles.note.size / DEFAULT_NOTE_SIZE;
 	const toLocal = (x: number): number => (x - staffX) / scale;
 	let cursorX = geometry.contentX;
@@ -655,8 +669,9 @@ function layoutStaffLine(
 	});
 	const drawn = builder.drawStaffLine(placed, toLocal(cursorX), showTime);
 	const staffHeight = (drawn.bottomLineY - drawn.topLineY) * scale;
-	const { marks, extent } = layoutStaffMarks(slots, styles, staffHeight, placed, (voice, index) => {
-		const { left, right, top, bottom, stem } = drawn.noteExtents[voice]![index]!;
+	const line = { left: geometry.contentX, right: cursorX, staffHeight };
+	const { marks, arcs, extent } = layoutStaffMarks(slots, styles, line, context, placed, (voice, index) => {
+		const { left, right, top, bottom, stem, heads } = drawn.noteExtents[voice]![index]!;
 		const toY = (y: number): number => (y - drawn.bottomLineY) * scale;
 		return {
 			left: staffX + left * scale,
@@ -664,6 +679,11 @@ function layoutStaffLine(
 			top: toY(top),
 			bottom: toY(bottom),
 			stem: stem && { x: staffX + stem.x * scale, top: toY(stem.top), bottom: toY(stem.bottom) },
+			heads: heads.map((h) => ({
+				left: staffX + h.left * scale,
+				right: staffX + h.right * scale,
+				y: toY(h.y),
+			})),
 		};
 	});
 	const staff: StaffLineGraphic = {
@@ -673,6 +693,7 @@ function layoutStaffLine(
 		above: Math.max(drawn.topLineY * scale, extent ? -extent.top - staffHeight : 0),
 		below: Math.max((drawn.height - drawn.bottomLineY) * scale, extent?.bottom ?? 0),
 		marks,
+		arcs,
 	};
 
 	const textHeight = (sizes: number[], gap: number): number =>
@@ -721,18 +742,24 @@ function staffChordNameHeight(slots: readonly MeasureSlot[], size: number, noteS
 }
 
 /**
- * 決定一行五線譜各音符共用記號的位置。
+ * 決定一行五線譜的弧線與各音符共用記號的位置；弧線貼近音符，記號再往外讓開。
  *
+ * @param line 小節內容的左右緣與譜表高度
  * @param placed 各小節交給繪圖模組的位置，用來對應音符順序
  * @param boxOf 取得指定聲部第幾個音符在頁面上的範圍
  */
 function layoutStaffMarks(
 	slots: readonly MeasureSlot[],
 	st: ResolvedStyles,
-	staffHeight: number,
+	line: { left: number; right: number; staffHeight: number },
+	{ arcs, arcSides }: StaffContext,
 	placed: ReadonlyArray<{ noteXs: number[][] }>,
 	boxOf: (voice: number, index: number) => StaffMarkInput['box'],
-): { marks: Map<number, PlacedStaffMarks[]>; extent: { top: number; bottom: number } | null } {
+): {
+	marks: Map<number, PlacedStaffMarks[]>;
+	arcs: PlacedStaffArc[];
+	extent: { top: number; bottom: number } | null;
+} {
 	const notes: StaffMarkInput[] = [];
 	/** 各聲部目前的音符索引；沒有內容的聲部仍占一個看不見的休止符。 */
 	const cursors: number[] = [];
@@ -755,9 +782,22 @@ function layoutStaffMarks(
 			});
 		}
 	});
+	const polyphonic = new Set(
+		slots
+			.filter((slot) => slot.staff!.measure.voices.filter((events) => events.length > 0).length > 1)
+			.map((slot) => slot.globalMeasure.no),
+	);
+	const { placed: placedArcs, occupied } = placeStaffArcs(arcs, notes, {
+		...line,
+		firstNo: slots[0]!.globalMeasure.no,
+		lastNo: slots[slots.length - 1]!.globalMeasure.no,
+		isPolyphonic: (measureNo) => polyphonic.has(measureNo),
+		sides: arcSides,
+	});
 	const articulation = staffArticulationStyle(st);
 	const { marks, extent } = placeStaffMarks(notes, {
-		staffHeight,
+		staffHeight: line.staffHeight,
+		arcs: occupied,
 		noteSize: st.staff.size,
 		articulationScale: articulationScale(articulation),
 		measureHeight: (event) => -renderArticulationsAndTremolo(0, 0, event, articulation).topY,
@@ -768,7 +808,7 @@ function layoutStaffMarks(
 		if (list) list.push(mark);
 		else byMeasure.set(mark.measureNo, [mark]);
 	}
-	return { marks: byMeasure, extent };
+	return { marks: byMeasure, arcs: placedArcs, extent };
 }
 
 /** 一個小節（總譜為所有分部合併後）的斷行依據。 */
@@ -2372,6 +2412,31 @@ function renderStaffMarks(ctx: RenderMeasureSlotContext, marks: readonly PlacedS
 		.join('');
 }
 
+/** 繪製一行五線譜的連結線與圓滑線；選取方式與簡譜相同。 */
+function renderStaffArcs(
+	{ arcs, staffHeight }: StaffLineGraphic,
+	baselineY: number,
+	partIdx: number,
+	selected: EditorSelection | null,
+): string {
+	return arcs
+		.map(({ arc: { slurId, anchor }, curves }) => {
+			const target: EditorSelection =
+				slurId === null
+					? {
+							kind: 'tie',
+							partIdx,
+							measureNo: anchor.measureNo,
+							voiceIdx: anchor.voiceIndex,
+							eventIdx: anchor.eventIndex,
+						}
+					: { kind: 'slur', partIdx, slurId };
+			const paths = curves.map((curve) => renderArcCurve(curve, baselineY, staffHeight / 4)).join('');
+			return wrapSelectableGroup(paths, target, selected, { includePartAttr: true });
+		})
+		.join('');
+}
+
 /** 五線譜第一聲部各事件的中心；倚音沒有自己的拍點，取後面的主音。 */
 function staffEventCenters(slot: MeasureSlot): Map<number, number> {
 	const centers = new Map<number, number>();
@@ -2926,6 +2991,8 @@ function createStaffContext(part: Part, st: ResolvedStyles): StaffContext {
 		builder,
 		clef: part.clef ?? inferClef(part),
 		scale: (STAFF_BASE_SCALE * st.staff.size) / DEFAULT_NOTE_SIZE,
+		arcs: collectStaffArcs(part.measures),
+		arcSides: new Map(),
 	};
 }
 
@@ -3091,6 +3158,7 @@ export function renderPartPagesSvg(
 				cursorX += measureWidth;
 			}
 			finishRowTop(rowTop, noteScale);
+			if (line.staff) els.push(renderStaffArcs(line.staff, baselineY, partIndex, selected));
 
 			const measureNoSvg = renderMeasureNumberSvg({
 				layout: lyCfg,
@@ -3368,6 +3436,7 @@ function renderScorePartRow(params: {
 		cursorX += measureWidth;
 	}
 	finishRowTop(rowTop, st.note.size / DEFAULT_NOTE_SIZE);
+	if (line.staff) els.push(renderStaffArcs(line.staff, baselineY, partIndex, selected));
 
 	if (rIdx === 0) {
 		const measureNoSvg = renderMeasureNumberSvg({
