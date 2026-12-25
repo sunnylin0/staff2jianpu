@@ -1,90 +1,119 @@
-# Handoff：五線譜分部與拍點對齊（ticket 01–08 完成，下一張 10）
+# Handoff：五線譜分部、小節選取與格式匯出入
 
-- **日期**：2026-12-25
-- **分支**：`feat/staff-notation-beat-alignment`，最新功能提交 `81da515`，比 `main`（`f91be03`）多 15 個提交，**尚未推送或合併**。
-- **目前進度**：分譜已可切換成五線譜並輸出；總譜仍全部顯示簡譜。
-- **下一步**：建議做 [ticket 10](../.scratch/staff-notation-beat-alignment/issues/10-mixed-notation-score.md)（總譜混排）。使用者尚未指定下一張，**等他說「開始 NN」再動工**。
+- **更新日期**：2026-12-26
+- **分支**：`feat/staff-notation-beat-alignment`，最新程式提交 `fb3f39e`，比 `main` 多 43 個提交，**尚未推送或合併**。
+- **未提交**：無，也沒有進行到一半的程式。
+- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)的候選 1 與 MIDI 匯出修正已完成。
+- **下一步**：從「待辦事項」挑選，**等使用者指定再動工**。
+
+## 待辦事項
+
+### A. ABC、MusicXML 匯出入錯誤
+
+完整說明見[格式對照表](../docs/format-support.md)的「已知問題」。建議先做前三項，它們匯回本編輯器就會出錯。
+
+- [ ] ABC 斷奏匯出成 `!staccato!`，匯回後消失；標準寫法是 `.C`。
+- [ ] ABC 附點速度匯出成 `Q:1/4.=72`，匯回變成 ♩=100；標準寫法是 `Q:3/8=72`。
+- [ ] ABC 單獨的 `Z` 匯入成空小節，應為整小節休止；`Z2` 以上正常。
+- [ ] ABC 倚音和弦寫成 `{df}`，匯回拆成兩個倚音；標準寫法是 `{[df]}`，但匯入時也會拆開，兩邊都要改。
+- [ ] ABC 同小節不同八度的還原記號沒寫，例如 `^C2 c2`，其他軟體可能讀成升音。
+- [ ] ABC 某行只有第 2 段歌詞時，匯回變成第 1 段。（未重測）
+- [ ] ABC 雙小節線後接左反覆時寫成 `||:`，匯回後雙小節線消失。（未重測）
+- [ ] ABC 看不見的多小節休止 `X2` 匯入後時值錯亂。（未重測）
+- [ ] MusicXML 跨小節的連結線缺結束標記。
+- [ ] MusicXML 巢狀圓滑線的編號重複。
+- [ ] MusicXML 跳房缺結束標記。
+
+### B. 架構檢視的候選
+
+來源是[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)，共 6 個候選，建議順序為 3 → 2 → 其餘依需要。
+
+- [x] 候選 1：每個分部的小節都對齊全曲小節骨架（`2d9eeb0`）。修正 ABC、MusicXML 的數小節休止在編輯後音符錯位，以及合併小節數不同的分部；定案做法見報告的「實作結果」。
+- [x] 候選 1 討論時發現的 MIDI 匯出錯誤：漏掉和弦、連結線重複發音（`d9c5b5e`）。
+- [ ] 候選 3：全曲小節骨架只用一種方式增刪。目前在曲尾「後方插入小節」，終止線會留在倒數第二小節。
+- [ ] 候選 2：數小節休止的規則集中到一處。目前方向鍵會停在看不見的小節。
+- [ ] 候選 4：收攏總譜與分譜各自的版面設定。
+- [ ] 候選 5：分譜改走總譜的排版流程。
+- [ ] 候選 6：右鍵選單動作只宣告一次。
+
+### C. 其他
+
+- [ ] 在瀏覽器確認合併不同長度分部時的說明文字，以及合併後按 `Ctrl+Z` 還原。
+- [ ] 總譜的「取消手動換頁」只作用在點選的分部。
+- [ ] `pnpm run check` 的 600 dpi 輸出測試在這台電腦可能逾時。
+- [ ] 文件過時：ADR-0006 仍寫「尚未實作」；ADR-0002、0003 仍提到已移除的「五線譜檢視」；`設計規格.md` 的速度範例寫 `"beat": "quarter"`，程式用的是 `"4"`。
 
 ## 1. 先讀這些
 
 | 文件 | 用途 |
 | --- | --- |
-| [方案 0003](../docs/specs/0003-spacing-optimization-plan.md) | 決定、間距規則、專案檔欄位、各階段驗收條件 |
+| [AGENTS.md](../AGENTS.md)、[GLOSSARY.md](../GLOSSARY.md)、[CODING_STANDARDS.md](../CODING_STANDARDS.md) | 專案規則、命名與排版不變量 |
+| [格式對照表](../docs/format-support.md) | 專案檔、ABC、MusicXML 各能存什麼；做待辦 A 前必讀 |
+| [架構檢視報告](../docs/arch/architecture-review-20261225-225114.html) | 做待辦 B 前必讀 |
+| [規格 0003](../docs/specs/0003-spacing-optimization-plan.md)、[規格 0004](../docs/specs/0004-measure-selection-and-line-breaks.md) | 拍點間距與五線譜；小節選取、複製貼上與換行 |
 | [ADR-0006](../docs/adr/0006-abcjs-layout-with-own-beat-positions.md) | 為何用 abcjs 內部模組、x 由本專案計算 |
-| [tickets 01–18](../.scratch/staff-notation-beat-alignment/issues/) | 範圍、阻擋關係與驗收條件 |
-| [GLOSSARY.md](../GLOSSARY.md)、[CODING_STANDARDS.md](../CODING_STANDARDS.md) | 命名與排版不變量 |
 
-各張 ticket 的細節見提交訊息：`git log main..HEAD`。
+各項變更的細節見提交訊息：`git log main..HEAD`。
 
-## 2. Ticket 狀態
+## 2. 已定案的決定
 
-- **已完成**：01–08。
-- **現在可做**：09（譜號匯入匯出）、10（總譜混排）、11（附屬記號與大小設定）、17（拖動小節線）。
-- **等 10**：12（連結線與圓滑線）。
-- **等 10、11、12**：13（移除「五線譜檢視」）、14（五線譜點選編輯）。
-- **更後面**：15、16、18。
+- 專案**尚未發佈**，不需要相容舊存檔。
+- 分部的第 n 筆小節就是第 n 小節；數小節休止蓋住的小節也保存，並填整小節休止。
+- ABC 匯出的數小節休止**維持 `Z3`**，不分解成逐小節休止。
+- 手動「後方插入小節」與貼到曲尾補的小節是空白，會標紅提醒；合併分部補的小節是整小節休止。
+- 和弦名稱不影響間距，可拖動、靠左對齊音符、保留連續空白。
+- 內建範例會隨網站公開，使用者已同意。
 
-使用者另外要求、不在 tickets 內而已完成的：和弦名稱、力度新增與拖動、連音數字與括弧高度、範例選單、樂譜縮放、各自捲動。
-
-## 3. 五線譜分譜的程式結構
+## 3. 待辦會碰到的程式
 
 | 檔案 | 職責 |
 | --- | --- |
-| [staff-builder.ts](../editor/src/elements/staff-builder.ts) | 唯一接觸 abcjs 內部模組；量測小節占寬（`measureStaffMeasure`）、行首寬度（`measureStaffLead`）、畫整行（`drawStaffLine`） |
-| [staff-abc.ts](../editor/src/elements/staff-abc.ts) | 將小節轉成交給 abcjs 的 ABC，只含音高、時值、符槓與連音 |
-| [staff-elements.ts](../editor/src/elements/staff-elements.ts) | 不依賴 abcjs；`toStaffElements` 把簡譜元素換成五線譜占寬，拍點與權重不變 |
-| [staff-loader.ts](../editor/src/staff-loader.ts) | abcjs 的動態載入狀態 |
-| [jianpu.ts](../editor/src/jianpu.ts) | `layoutStaffLine` 排版一行；`renderMeasureSlotBody` 依 `ctx.staff` 決定畫法 |
+| [abc.ts](../editor/src/abc.ts)、[abc-import.ts](../editor/src/abc-import.ts) | ABC 匯出；經 abcjs 解析後匯入 |
+| [musicxml.ts](../editor/src/musicxml.ts) | MusicXML 匯出與匯入 |
+| [project-builder.ts](../editor/src/project-builder.ts) | 所有匯入格式都經過的 `buildJianpuProject`，在此對齊小節並整理圓滑線編號 |
+| [skeleton-align.ts](../editor/src/skeleton-align.ts) | 對齊全曲小節骨架、填補數小節休止 |
+| [editor.ts](../editor/src/editor.ts) | `insertMeasureCommand`、`deleteMeasureCommand` 等編輯指令 |
+| [measure-clipboard.ts](../editor/src/measure-clipboard.ts)、[multipart.ts](../editor/src/multipart.ts) | 貼到曲尾補小節、合併分部延長全曲；候選 3 要和插入小節合成同一種做法 |
 
-### 做 10 時會碰到的地方
-
-- `MeasureSlot.staff`、`signatureWidth` 與 `collectMeasureMetrics` 已能處理多個分部取最大值；`layoutMeasureBeats` 也接受多個分部。
-- 總譜目前一律走簡譜：`buildExpandedScoreSlots` 沒有傳入 `StaffContext`，`renderScorePartRow` 固定傳 `staff: null`。
-- `layoutStaffLine` 會自行呼叫 `layoutMeasureBeats([slot], …)`，混排時要改成使用所有分部共同算出的拍點。
-- 行首寬度目前只在 `renderPartPagesSvg` 以 `leadWidth` 傳給 `breakLines`；總譜要取所有分部的最大值，簡譜行跟著留白。
-- 五線譜行首的反覆記號畫在譜號之後，簡譜畫在左側小節線上；混排時兩者的 x 要一致。
-- 載入判斷要擴大：`workspace.ts` 的 `recomputePagesAndIssues` 與 `score-export.ts` 的 `exportGraphicBundle` 目前在總譜模式不載入 abcjs。
-- 介面提示「總譜目前一律顯示簡譜」（`editor/index.html` 的 `#notation-select`）與[使用說明.md](../使用說明.md)要同步修改。
-
-### abcjs 注意事項
+## 4. abcjs 注意事項
 
 - 必須先呼叫 `setStemHeight`，否則三連音與高度會是 `NaN`。
 - 第五線剛好在 y = 0 時，abcjs 的 `topLine` 會誤為第四線，因此由 `bottomLine` 反推。
 - 行首的 `[K:]`、`[M:]` 會併入譜號，量測小節時要在前面放一個空小節。
 - 小節線用看不見的 `[|]`，實際線條由本專案繪製，才能點選。
 - 占滿整小節的休止符（4/4 以內）一律輸出 `z8`，中途換拍號時才會顯示全休止符。
-- 大譜表的大括號要自行設定 `x`，否則路徑含 `NaN`；畫面尚未確認（ticket 15）。
+- 大譜表的大括號要自行設定 `x`，否則路徑含 `NaN`。
 - `export-mupdf.ts` 不讀取 `viewBox`，頁面座標要從 0 開始；`<g transform>` 的平移與縮放可正常輸出。
-
-## 4. 已知限制與未處理事項
-
-- **五線譜分譜**：不能點選音符；尚未顯示歌詞、和弦名稱、指法、倚音、演奏記號（11）與連線（12）；譜號只依音高判斷（09），「自動」不會選中音譜號。
-- **和弦名稱**：間距方案原本把它列為記號之一，後來依使用者要求**不影響間距**、可拖動、靠左對齊數字、保留連續空白。11 在五線譜上要沿用這些規則。
-- **力度與和弦名稱的拖動位置**不會匯出到 MusicXML；編輯器按 `3` 只能新增三連音。
-- **小星星範例**：人聲第 10、24 小節各少一拍，原檔就是如此。範例隨 `editor/public/samples/` 進版控，部署後會公開；使用者已於 2026-12-25 確認可以公開。
-- **GitHub Pages**：首次啟用須在 Settings → Pages 將 Source 設為 GitHub Actions。若 [ci.yml](../.github/workflows/ci.yml) 回報 `pnpm/action-setup` 缺少版本，可比照 [deploy.yml](../.github/workflows/deploy.yml) 補上。
 
 ## 5. 驗證方式
 
-`81da515` 的結果：前端 204 項測試、型別、lint、格式、建置與 E2E 全過。Python 在這個分支沒有改動，未重跑。
+`52bdde0` 之前的結果：前端 415 項測試、型別、lint、建置與瀏覽器 E2E 通過。
 
-- **互不相依的檢查同時跑**：`tsc`、`lint`＋`format:check`、`vitest`、`build` 後接 `test:e2e`。E2E 讀取 `dist/`，改動 `editor/` 後要先建置。
-- **確認簡譜輸出不變**：改排版前先複製一份 `editor/src` 到暫存區，再以隨機樂譜比對新舊版的 `renderPartPagesSvg` 與 `renderScorePagesSvg`。08 比對了 2,508 個版面，逐字相同。比對腳本在暫存區，未納入 repo，需要時重寫。
-- **目視確認**：以 `exportBundleWithMupdf` 輸出 PNG 來看；07、08 都是看圖才發現重疊問題。
-- `editor/src/__baselines__/` 的 SVG 基準只在刻意改變版面時更新，並說明原因。
+- **pre-commit**（`.githooks/pre-commit`）只對提交的 TypeScript／Python 檔做格式、lint 與型別檢查，**不跑測試**；提交前要自己跑測試，也不要略過 hook。
+- **測試逾時**：同時跑全部測試時，`encore-pdf`、`export-mupdf`（600 dpi）等可能因負載逾時。失敗時先單獨重跑該檔案，再判斷是不是真的錯誤。
+- **E2E**：讀取 `dist/`，改動 `editor/` 後先建置，再跑 `pnpm run test:e2e`。
+- **改動匯出入**：把樂譜匯出再匯回比對，並用「測試三」（數小節休止）、「測試四」（和弦與連結線）試編輯。
+- **改動排版**：先複製一份 `editor/src` 到暫存區，比對新舊版的 `renderPartPagesSvg` 與 `renderScorePagesSvg`；比對腳本未納入 repo。`editor/src/__baselines__/` 只在刻意改變版面時更新。
+- **lint 範圍**：用 `pnpm run lint`。直接執行 `eslint .` 會掃到 `.claude/worktrees/` 的副本而報錯。
 
-## 6. 與使用者合作的慣例
+## 6. 其他已知狀況
 
-- 一次做一張 ticket；做完回報但**不自行提交**，使用者說「commit」才提交。
-- Ticket 的提交標題以 `Ticket NN：` 開頭，訊息使用繁體中文。
-- 完成時把 ticket 的 `Status` 改為 `done` 並勾選驗收條件。
-- 介面有變動時，同步更新[使用說明.md](../使用說明.md)與[設計規格.md](../設計規格.md)。
+- 小星星人聲第 10、24 小節各少一拍，原檔就是如此。
+- 首次啟用 GitHub Pages，須在 Settings → Pages 將 Source 設為 GitHub Actions。若 [ci.yml](../.github/workflows/ci.yml) 回報 `pnpm/action-setup` 缺少版本，可比照 [deploy.yml](../.github/workflows/deploy.yml) 補上。
+
+## 7. 與使用者合作的慣例
+
+- 對話、文件、註解與提交訊息都用繁體中文，說明盡量白話。
+- 一次做一件事；做完回報但**不自行提交**，使用者說「commit」才提交。不相關的變更分開提交。
+- 使用 ticket 時，完成後把 `Status` 改為 `done` 並勾選驗收條件；完成待辦事項時也勾選上方清單。
+- 介面或格式有變動時，同步更新[使用說明.md](../使用說明.md)、[設計規格.md](../設計規格.md)與[格式對照表](../docs/format-support.md)。
 - 發現範圍外的問題先告知，由使用者決定是否處理。
+- 使用者要求討論設計時，先提問並附建議，確認後才動工。
 
-## 7. 建議使用的 skills
+## 8. 建議使用的 skills
 
-- `tdd`：先為混排對齊寫測試，再實作 10。
-- `codebase-design`：10 需要調整 `jianpu.ts` 中分譜與總譜共用的介面，動工前可先評估。
-- `code-review`：合併到 `main` 前，以 `main` 為基準檢查整個分支。
-- `diagnosing-bugs`：排版或 E2E 出現不易重現的問題時使用。
+- `tdd`：待辦 A 每一項都適合先寫「匯出再匯回」的失敗測試。
+- `grilling`、`codebase-design`：動工前和使用者確認候選 2–6 的設計。
 - `domain-modeling`：新增詞彙或 ADR 時使用。
+- `diagnosing-bugs`：排版或 E2E 出現不易重現的問題時使用。
+- `mp-code-review`：合併到 `main` 前，檢查整個分支。
