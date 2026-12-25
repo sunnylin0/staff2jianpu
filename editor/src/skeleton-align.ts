@@ -1,5 +1,5 @@
 /** 讓分部的小節與全曲小節骨架一一對應：第 n 筆就是第 n 小節，數小節休止蓋住的小節也保存。 */
-import { isMultiRest, restLength } from './multi-rest';
+import { isMultiRest, isSilent, restLength } from './multi-rest';
 import { createEmptyMeasure, createRestEvent } from './project-builder';
 import { BEAT_EPSILON, eventQuarterBeats, notateBeats } from './theory';
 import type { GlobalMeasure, NoteEvent, Part, PartMeasure } from './types';
@@ -38,6 +38,29 @@ export function fillRestSpans(part: Part, measures: readonly GlobalMeasure[]): v
 		});
 		start += covered.length - 1;
 	}
+}
+
+/**
+ * 拍號改變後，把原本滿拍的整小節休止換成新的長度；有音符、記號或原本就不足拍的小節不更動。
+ *
+ * @param previous 各小節改變前的拍號，以小節號為鍵；只含有改變的小節
+ */
+export function refillRests(
+	part: Part,
+	measures: readonly GlobalMeasure[],
+	previous: ReadonlyMap<number, GlobalMeasure['time']>,
+): void {
+	part.measures.forEach((measure, i) => {
+		const time = previous.get(measure.no);
+		if (!time || !isSilent(measure)) return;
+		const full = (time[0] * 4) / time[1];
+		const isFull = measure.voices.every(
+			({ events }) =>
+				Math.abs(events.reduce((sum, ev) => sum + eventQuarterBeats(ev), 0) - full) <= BEAT_EPSILON,
+		);
+		if (isFull) for (const voice of measure.voices) voice.events = fullMeasureRests(measures[i]!);
+	});
+	fillRestSpans(part, measures);
 }
 
 /** 依骨架補齊分部缺少的小節，填整小節休止。 */

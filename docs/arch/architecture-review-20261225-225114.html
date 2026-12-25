@@ -30,7 +30,7 @@ article li { margin-left: 1.1rem; list-style: disc; }
 
 <header class="space-y-4">
   <h1 class="text-4xl font-bold">staff2jianpu 架構檢視</h1>
-  <p class="text-slate-600">2026-12-25 · <code>d07cd97</code> · 範圍：最近 60 筆提交最常改動的 <code>editor/src/</code> · 2026-12-26 更新：候選 1、3 已完成</p>
+  <p class="text-slate-600">2026-12-25 · <code>d07cd97</code> · 範圍：最近 60 筆提交最常改動的 <code>editor/src/</code> · 2026-12-26 更新：候選 1、2、3 已完成</p>
   <div class="flex flex-wrap gap-4 text-sm items-center">
     <span class="box mod">module</span>
     <span class="w-20 seam"></span><span>seam</span>
@@ -41,7 +41,7 @@ article li { margin-left: 1.1rem; list-style: disc; }
     <thead class="bg-stone-100 text-left"><tr><th class="p-2">候選</th><th class="p-2">強度</th><th class="p-2">現在的代價</th></tr></thead>
     <tbody class="divide-y divide-slate-200">
       <tr><td class="p-2"><a class="underline" href="#c1">1. 分部小節對齊骨架</a></td><td class="p-2"><strong>已完成</strong></td><td class="p-2">原本編輯含休止的 ABC／MusicXML 會弄亂音符，已修正</td></tr>
-      <tr><td class="p-2"><a class="underline" href="#c2">2. 數小節休止的「欄」</a></td><td class="p-2">Strong</td><td class="p-2">約 15 處各自判斷，規則不一致</td></tr>
+      <tr><td class="p-2"><a class="underline" href="#c2">2. 數小節休止的「欄」</a></td><td class="p-2"><strong>已完成</strong></td><td class="p-2">原本約 15 處各自判斷，已集中到一處</td></tr>
       <tr><td class="p-2"><a class="underline" href="#c3">3. 全曲小節骨架的增刪</a></td><td class="p-2"><strong>已完成</strong></td><td class="p-2">原本曲尾增刪小節後，終止線會留在中間或消失，已修正</td></tr>
       <tr><td class="p-2"><a class="underline" href="#c4">4. 各檢視的版面設定</a></td><td class="p-2">Worth exploring</td><td class="p-2">加一項設定要動約 10 個檔案</td></tr>
       <tr><td class="p-2"><a class="underline" href="#c5">5. 分譜與總譜的排版流程</a></td><td class="p-2">Worth exploring</td><td class="p-2">每項排版功能要接兩次</td></tr>
@@ -133,6 +133,17 @@ article li { margin-left: 1.1rem; list-style: disc; }
   <p><strong>Problem：</strong>「哪些小節合併成一欄」是領域規則，卻沒有自己的 module；ticket 07 為此又多寫了一份。</p>
   <p><strong>Solution：</strong>以 <code>grand-staff.ts</code> 內部已有的休止涵蓋計算為起點，加深成所有呼叫端共用的 module。</p>
   <ul class="text-sm space-y-1"><li>Locality：休止規則只改一處</li><li>Leverage：一個 interface，約 15 處使用</li><li>方向鍵與播放的偏差一併消失</li></ul>
+  <div class="box bg-sky-50 border border-sky-300 space-y-2">
+    <p class="font-semibold">實作結果（2026-12-26）</p>
+    <ul class="space-y-1">
+      <li>新增 <code>multi-rest.ts</code>：存檔中的休止蓋住哪些小節，以及分譜要顯示成哪些欄。</li>
+      <li>討論時發現休止中間的拍號、反覆、段落標題在分譜完全不顯示，ABC 匯出也會漏掉；改為在標記處斷開，只影響顯示與匯出，不改存檔。</li>
+      <li>方向鍵：分譜跳過合併的休止，總譜逐小節停。播放游標涵蓋休止的每一小節。</li>
+      <li>曲尾為合併的休止時，分譜補上原本漏畫的終止線。</li>
+      <li>改拍號、調號延續到下一個原有的變更之前，並重填整小節休止。</li>
+      <li>「播放休止底下殘留的音符」在候選 1 之後不會再出現，因此聲音規則未改。</li>
+    </ul>
+  </div>
   <p class="text-sm text-slate-600">方向鍵停在看不見的小節、休止底下殘留音符仍排入播放，已由探查程式重現。MIDI 一項只讀過程式碼。</p>
 </article>
 
@@ -237,9 +248,9 @@ article li { margin-left: 1.1rem; list-style: disc; }
 
 <section id="top-recommendation" class="deep rounded-xl p-8 space-y-3">
   <p class="text-sm text-slate-300">Top recommendation</p>
-  <h2 class="text-2xl font-bold"><a class="underline" href="#c2">候選 1、3 已完成，下一項：候選 2，數小節休止的規則集中到一處</a></h2>
-  <p>候選 2 需要的小節對齊保證已經具備。它能修正方向鍵停在看不見的小節的錯誤。</p>
-  <p class="text-sm text-slate-300">建議順序：<s>1</s> → <s>3</s> → 2 → 其餘依需要。</p>
+  <h2 class="text-2xl font-bold">候選 1、2、3 已完成</h2>
+  <p>已重現的錯誤都已修正；候選 4、5、6 是結構改善，有相關需求時再做。</p>
+  <p class="text-sm text-slate-300">建議順序：<s>1</s> → <s>3</s> → <s>2</s> → 其餘依需要。</p>
 </section>
 
 <section class="text-sm text-slate-600 space-y-2">

@@ -1491,7 +1491,10 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			providedValue !== undefined ? providedValue : (host.promptText?.(title, defVal) ?? null);
 
 		if (field === 'time') {
-			const raw = ask('設定拍號（例如 4/4、3/4、6/8）：', `${gm.time[0]}/${gm.time[1]}`);
+			const raw = ask(
+				'設定拍號（例如 4/4、3/4、6/8），延續到下一個拍號變更：',
+				`${gm.time[0]}/${gm.time[1]}`,
+			);
 			if (!raw) return false;
 			const m = raw.trim().match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);
 			if (!m) return false;
@@ -1501,7 +1504,10 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			return mutate((proj) => setMeasureSkeletonCommand(proj, mNo, { time: [num, den] }));
 		}
 		if (field === 'key') {
-			const raw = ask('設定原譜調號升降記號數（-7..7，例如 C=0、G=1、F=-1）：', String(gm.key));
+			const raw = ask(
+				'設定原譜調號升降記號數（-7..7，例如 C=0、G=1、F=-1），延續到下一個調號變更：',
+				String(gm.key),
+			);
 			if (raw === null || raw.trim() === '') return false;
 			const k = Math.trunc(Number(raw));
 			if (!Number.isFinite(k) || k < -7 || k > 7) return false;

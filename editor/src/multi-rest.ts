@@ -29,7 +29,7 @@ const isPlainRest = (event: NoteEvent): boolean =>
 	event.type === 'rest' && !event.chordName && event.lyrics.length === 0 && event.articulations.length === 0;
 
 /** 小節沒有任何需要顯示的內容。 */
-const isSilent = (measure: PartMeasure): boolean =>
+export const isSilent = (measure: PartMeasure): boolean =>
 	measure.voices.every((voice) => voice.events.every(isPlainRest)) &&
 	measure.dynamics.length === 0 &&
 	measure.texts.length === 0;

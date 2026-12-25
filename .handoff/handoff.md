@@ -2,8 +2,8 @@
 
 - **更新日期**：2026-12-26
 - **分支**：`feat/staff-notation-beat-alignment`，最新提交見 `git log`，**尚未推送或合併**。
-- **未提交**：無，也沒有進行到一半的程式。
-- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)的候選 1、3 與 MIDI 匯出修正已完成。
+- **未提交**：沒有進行到一半的程式；其餘以 `git status` 為準。
+- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)的候選 1–3 與 MIDI 匯出修正已完成。
 - **下一步**：從「待辦事項」挑選，**等使用者指定再動工**。
 
 ## 待辦事項
@@ -26,12 +26,12 @@
 
 ### B. 架構檢視的候選
 
-來源是[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)，共 6 個候選，下一項建議為候選 2，其餘依需要。
+來源是[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)，共 6 個候選，前三個已完成，其餘依需要。
 
 - [x] 候選 1：每個分部的小節都對齊全曲小節骨架（`2d9eeb0`）。修正 ABC、MusicXML 的數小節休止在編輯後音符錯位，以及合併小節數不同的分部；定案做法見報告的「實作結果」。
 - [x] 候選 1 討論時發現的 MIDI 匯出錯誤：漏掉和弦、連結線重複發音（`d9c5b5e`）。
 - [x] 候選 3：全曲小節骨架只用一種方式增刪，集中在 `skeleton-edit.ts`。修正曲尾增刪小節與合併分部時終止線留在中間或消失、刪除小節弄丟速度與換頁；規則見規格 0004 第 6.3 節。
-- [ ] 候選 2：數小節休止的規則集中到一處。目前方向鍵會停在看不見的小節。
+- [x] 候選 2：數小節休止的規則集中到 `multi-rest.ts`。休止在拍號、反覆等標記處斷開（只影響顯示與匯出），並修正方向鍵、播放游標、曲尾終止線與 ABC 匯出；改拍號、調號會延續到下一個變更處，並重填整小節休止。
 - [ ] 候選 4：收攏總譜與分譜各自的版面設定。
 - [ ] 候選 5：分譜改走總譜的排版流程。
 - [ ] 候選 6：右鍵選單動作只宣告一次。
@@ -61,6 +61,7 @@
 - 分部的第 n 筆小節就是第 n 小節；數小節休止蓋住的小節也保存，並填整小節休止。
 - ABC 匯出的數小節休止**維持 `Z3`**，不分解成逐小節休止。
 - 手動「後方插入小節」與貼到曲尾補的小節是空白，會標紅提醒；合併分部補的小節是整小節休止。
+- 拍號、調號延續到下一個原有的變更之前；數小節休止的斷開只在顯示與匯出時計算，不改存檔。
 - 和弦名稱不影響間距，可拖動、靠左對齊音符、保留連續空白。
 - 內建範例會隨網站公開，使用者已同意。
 
@@ -71,7 +72,8 @@
 | [abc.ts](../editor/src/abc.ts)、[abc-import.ts](../editor/src/abc-import.ts) | ABC 匯出；經 abcjs 解析後匯入 |
 | [musicxml.ts](../editor/src/musicxml.ts) | MusicXML 匯出與匯入 |
 | [project-builder.ts](../editor/src/project-builder.ts) | 所有匯入格式都經過的 `buildJianpuProject`，在此對齊小節並整理圓滑線編號 |
-| [skeleton-align.ts](../editor/src/skeleton-align.ts) | 對齊全曲小節骨架、填補數小節休止 |
+| [skeleton-align.ts](../editor/src/skeleton-align.ts) | 對齊全曲小節骨架、填補數小節休止、改拍號後重填休止 |
+| [multi-rest.ts](../editor/src/multi-rest.ts) | 數小節休止蓋住哪些小節，以及分譜要顯示成哪些欄（`measureColumns`） |
 | [skeleton-edit.ts](../editor/src/skeleton-edit.ts) | 全曲小節骨架的增刪：插入、刪除、曲尾補小節，並重編以小節號記錄的資料 |
 | [editor.ts](../editor/src/editor.ts) | 其他編輯指令 |
 | [measure-clipboard.ts](../editor/src/measure-clipboard.ts)、[multipart.ts](../editor/src/multipart.ts) | 小節的複製貼上、合併分部；補小節與延長全曲都呼叫 `skeleton-edit.ts` |
@@ -88,7 +90,7 @@
 
 ## 5. 驗證方式
 
-`52bdde0` 之前的結果：前端 415 項測試、型別、lint、建置與瀏覽器 E2E 通過。
+候選 2 完成時（2026-12-26）的結果：前端 460 項測試、型別、lint、建置與瀏覽器 E2E 通過。
 
 - **pre-commit**（`.githooks/pre-commit`）只對提交的 TypeScript／Python 檔做格式、lint 與型別檢查，**不跑測試**；提交前要自己跑測試，也不要略過 hook。
 - **測試逾時**：同時跑全部測試時，`encore-pdf`、`export-mupdf`（600 dpi）等可能因負載逾時。失敗時先單獨重跑該檔案，再判斷是不是真的錯誤。
@@ -114,7 +116,7 @@
 ## 8. 建議使用的 skills
 
 - `tdd`：待辦 A 每一項都適合先寫「匯出再匯回」的失敗測試。
-- `grilling`、`codebase-design`：動工前和使用者確認候選 2、4–6 的設計。
+- `grilling`、`codebase-design`：動工前和使用者確認候選 4–6 的設計。
 - `domain-modeling`：新增詞彙或 ADR 時使用。
 - `diagnosing-bugs`：排版或 E2E 出現不易重現的問題時使用。
 - `mp-code-review`：合併到 `main` 前，檢查整個分支。

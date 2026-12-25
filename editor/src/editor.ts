@@ -16,6 +16,7 @@ import { splitRestsAround } from './measure-clipboard';
 import { isMultiRest, restLength, restSpans } from './multi-rest';
 import { removeSlurs } from './slur-ids';
 import { createNoteEvent, createRestEvent } from './project-builder';
+import { refillRests } from './skeleton-align';
 import { clampFinite, resolveLayout } from './styles';
 import {
 	STEPS,
@@ -1198,7 +1199,11 @@ export interface MeasureSkeletonPatch {
 	section?: string | null;
 }
 
-/** 更新全曲小節骨架屬性（拍號、原譜調號、速度、左右小節線、跳房與段落標題）。 */
+/**
+ * 更新全曲小節骨架屬性（拍號、原譜調號、速度、左右小節線、跳房與段落標題）。
+ *
+ * 拍號與調號延續到下一個原有的變更之前，其餘只改該小節。
+ */
 export function setMeasureSkeletonCommand(
 	project: JianpuProject,
 	measureNo: number,
@@ -1207,12 +1212,24 @@ export function setMeasureSkeletonCommand(
 	const gm = project.global.measures.find((m) => m.no === measureNo);
 	if (!gm) return false;
 	let changed = false;
-	if (patch.time && (gm.time[0] !== patch.time[0] || gm.time[1] !== patch.time[1])) {
-		gm.time = [patch.time[0], patch.time[1]];
+	const following = project.global.measures.slice(project.global.measures.indexOf(gm));
+	/** 從此小節到下一個原有的變更之前。 */
+	const untilChange = (isSame: (m: GlobalMeasure) => boolean): GlobalMeasure[] => {
+		const end = following.findIndex((m) => !isSame(m));
+		return end < 0 ? following : following.slice(0, end);
+	};
+	const { time: oldTime, key: oldKey } = gm;
+	if (patch.time && (oldTime[0] !== patch.time[0] || oldTime[1] !== patch.time[1])) {
+		const previous = new Map<number, GlobalMeasure['time']>();
+		for (const m of untilChange(({ time }) => time[0] === oldTime[0] && time[1] === oldTime[1])) {
+			previous.set(m.no, m.time);
+			m.time = [...patch.time];
+		}
+		for (const part of project.parts) refillRests(part, project.global.measures, previous);
 		changed = true;
 	}
-	if (patch.key !== undefined && gm.key !== patch.key) {
-		gm.key = patch.key;
+	if (patch.key !== undefined && oldKey !== patch.key) {
+		for (const m of untilChange(({ key }) => key === oldKey)) m.key = patch.key;
 		changed = true;
 	}
 	if (patch.tempo !== undefined) {
