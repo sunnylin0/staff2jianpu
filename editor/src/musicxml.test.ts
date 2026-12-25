@@ -4,6 +4,7 @@ import { projectToFullAbc } from './abc';
 import { abcToProject } from './abc-import';
 import { musicXmlBytesToProject, projectToMusicXml } from './musicxml';
 import { parseJianpuProjectJson } from './score-import';
+import { buildPlaybackTimeline } from './playback';
 import { pairSlurs } from './slur-ids';
 import type { GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 
@@ -682,5 +683,51 @@ describe('MusicXML 跳房的開始與結束', () => {
 		const xml = projectToMusicXml(project);
 		expect(barlines(xml)).toEqual([['-', `left: start 1, forward / ${repeatEnd('1')}`]]);
 		expect(skeleton(musicXmlBytesToProject(strToU8(xml)))).toEqual(skeleton(project));
+	});
+});
+
+describe('MusicXML 跳房的編號與數小節休止', () => {
+	const load = (body: string): Promise<JianpuProject> =>
+		abcToProject(`X:1\nT:t\nM:4/4\nL:1/1\nK:C\n${body}\n`);
+	const endings = (xml: string): string[] =>
+		[...xml.matchAll(/<measure number="(\d+)"[\s\S]*?<\/measure>/g)].flatMap(([measure, no]) =>
+			[...measure.matchAll(/<ending type="(\w+)" number="([^"]*)"(?:\/>|>([^<]*)<)/g)].map(
+				([, type, number, text]) => `${no} ${type} "${number}"${text ? ` ${text}` : ''}`,
+			),
+		);
+
+	it.each([
+		['1', '1', '1', ''],
+		['1,2', '1,2', '1,2', ''],
+		['1-3', '1,2,3', '1,2,3', ''],
+		['1.', '1', '1', ''],
+		['1-2, 4', '1,2,4', '1,2,4', ''],
+		['結尾', '', '結尾', ' 結尾'],
+	])('%s', async (volta, number, imported, text) => {
+		const project = await load('C | D :| E |]');
+		project.global.measures[1]!.volta = volta;
+		const xml = projectToMusicXml(project);
+		expect(endings(xml)).toEqual([`2 start "${number}"${text}`, `2 stop "${number}"`]);
+		const back = musicXmlBytesToProject(strToU8(xml));
+		expect(back.global.measures[1]!.volta).toBe(imported);
+		expect(buildPlaybackTimeline(back).measurePassOrder).toEqual(
+			buildPlaybackTimeline(project).measurePassOrder,
+		);
+	});
+
+	it.each([
+		['不封口時在休止的最後一小節結束', '|: C |[1 D :|[2 Z4 | F |', ['3 start "2"', '6 discontinue "2"']],
+		['遇到右反覆時在該小節結束', '|: C |[1 Z3 :|[2 F | G |', ['5 start "2"', '5 discontinue "2"']],
+	])('%s', async (_, body, last) => {
+		expect(endings(projectToMusicXml(await load(body))).slice(-2)).toEqual(last);
+	});
+
+	it('各分部休止長度不同時，結束標記仍一致', async () => {
+		const project = await load(
+			'%%score 1 2\nV:1\nV:2\n[V:1] |: C |[1 D :|[2 Z4 | F |\n[V:2] |: C |[1 D :|[2 E | F | G | A | B |',
+		);
+		const last = ['3 start "2"', '6 discontinue "2"'];
+		const parts = projectToMusicXml(project).match(/<part id[\s\S]*?<\/part>/g)!;
+		expect(parts.map((part) => endings(part).slice(-2))).toEqual([last, last]);
 	});
 });

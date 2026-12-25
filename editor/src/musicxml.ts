@@ -32,7 +32,7 @@ import type {
 	Part,
 	PartMeasure,
 } from './types';
-import { voltaSpans } from './volta';
+import { voltaPasses, voltaSpans } from './volta';
 
 type TupletInfo = NonNullable<NoteEvent['tuplet']>;
 type DynamicEntry = PartMeasure['dynamics'][number];
@@ -435,8 +435,8 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			const repeatNode = findChild(child, 'repeat');
 			const endingNode = findChild(child, 'ending');
 			if (endingNode?.attrib['type'] === 'start') {
-				const num = (endingNode.attrib['number'] ?? '').trim();
-				if (num) record.volta = num;
+				const volta = (endingNode.attrib['number'] ?? '').trim() || endingNode.text.trim();
+				if (volta) record.volta = volta;
 			}
 			if (repeatNode?.attrib['direction'] === 'forward' || loc === 'left') {
 				if (repeatNode?.attrib['direction'] === 'forward') record.barLeft = 'repeatStart';
@@ -878,6 +878,15 @@ function pairTies(events: ReadonlyArray<NoteEvent | null>): Map<NoteEvent, TieMa
 	return marks;
 }
 
+/** 跳房標記；`number` 只能是以逗號分隔的正整數，沒有數字時留空並在開始處寫出原文。 */
+function endingXml(type: 'start' | 'stop' | 'discontinue', volta: string): string {
+	const number = voltaPasses(volta).join(',');
+	const attributes = `type="${type}" number="${number}"`;
+	return number || type !== 'start'
+		? `<ending ${attributes}/>`
+		: `<ending ${attributes}>${escapeXml(volta)}</ending>`;
+}
+
 /** MusicXML 允許的圓滑線編號。 */
 const SLUR_NUMBERS = [1, 2, 3, 4, 5, 6];
 
@@ -1101,7 +1110,22 @@ export function projectToMusicXml(project: JianpuProject): string {
 	lines.push('  </part-list>');
 
 	const gms = project.global.measures;
-	const voltaEnds = new Map(voltaSpans(gms).map((span) => [span.end, span]));
+	/** 各分部匯出成數小節休止的開頭小節號與長度。 */
+	const partRestStarts = project.parts.map(
+		(part) =>
+			new Map(
+				measureColumns(gms, [part], false)
+					.filter(({ measures }) => isMultiRest(measures[0]))
+					.map(({ globalMeasure, measures }) => [globalMeasure.no, restLength(measures[0])]),
+			),
+	);
+	const voltaEnds = new Map(
+		voltaSpans(gms).map((span) => {
+			// 不封口的跳房從數小節休止開始時，延伸到休止結束，標記才不會落在休止中間
+			const rests = partRestStarts.map((starts) => starts.get(gms[span.start]!.no) ?? 1);
+			return [span.closed ? span.end : span.start + Math.max(...rests) - 1, span];
+		}),
+	);
 	project.parts.forEach((part, pIdx) => {
 		const id = `P${pIdx + 1}`;
 		const pmByNo = new Map<number, PartMeasure>(part.measures.map((pm) => [pm.no, pm]));
@@ -1110,12 +1134,7 @@ export function projectToMusicXml(project: JianpuProject): string {
 		let prevKey: number | null = null;
 		let prevTime: [number, number] | null = null;
 		let multiRestRemaining = 0;
-		const restStarts = new Map(
-			measureColumns(gms, [part], false)
-				.filter(({ measures }) => isMultiRest(measures[0]))
-				.map(({ globalMeasure, measures }) => [globalMeasure.no, restLength(measures[0])]),
-		);
-
+		const restStarts = partRestStarts[pIdx]!;
 		const restNos = new Set(
 			[...restStarts].flatMap(([no, span]) => Array.from({ length: span }, (_, i) => no + i)),
 		);
@@ -1171,7 +1190,7 @@ export function projectToMusicXml(project: JianpuProject): string {
 			if (gm.barLeft === 'repeatStart' || gm.volta) {
 				lines.push('      <barline location="left">');
 				// 規範的順序是先跳房、再反覆
-				if (gm.volta) lines.push(`        <ending type="start" number="${escapeXml(gm.volta)}"/>`);
+				if (gm.volta) lines.push(`        ${endingXml('start', gm.volta)}`);
 				if (gm.barLeft === 'repeatStart') lines.push('        <repeat direction="forward"/>');
 				lines.push('      </barline>');
 			}
@@ -1254,7 +1273,7 @@ export function projectToMusicXml(project: JianpuProject): string {
 				}
 				if (voltaEnd) {
 					const type = voltaEnd.closed ? 'stop' : 'discontinue';
-					lines.push(`        <ending type="${type}" number="${escapeXml(voltaEnd.volta)}"/>`);
+					lines.push(`        ${endingXml(type, voltaEnd.volta)}`);
 				}
 				if (gm.barRight === 'repeatEnd') lines.push('        <repeat direction="backward"/>');
 				lines.push('      </barline>');

@@ -51,7 +51,7 @@
 
 - [x] [01](../.scratch/volta-lyric-and-display-fixes/issues/01-playback-multi-measure-volta.md)：播放時多小節跳房的順序正確。
 - [x] [02](../.scratch/volta-lyric-and-display-fixes/issues/02-encore-pdf-multi-measure-volta.md)：Encore PDF 的多小節跳房只算一個（等 01 完成）。
-- [ ] [03](../.scratch/volta-lyric-and-display-fixes/issues/03-musicxml-volta-number-and-rest.md)：MusicXML 跳房編號與休止中的結束位置。
+- [x] [03](../.scratch/volta-lyric-and-display-fixes/issues/03-musicxml-volta-number-and-rest.md)：MusicXML 跳房編號與休止中的結束位置。
 - [ ] [04](../.scratch/volta-lyric-and-display-fixes/issues/04-abc-lyric-text-and-verses.md)：ABC 歌詞的特殊文字與段號。
 - [ ] [05](../.scratch/volta-lyric-and-display-fixes/issues/05-playback-tie-across-empty-measure.md)：播放時連結線不跨過空小節。
 - [ ] [06](../.scratch/volta-lyric-and-display-fixes/issues/06-staff-grace-chords.md)：五線譜畫出整個倚音和弦。
