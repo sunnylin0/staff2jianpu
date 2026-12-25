@@ -96,8 +96,8 @@
 
 | 項目 | 專案檔 `.json` | ABC 寫法 | MusicXML 寫法 | Encore `.enc` | 備註 |
 |---|---|---|---|---|---|
-| 連結線 | `"tieStart":true` | `C2- C2` 出✓ 入✓ | `<tie type="start"/>`、`<tied type="start"/>` 出✓ 入✓ | `[0x06]` 含 `0x01` 入✓ | MusicXML 跨小節時缺結束標記，見已知問題第 1 點 |
-| 圓滑線（可巢狀、跨小節） | `"slurStart":["s1"]`、`"slurEnd":["s1"]` | `(D2 E2)` 出✓ 入✓ | `<slur type="start" number="1"/>`、`type="stop"` 出✓ 入✓ | `0x50` 事件 `[0x05]`=`0x21`／`0x23`／`0x29`／`0x2B`／`0x30` 入✓（起訖音依水平位置推定） | MusicXML 巢狀時編號重複，見第 2 點 |
+| 連結線 | `"tieStart":true` | `C2- C2` 出✓ 入✓ | `<tie type="start"/>`、`<tied type="start"/>` 出✓ 入✓ | `[0x06]` 含 `0x01` 入✓ | MusicXML 在前後音高相同的每個音寫開始與結束（`type="stop"`）；後面沒有同音高的音時不寫。專案檔以整個和弦記錄連結線，匯入只有部分音相連的和弦時，其他同音高的音也會相連 |
+| 圓滑線（可巢狀、跨小節） | `"slurStart":["s1"]`、`"slurEnd":["s1"]` | `(D2 E2)` 出✓ 入✓ | `<slur type="start" number="1"/>`、`type="stop"` 出✓ 入✓ | `0x50` 事件 `[0x05]`=`0x21`／`0x23`／`0x29`／`0x2B`／`0x30` 入✓（起訖音依水平位置推定） | MusicXML 巢狀時編號重複，見第 1 點 |
 | 重音 | `"articulations":["accent"]` | `!accent!C2` 出✓ 入✓ | `<articulations><accent/></articulations>` 出✓ 入✓ | 符號編號 18、34、35 入✓ | |
 | 強音保持 | `["marcato"]` | `!marcato!C2` 出✓ 入✓ | `<strong-accent type="up"/>` 出✓ 入✓ | 符號編號 19、38、39 入✓ | `!marcato!` 不在 ABC 2.1 的符號清單（依標準） |
 | 斷奏 | `["staccato"]` | `.C2` 出✓ 入✓ | `<staccato/>` 出✓ 入✓ | 符號編號 29、36、37 入✓ | |
@@ -129,7 +129,7 @@
 | 終止線 | `"barRight":"final"` | `\|]` 出✓ 入✓ | `<bar-style>light-heavy</bar-style>` 出✓ 入✓ | `+0x0D`=`5` 入✓ | |
 | 左反覆 | `"barLeft":"repeatStart"` | `\|:` 出✓ 入✓ | `<repeat direction="forward"/>` 出✓ 入✓ | `+0x0C`=`2` 或 `6` 入✓ | |
 | 右反覆 | `"barRight":"repeatEnd"` | `:\|` 出✓ 入✓ | `<repeat direction="backward"/>` 出✓ 入✓ | `+0x0D`=`3`、`4`、`6` 入✓ | 左右相連時 ABC 寫 `:\|\|:`（依程式） |
-| 跳房 | `"volta":"1"`、`"1,2"` | `[1`、`[1,2` 出✓ 入✓ | `<ending type="start" number="1,2"/>` 出✓ 入✓ | `+0x0F` 低 4 位元=`1`–`8` 入✓；`1,2` 這類合併跳房讀不出 | MusicXML 沒有寫跳房結束，見第 3 點 |
+| 跳房 | `"volta":"1"`、`"1,2"` | `[1`、`[1,2` 出✓ 入✓ | `<ending type="start" number="1,2"/>` 出✓ 入✓ | `+0x0F` 低 4 位元=`1`–`8` 入✓；`1,2` 這類合併跳房讀不出 | MusicXML 沒有寫跳房結束，見第 2 點 |
 | D.C.、D.S.、Coda、Segno | ✗ 不能存（只能當文字） | `!D.C.!`、`!segno!`、`!coda!`：出✗ 入✗ | `<sound dacapo="yes"/>`、`<segno/>`、`<coda/>`：出✗ 入✗ | 入✗ | 依標準 |
 | 段落標題 | `"section":"一　桃花開"` | `P:A`：出✗ 入✗ | `<rehearsal>A</rehearsal>`：出✗ 入✗ | 入✗（打成文字時會變表情文字） | |
 
@@ -183,6 +183,5 @@
 
 以下是實測發現、目前尚未修正的行為。
 
-1. **MusicXML 跨小節的連結線只有開頭**：下一小節第一個音缺 `<tie type="stop"/>` 與 `<tied type="stop"/>`。本編輯器匯回不受影響，其他軟體可能畫不出或斷開。
-2. **MusicXML 巢狀圓滑線編號重複**：內外兩條都寫 `number="1"`。本編輯器匯回正確，其他軟體可能配錯。
-3. **MusicXML 跳房只有開始**，沒有 `<ending type="stop">`（依程式與匯出內容；未用其他軟體驗證）。
+1. **MusicXML 巢狀圓滑線編號重複**：內外兩條都寫 `number="1"`。本編輯器匯回正確，其他軟體可能配錯。
+2. **MusicXML 跳房只有開始**，沒有 `<ending type="stop">`（依程式與匯出內容；未用其他軟體驗證）。

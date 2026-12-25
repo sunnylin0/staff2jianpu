@@ -10,7 +10,7 @@ import { unzipSync } from 'fflate';
 import { groupImportedStaves } from './grand-staff';
 import { isMultiRest, measureColumns, restLength } from './multi-rest';
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
-import { eventDurationTicks, resolveClef, wholeFractionToDuration } from './theory';
+import { eventDurationTicks, pitchToMidi, resolveClef, wholeFractionToDuration } from './theory';
 import { childText, decodeXmlBytes, escapeXml, findChild, findChildren, parseXml, type XmlNode } from './xml';
 import type {
 	BarLineLeft,
@@ -271,6 +271,13 @@ function parseDirectionTempo(dirNode: XmlNode): { beat: string; bpm: number } | 
 	return null;
 }
 
+/** `<note>` 是否為連結線的起點；`<tie>` 與 `<tied>` 只有其中一種也算。 */
+function hasTieStart(noteNode: XmlNode): boolean {
+	const notations = findChild(noteNode, 'notations');
+	const ties = [...findChildren(noteNode, 'tie'), ...(notations ? findChildren(notations, 'tied') : [])];
+	return ties.some((node) => node.attrib['type'] === 'start');
+}
+
 function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartState): ParsedMeasureRecord {
 	const parsedNo = Number.parseInt(measureNode.attrib['number'] ?? '', 10);
 	const no = Number.isFinite(parsedNo) && parsedNo > 0 ? parsedNo : fallbackNo;
@@ -470,8 +477,10 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 
 		if (isChord && pitch) {
 			const list = voiceBucket.items;
-			if (list.length > 0) {
-				list[list.length - 1]!.event.pitches.push(pitch);
+			const chordEvent = list[list.length - 1]?.event;
+			if (chordEvent) {
+				chordEvent.pitches.push(pitch);
+				if (hasTieStart(child)) chordEvent.tieStart = true;
 			}
 			continue;
 		}
@@ -482,11 +491,6 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			cursorTicks += ticks;
 		}
 
-		let tieStart = false;
-		for (const tNode of findChildren(child, 'tie')) {
-			if (tNode.attrib['type'] === 'start') tieStart = true;
-		}
-
 		const slurStart: string[] = [];
 		const slurEnd: string[] = [];
 		const articulations: string[] = [];
@@ -495,9 +499,6 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 
 		const notations = findChild(child, 'notations');
 		if (notations) {
-			for (const td of findChildren(notations, 'tied')) {
-				if (td.attrib['type'] === 'start') tieStart = true;
-			}
 			for (const sl of findChildren(notations, 'slur')) {
 				const num = `s${sl.attrib['number'] ?? '1'}`;
 				if (sl.attrib['type'] === 'start') slurStart.push(num);
@@ -565,7 +566,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			dots,
 			tuplet,
 			grace: isGrace,
-			tieStart,
+			tieStart: hasTieStart(child),
 			slurStart,
 			slurEnd,
 			articulations,
@@ -831,11 +832,49 @@ function emitHarmonyXml(segment: string, offset: number): string[] {
 	return lines;
 }
 
+/** 一個事件中，連結線在哪些音（`pitches` 的索引）結束與開始。 */
+interface TieMarks {
+	stops: Set<number>;
+	starts: Set<number>;
+}
+
+/**
+ * 配對一個聲部的連結線，只有前後音高相同的音才標記。
+ *
+ * @param events 依序列出整個聲部的事件；`null` 為整小節休止，連結線到此中斷
+ */
+function pairTies(events: ReadonlyArray<NoteEvent | null>): Map<NoteEvent, TieMarks> {
+	const marks = new Map<NoteEvent, TieMarks>();
+	const marksOf = (ev: NoteEvent): TieMarks => {
+		const entry = marks.get(ev) ?? { stops: new Set(), starts: new Set() };
+		marks.set(ev, entry);
+		return entry;
+	};
+	events.forEach((from, i) => {
+		if (!from?.tieStart) return;
+		// 主音的連結線越過倚音，接到下一個主音
+		let next = i + 1;
+		while (!from.grace && events[next]?.grace) next += 1;
+		const to = events[next];
+		if (!to) return;
+		from.pitches.forEach((pitch, fromIdx) => {
+			// 已配對的音不重複使用，和弦內有兩個同音高的音時開始與結束才會成對
+			const toIdx = to.pitches.findIndex(
+				(target, i) => pitchToMidi(target) === pitchToMidi(pitch) && !marks.get(to)?.stops.has(i),
+			);
+			if (toIdx < 0) return;
+			marksOf(from).starts.add(fromIdx);
+			marksOf(to).stops.add(toIdx);
+		});
+	});
+	return marks;
+}
+
 function emitPitchNotesXml(
 	ev: NoteEvent,
 	voiceNum: number,
 	ticks: number,
-	tieStopActive: boolean,
+	ties: TieMarks | undefined,
 	tupletState: { activeId: string | null },
 	nextEv?: NoteEvent,
 ): string[] {
@@ -858,6 +897,7 @@ function emitPitchNotesXml(
 	const count = ev.type === 'rest' || ev.pitches.length === 0 ? 1 : ev.pitches.length;
 	for (let pIdx = 0; pIdx < count; pIdx++) {
 		const isChordNote = pIdx > 0;
+		const tieTypes = [ties?.stops.has(pIdx) && 'stop', ties?.starts.has(pIdx) && 'start'].filter(Boolean);
 		const pitch = ev.type === 'rest' ? undefined : ev.pitches[pIdx];
 		lines.push('<note>');
 		if (ev.grace) lines.push('  <grace/>');
@@ -874,8 +914,7 @@ function emitPitchNotesXml(
 		}
 
 		if (!ev.grace) lines.push(`  <duration>${Math.max(1, ticks)}</duration>`);
-		if (!isChordNote && tieStopActive && ev.type !== 'rest') lines.push('  <tie type="stop"/>');
-		if (!isChordNote && ev.tieStart) lines.push('  <tie type="start"/>');
+		for (const type of tieTypes) lines.push(`  <tie type="${type}"/>`);
 		lines.push(`  <voice>${voiceNum}</voice>`);
 		lines.push(`  <type>${xmlType}</type>`);
 		for (let d = 0; d < ev.dots; d++) lines.push('  <dot/>');
@@ -892,19 +931,18 @@ function emitPitchNotesXml(
 			.map((a) => (a === 'marcato' ? '<strong-accent type="up"/>' : `<${a}/>`));
 		const hasFermata = ev.articulations.includes('fermata');
 		const hasNotations =
-			!isChordNote &&
-			(ev.tieStart ||
-				(tieStopActive && ev.type !== 'rest') ||
-				ev.slurStart.length > 0 ||
-				ev.slurEnd.length > 0 ||
-				artTags.length > 0 ||
-				hasFermata ||
-				ev.tremolo > 0 ||
-				tupletBoundary !== null);
-		if (hasNotations) {
-			lines.push('  <notations>');
-			if (tieStopActive && ev.type !== 'rest') lines.push('    <tied type="stop"/>');
-			if (ev.tieStart) lines.push('    <tied type="start"/>');
+			ev.slurStart.length > 0 ||
+			ev.slurEnd.length > 0 ||
+			artTags.length > 0 ||
+			hasFermata ||
+			ev.tremolo > 0 ||
+			tupletBoundary !== null;
+		const tiedTags = tieTypes.map((type) => `    <tied type="${type}"/>`);
+		if (isChordNote && tiedTags.length > 0) {
+			// 和弦的其他音只標記連結線，其餘記號寫在第一個音
+			lines.push('  <notations>', ...tiedTags, '  </notations>');
+		} else if (!isChordNote && (hasNotations || tiedTags.length > 0)) {
+			lines.push('  <notations>', ...tiedTags);
 			for (let sIdx = 0; sIdx < ev.slurEnd.length; sIdx++) {
 				lines.push(`    <slur type="stop" number="${sIdx + 1}"/>`);
 			}
@@ -1008,6 +1046,19 @@ export function projectToMusicXml(project: JianpuProject): string {
 				.map(({ globalMeasure, measures }) => [globalMeasure.no, restLength(measures[0])]),
 		);
 
+		const restNos = new Set(
+			[...restStarts].flatMap(([no, span]) => Array.from({ length: span }, (_, i) => no + i)),
+		);
+		const voiceCount = Math.max(0, ...part.measures.map((pm) => pm.voices.length));
+		const voiceTies = Array.from({ length: voiceCount }, (_, vIdx) =>
+			pairTies(
+				gms.flatMap(({ no }) => {
+					const events = restNos.has(no) ? [] : (pmByNo.get(no)?.voices[vIdx]?.events ?? []);
+					return events.length > 0 ? events : [null];
+				}),
+			),
+		);
+
 		for (let mIdx = 0; mIdx < gms.length; mIdx++) {
 			const gm = gms[mIdx]!;
 			const pm = pmByNo.get(gm.no);
@@ -1085,7 +1136,6 @@ export function projectToMusicXml(project: JianpuProject): string {
 					if (events.length === 0) continue;
 					let voiceTicks = 0;
 					const tupletState: { activeId: string | null } = { activeId: null };
-					let prevTieStart = false;
 					for (let eIdx = 0; eIdx < events.length; eIdx++) {
 						const ev = events[eIdx]!;
 						const ticks = noteEventDurationTicks(ev);
@@ -1103,13 +1153,12 @@ export function projectToMusicXml(project: JianpuProject): string {
 							ev,
 							vIdx + 1,
 							ticks,
-							prevTieStart,
+							voiceTies[vIdx]!.get(ev),
 							tupletState,
 							events[eIdx + 1],
 						)) {
 							lines.push(`      ${nLine}`);
 						}
-						prevTieStart = ev.type !== 'rest' && ev.tieStart;
 					}
 					if (vIdx + 1 < voices.length && voices[vIdx + 1]!.events.length > 0 && voiceTicks > 0) {
 						lines.push(`      <backup><duration>${voiceTicks}</duration></backup>`);

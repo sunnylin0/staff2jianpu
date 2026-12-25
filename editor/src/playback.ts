@@ -1,6 +1,6 @@
 import { isMultiRest } from './multi-rest';
-import { eventQuarterBeats, tempoBeatQuarters } from './theory';
-import type { CanonicalPitch, GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
+import { eventQuarterBeats, pitchToMidi, tempoBeatQuarters } from './theory';
+import type { GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 
 export interface PlaybackOptions {
 	/** 指定一個或多個分部索引；為 null 或 undefined 時合奏全曲所有分部 */
@@ -34,20 +34,6 @@ export interface PlaybackTimeline {
 }
 
 export type PlayerState = 'stopped' | 'playing' | 'paused';
-
-const STEP_SEMITONES: Record<CanonicalPitch['step'], number> = {
-	C: 0,
-	D: 2,
-	E: 4,
-	F: 5,
-	G: 7,
-	A: 9,
-	B: 11,
-};
-
-function pitchToMidi(pitch: CanonicalPitch): number {
-	return (pitch.octave + 1) * 12 + STEP_SEMITONES[pitch.step] + pitch.alter;
-}
 
 function midiToFrequency(midi: number): number {
 	return 440 * Math.pow(2, (midi - 69) / 12);

@@ -376,3 +376,69 @@ describe('Ticket 08 — MusicXML 雙向匯出與匯入 (Seam 2)', () => {
 		expect(events[2]!.articulations).toEqual(['fermata']);
 	});
 });
+
+describe('MusicXML 連結線的開始與結束標記', () => {
+	const load = (body: string): Promise<JianpuProject> =>
+		abcToProject(`X:1\nT:t\nM:4/4\nL:1/4\nK:C\n${body}\n`);
+	const tags = (note: string, tag: 'tie' | 'tied'): string =>
+		(/type="stop"/.test((note.match(new RegExp(`<${tag} [^>]*>`, 'g')) ?? []).join()) ? '<' : '') +
+		(/type="start"/.test((note.match(new RegExp(`<${tag} [^>]*>`, 'g')) ?? []).join()) ? '>' : '');
+	/** 匯出檔中各分部每個音的標記：`<` 結束、`>` 開始；和弦的音以 `+` 相連，小節以 `|` 分隔。 */
+	const marks = (xml: string): string[] =>
+		[...xml.matchAll(/<part id[\s\S]*?<\/part>/g)].map(([part]) =>
+			[...part.matchAll(/<measure [\s\S]*?<\/measure>/g)]
+				.map(([measure]) =>
+					[...measure.matchAll(/<note>[\s\S]*?<\/note>/g)]
+						.map(([note]) => {
+							const tie = tags(note, 'tie');
+							expect(tags(note, 'tied')).toBe(tie);
+							const name = (/<step>(.)/.exec(note)?.[1] ?? 'r') + tie;
+							return note.includes('<chord/>') ? `+${name}` : ` ${name}`;
+						})
+						.join('')
+						.trim(),
+				)
+				.join(' | '),
+		);
+	const ties = (project: JianpuProject): boolean[] =>
+		project.parts.flatMap((part) =>
+			part.measures.flatMap((m) => m.voices.flatMap((v) => v.events.map((ev) => ev.tieStart))),
+		);
+
+	it.each([
+		['同一小節', 'C- C D2 |]', ['C> C< D']],
+		['跨小節', 'D3 C- | C D3 |]', ['D C> | C< D']],
+		['連續跨多個小節', 'C4- | C4- | C4 |]', ['C> | C<> | C<']],
+		['和弦的每個音', '[CEG]4- | [CEG]4 |]', ['C>+E>+G> | C<+E<+G<']],
+		['和弦中只有部分音高相同', '[CE]4- | [DE]4 |]', ['C+E> | D+E<']],
+		['和弦與單音', '[CE]2- E2- | [EG]4 |]', ['C+E> E<> | E<+G']],
+		['升降不同的音不相連', '[C^E]4- | [C=E]4 |]', ['C>+E | C<+E']],
+		['和弦內有兩個同音高的音', '[CC]4- | [CC]4 |]', ['C>+C> | C<+C<']],
+		['兩個同音高的音接到單音', '[CC]4- | C4 |]', ['C>+C | C<']],
+		['中間隔著倚音', 'C4- | {d}C4 |]', ['C> | D C<']],
+		['多分部', '%%score 1 2\nV:1\nV:2\n[V:1] C4- | C4 |]\n[V:2] E4 | E4 |]', ['C> | C<', 'E | E']],
+		[
+			'多聲部',
+			'%%score (1 2)\nV:1\nV:2\n[V:1] c4- | c4 | z4 |]\n[V:2] C4 | C4- | C4 |]',
+			['C> C | C< C> | r C<'],
+		],
+	])('%s', async (_, body, expected) => {
+		const project = await load(body);
+		const xml = projectToMusicXml(project);
+		expect(marks(xml)).toEqual(expected);
+		const back = musicXmlBytesToProject(strToU8(xml));
+		expect(ties(back)).toEqual(ties(project));
+		expect(marks(projectToMusicXml(back))).toEqual(expected);
+	});
+
+	it.each([
+		['後面是休止', 'C2- z2 | C4 |]', ['C r | C']],
+		['後面是數小節休止', 'C4- | Z2 | C4 |]', ['C | r | r | C']],
+		['後面的音高不同', 'C4- | D4 |]', ['C | D']],
+		['已到曲尾', 'C4- |]', ['C']],
+	])('%s時不留下沒有配對的標記', async (_, body, expected) => {
+		const project = await load(body);
+		project.parts[0]!.measures[0]!.voices[0]!.events[0]!.tieStart = true;
+		expect(marks(projectToMusicXml(project))).toEqual(expected);
+	});
+});

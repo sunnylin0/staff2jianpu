@@ -11,6 +11,11 @@ export const STEP_SEMITONES: Record<CanonicalPitch['step'], number> = {
 	B: 11,
 };
 
+/** 音高的 MIDI 編號，中央 C 為 60；拼法不同但同音高的音編號相同。 */
+export function pitchToMidi(pitch: CanonicalPitch): number {
+	return (pitch.octave + 1) * 12 + STEP_SEMITONES[pitch.step] + pitch.alter;
+}
+
 export const DURATION_QUARTER_BEATS: Record<DurationValue, number> = {
 	'1': 4,
 	'2': 2,
@@ -261,7 +266,7 @@ export function inferClef(part: Part): 'treble' | 'bass' {
 			for (const ev of v.events) {
 				if (ev.type === 'rest') continue;
 				for (const p of ev.pitches) {
-					sum += (p.octave + 1) * 12 + STEP_SEMITONES[p.step] + p.alter;
+					sum += pitchToMidi(p);
 					count += 1;
 				}
 			}

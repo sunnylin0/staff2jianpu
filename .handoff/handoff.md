@@ -18,7 +18,7 @@
 - [x] [04](../.scratch/abc-musicxml-round-trip-fixes/issues/04-abc-second-verse-only-lyrics.md)：ABC 只有第 2 段歌詞時保留段號。
 - [x] [05](../.scratch/abc-musicxml-round-trip-fixes/issues/05-abc-accidentals-across-octaves.md)：ABC 同小節不同八度補上升降或還原記號。
 - [x] [06](../.scratch/abc-musicxml-round-trip-fixes/issues/06-abc-grace-chords.md)：ABC 倚音和弦匯出再匯回仍是和弦。
-- [ ] [07](../.scratch/abc-musicxml-round-trip-fixes/issues/07-musicxml-cross-measure-ties.md)：MusicXML 跨小節的連結線補上結束標記。
+- [x] [07](../.scratch/abc-musicxml-round-trip-fixes/issues/07-musicxml-cross-measure-ties.md)：MusicXML 跨小節的連結線補上結束標記。
 - [ ] [08](../.scratch/abc-musicxml-round-trip-fixes/issues/08-musicxml-nested-slur-numbers.md)：MusicXML 巢狀圓滑線使用不同編號。
 - [ ] [09](../.scratch/abc-musicxml-round-trip-fixes/issues/09-musicxml-volta-endings.md)：MusicXML 跳房補上結束標記。
 - [x] [10](../.scratch/abc-musicxml-round-trip-fixes/issues/10-abc-parts-with-different-line-counts.md)：ABC 各分部行數不同時音符不跑到別的分部。
@@ -92,7 +92,7 @@
 
 ## 5. 驗證方式
 
-ticket 06 完成時（2026-12-26）的結果：前端 541 項測試、型別、lint、建置與瀏覽器 E2E 通過。
+ticket 07 完成時（2026-12-26）的結果：前端 557 項測試、型別、lint、建置與瀏覽器 E2E 通過。
 
 - **pre-commit**（`.githooks/pre-commit`）只對提交的 TypeScript／Python 檔做格式、lint 與型別檢查，**不跑測試**；提交前要自己跑測試，也不要略過 hook。
 - **測試逾時**：同時跑全部測試時，`encore-pdf`、`export-mupdf`（600 dpi）等可能因負載逾時。失敗時先單獨重跑該檔案，再判斷是不是真的錯誤。
