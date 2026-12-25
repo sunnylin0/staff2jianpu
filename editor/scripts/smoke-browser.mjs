@@ -626,6 +626,52 @@ async function main() {
 			}
 		}
 
+		// 3c-2a. 拖動行中的小節線：只移動這一條線、可一次復原，點選仍可選取；行尾的不能拖
+		const barlines = () =>
+			client.eval(`(() => {
+				const first = document.querySelector('#canvas .selectable[data-select-type="barline"][data-barline-side="right"]');
+				first.scrollIntoView({ block: 'center' });
+				const top = first.getBoundingClientRect().top;
+				return [...document.querySelectorAll('#canvas .selectable[data-select-type="barline"][data-barline-side="right"]')]
+					.map((el) => ({ el, r: el.querySelector('rect').getBoundingClientRect() }))
+					.filter(({ r }) => Math.abs(r.top - top) < 3)
+					.map(({ el, r }) => ({
+						x: r.left + r.width / 2,
+						y: r.top + r.height / 2,
+						selected: el.classList.contains('is-selected'),
+						draggable: el.classList.contains('is-draggable-x'),
+					}));
+			})()`);
+		const dragX = async (from, dx) => {
+			await mouse('mousePressed', from.x, from.y);
+			await mouse('mouseMoved', from.x + dx / 2, from.y);
+			await mouse('mouseMoved', from.x + dx, from.y);
+			await mouse('mouseReleased', from.x + dx, from.y);
+		};
+		const barsBefore = await barlines();
+		if (barsBefore.length < 3) throw new Error(`第一行的小節線不足：${barsBefore.length}`);
+		await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...barsBefore[0], button: 'none' });
+		if (!(await barlines())[0].draggable) throw new Error('行中小節線未顯示可拖動的游標');
+		await dragX(barsBefore[0], 12);
+		const barsAfter = await barlines();
+		const moved = barsAfter.map((bar, i) => bar.x - barsBefore[i].x);
+		if (Math.abs(moved[0] - 12) > 1 || moved.slice(1).some((dx) => Math.abs(dx) > 0.2)) {
+			throw new Error(`拖動小節線後的位移不符：${moved.map((dx) => dx.toFixed(1)).join(', ')}`);
+		}
+		await client.eval("document.getElementById('undo-btn').click()");
+		const barsUndone = await barlines();
+		if (barsUndone.some((bar, i) => Math.abs(bar.x - barsBefore[i].x) > 0.01)) {
+			throw new Error('復原後小節線未回到原位');
+		}
+		await dragX(barsUndone.at(-1), -20);
+		const barsEnd = await barlines();
+		if (barsEnd.some((bar, i) => Math.abs(bar.x - barsBefore[i].x) > 0.01)) {
+			throw new Error('行尾小節線不應可拖動');
+		}
+		await mouse('mousePressed', barsEnd[0].x, barsEnd[0].y);
+		await mouse('mouseReleased', barsEnd[0].x, barsEnd[0].y);
+		if (!(await barlines())[0].selected) throw new Error('點選小節線後未選取');
+
 		// 3c-2b. 雙擊和弦名稱直接修改，輸入框內可打多個空白
 		const chordAt = await markBox('[data-select-type="chordName"]');
 		for (const clickCount of [1, 2]) {

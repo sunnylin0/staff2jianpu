@@ -98,6 +98,8 @@ export interface Part {
 	notation?: Notation;
 	/** 五線譜使用的譜號；切換成五線譜時決定並保存。 */
 	clef?: Clef;
+	/** 分譜的小節寬度倍率，以小節號為鍵；未列出的小節為 1。 */
+	measureWidths?: Record<number, number>;
 }
 
 export type StyleCategoryKey =
@@ -147,6 +149,8 @@ export interface ProjectLayout {
 	measureNoEnclosure?: MeasureNoEnclosure;
 	measureNoOffset?: MeasureNoBaseOffsets;
 	lyricOffsets?: Record<string, Offset2D>;
+	/** 總譜的小節寬度倍率，以小節號為鍵；未列出的小節為 1。 */
+	scoreMeasureWidths?: Record<number, number>;
 }
 
 export interface StyleTemplate {

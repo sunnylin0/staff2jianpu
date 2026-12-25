@@ -427,6 +427,10 @@ button:hover {
   pointer-events: stroke;
 }
 
+.page-sheet svg .selectable.is-draggable-x {
+  cursor: ew-resize;
+}
+
 .page-sheet svg .selectable:hover {
   outline: 1.5px solid #2f6feb;
   outline-offset: 2px;

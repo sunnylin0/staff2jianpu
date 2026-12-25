@@ -56,6 +56,7 @@ import {
 	normalizeMeasureNoEnclosure,
 	normalizeMeasureNoPosition,
 	parseFiniteNumber,
+	replaceLayout,
 	resolveLayout,
 	resolveStyles,
 	saveStyleTemplateToStorage,
@@ -1083,7 +1084,7 @@ function commitLayoutChange(): void {
 		(proj) => {
 			const prev = resolveLayout(proj.layout);
 			const mode = lineBreakModeSelect.value;
-			proj.layout = resolveLayout({
+			const next = resolveLayout({
 				...prev,
 				paper: paperSizeSelect.value === 'A3' ? 'A3' : 'A4',
 				orientation: paperOrientationSelect.value === 'landscape' ? 'landscape' : 'portrait',
@@ -1102,7 +1103,8 @@ function commitLayoutChange(): void {
 				measureNoPosition: normalizeMeasureNoPosition(measureNoPositionSelect.value),
 				measureNoEnclosure: normalizeMeasureNoEnclosure(measureNoEnclosureSelect.value),
 			});
-			const clearSel = proj.layout.measureNoPosition === 'none' && snap().selection?.kind === 'measureNo';
+			replaceLayout(proj, next);
+			const clearSel = next.measureNoPosition === 'none' && snap().selection?.kind === 'measureNo';
 			if (clearSel) workspace.setSelection(null);
 			return true;
 		},
@@ -1746,7 +1748,16 @@ canvas.addEventListener('pointerdown', (e) => {
 	if (!hit || !svgEl) return;
 	const metrics = getSvgMetrics(svgEl);
 
-	if (hit.kind === 'measureNo') {
+	if (hit.kind === 'barline') {
+		const started = workspace.beginDrag({
+			target: hit,
+			startClientX: e.clientX,
+			startClientY: e.clientY,
+			scaleX: metrics.scaleX,
+			scaleY: metrics.scaleY,
+		});
+		if (started) e.preventDefault();
+	} else if (hit.kind === 'measureNo') {
 		const started = workspace.beginDrag({
 			target: {
 				kind: 'measureNo',
@@ -1796,6 +1807,14 @@ canvas.addEventListener('pointerdown', (e) => {
 		});
 		if (started) e.preventDefault();
 	}
+});
+
+// 只有行中的小節線能拖動，移到上面時才顯示左右箭頭
+canvas.addEventListener('pointerover', (e) => {
+	const el = (e.target as Element | null)?.closest('.selectable[data-select-type="barline"]');
+	if (!el) return;
+	const hit = decodeSelectionFromElement(el, activePartIndex());
+	el.classList.toggle('is-draggable-x', hit?.kind === 'barline' && workspace.canDragBarline(hit));
 });
 
 window.addEventListener('pointermove', (e) => {

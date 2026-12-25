@@ -1,5 +1,6 @@
 import { extractProjectsFromZipBytes, parseEmbeddedProjectFromSvg } from './embedded-project';
 import { parseEncToProject } from './enc';
+import { normalizeFactors } from './measure-widths';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import { runMupdfEmbeddedPdfImport, runMupdfPdfImport } from './mupdf-worker-client';
 import { DEFAULT_PROJECT_LAYOUT } from './project-builder';
@@ -96,10 +97,17 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 			}
 		: { ...DEFAULT_PROJECT_LAYOUT };
 
+	const scoreWidths = normalizeFactors(normalizedLayout.scoreMeasureWidths);
+	if (scoreWidths) normalizedLayout.scoreMeasureWidths = scoreWidths;
+	else delete normalizedLayout.scoreMeasureWidths;
+
 	const project = parsed as unknown as JianpuProject;
 	for (const part of project.parts) {
 		if (part.notation !== undefined && !NOTATIONS.has(part.notation)) delete part.notation;
 		if (part.clef !== undefined && !CLEFS.has(part.clef)) delete part.clef;
+		const widths = normalizeFactors(part.measureWidths);
+		if (widths) part.measureWidths = widths;
+		else delete part.measureWidths;
 	}
 	return {
 		...project,

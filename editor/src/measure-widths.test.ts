@@ -1,0 +1,266 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { setPartNotationCommand } from './editor';
+import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
+import type { MeasureLine } from './measure-widths';
+import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
+import { parseJianpuProjectJson } from './score-import';
+import { loadStaffBuilder } from './staff-loader';
+import { applyStyleTemplate, createStyleTemplate } from './styles';
+import type { JianpuProject, NoteEvent } from './types';
+import { createWorkspace, type BarlineSelection, type Workspace } from './workspace';
+
+const note = (step: 'C' | 'D' | 'E' | 'F' | 'G'): NoteEvent =>
+	createNoteEvent({ type: 'note', pitches: [{ step, octave: 4, alter: 0 }], duration: '4' });
+
+/** 兩個分部、八小節，每行固定四小節。 */
+function sample(): JianpuProject {
+	const nos = [1, 2, 3, 4, 5, 6, 7, 8];
+	const project = buildJianpuProject({
+		meta: { title: '寬度測試', composer: '', source: '', sourceApp: '' },
+		globalMeasures: nos.map((no) => ({
+			no,
+			time: [4, 4] as [number, number],
+			key: 0,
+			tempo: null,
+			barLeft: no === 3 ? ('repeatStart' as const) : ('normal' as const),
+			barRight: 'normal' as const,
+			volta: null,
+			section: null,
+		})),
+		parts: ['甲', '乙'].map((name) =>
+			createPart({
+				name,
+				measures: nos.map((no) => ({
+					no,
+					multiRest: null,
+					voices: [{ events: [note('C'), note('D'), note('E'), note('F')] }],
+					dynamics: [],
+					texts: [],
+				})),
+			}),
+		),
+	});
+	project.layout = { ...project.layout, lineBreakMode: 'fixed', barsPerLine: 4 };
+	return project;
+}
+
+function open(project = sample()): Workspace {
+	const ws = createWorkspace();
+	ws.loadProject(project);
+	return ws;
+}
+
+const svgOf = (ws: Workspace): string => ws.getSnapshot().pagesSvg.join('');
+const bar = (measureNo: number, side: 'left' | 'right' = 'right', partIdx = 0): BarlineSelection => ({
+	kind: 'barline',
+	partIdx,
+	measureNo,
+	side,
+});
+
+/** 各小節（依分部、小節順序）的左緣與寬度。 */
+function boxes(svg: string): Array<{ no: number; x: number; width: number }> {
+	return [
+		...svg.matchAll(
+			/class="measure-group[^"]*" data-measure-no="(\d+)"><rect x="([\d.]+)"[^>]*? width="([\d.]+)"/g,
+		),
+	].map((m) => ({ no: Number(m[1]), x: Number(m[2]), width: Number(m[3]) }));
+}
+
+/** 去掉指定小節的內容，用來確認其他小節完全沒變。 */
+const without = (svg: string, nos: number[]): string =>
+	svg
+		.split('<g class="measure-group')
+		.filter((chunk) => !nos.some((no) => chunk.startsWith(`" data-measure-no="${no}"`)))
+		.join('|');
+
+function lines(project: JianpuProject): MeasureLine[] {
+	let out: MeasureLine[] = [];
+	renderPartPagesSvg(project, 0, { onMeasureLines: (value) => (out = value) });
+	return out;
+}
+
+describe('Ticket 17 拖動小節線', () => {
+	beforeAll(async () => {
+		await loadStaffBuilder();
+	}, 30_000);
+
+	it('只改變左右兩個小節，其他小節與整行寬度不變', () => {
+		const ws = open();
+		const before = svgOf(ws);
+		expect(ws.commitDrag(bar(2), { dx: 15, dy: 40 })).toBe(true);
+		const after = svgOf(ws);
+		const [a, b] = [boxes(before), boxes(after)];
+		expect(b[1]!.width - a[1]!.width).toBeCloseTo(15, 0);
+		expect(b[2]!.width - a[2]!.width).toBeCloseTo(-15, 0);
+		expect(b[2]!.x + b[2]!.width).toBeCloseTo(a[2]!.x + a[2]!.width, 0);
+		expect(without(after, [2, 3])).toBe(without(before, [2, 3]));
+	});
+
+	it('行中反覆記號的左小節線等同前一小節的右小節線；行首與行尾不能拖', () => {
+		const right = open();
+		const left = open();
+		expect(right.commitDrag(bar(2), { dx: -10, dy: 0 })).toBe(true);
+		expect(left.commitDrag(bar(3, 'left'), { dx: -10, dy: 0 })).toBe(true);
+		expect(boxes(svgOf(left))).toEqual(boxes(svgOf(right)));
+
+		const ws = open();
+		for (const target of [bar(4), bar(8), bar(1, 'left'), bar(5, 'left')]) {
+			expect(ws.canDragBarline(target)).toBe(false);
+			expect(ws.commitDrag(target, { dx: 20, dy: 0 })).toBe(false);
+		}
+		expect(ws.canDragBarline(bar(5))).toBe(true);
+		expect(ws.getSnapshot().canUndo).toBe(false);
+	});
+
+	it.each([
+		[-9999, 0],
+		[9999, 1],
+	])('拖過頭（%d）時停在最小寬，預覽與結果一致', (dx, side) => {
+		const ws = open();
+		const before = boxes(svgOf(ws));
+		const [row] = lines(sample());
+		const limit = side === 0 ? row![1]!.min - row![1]!.width : row![2]!.width - row![2]!.min;
+		ws.beginDrag({ target: bar(2), startClientX: 0, startClientY: 0, scaleX: 1, scaleY: 1 });
+		const preview = ws.moveDrag(dx, 30);
+		expect(preview!.dxSvg).toBeCloseTo(limit, 5);
+		expect(preview!.dySvg).toBe(0);
+		expect(ws.endDrag(dx, 30)).toBe(true);
+		const after = boxes(svgOf(ws));
+		expect(after[2]!.x - before[2]!.x).toBeCloseTo(limit, 0);
+		// 已到底，不能再往同方向拖
+		expect(ws.commitDrag(bar(2), { dx, dy: 0 })).toBe(false);
+	});
+
+	it('縮到最窄時，增時線仍不碰到音符與小節線', () => {
+		const project = sample();
+		const half = createNoteEvent({
+			type: 'note',
+			pitches: [{ step: 'G', octave: 4, alter: 0 }],
+			duration: '2',
+		});
+		project.parts[0]!.measures[1]!.voices[0]!.events = [half, structuredClone(half)];
+		const ws = open(project);
+		expect(ws.commitDrag(bar(2), { dx: -9999, dy: 0 })).toBe(true);
+		const [, second] = svgOf(ws).split('<g class="measure-group').slice(1);
+		const digits = [...second!.matchAll(/<text x="([\d.]+)"[^>]*>5</g)].map((m) => Number(m[1]));
+		const dashes = [...second!.matchAll(/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="\2"/g)]
+			.map((m) => [Number(m[1]), Number(m[3])] as const)
+			.filter(([x1, x2]) => Math.abs(x2 - x1 - 7) < 0.2);
+		expect(digits).toHaveLength(2);
+		expect(dashes).toHaveLength(2);
+		const box = boxes(svgOf(ws))[1]!;
+		dashes.forEach(([x1, x2], i) => {
+			expect(x1 - digits[i]!).toBeGreaterThan(3);
+			expect((digits[i + 1] ?? box.x + box.width + 3) - x2).toBeGreaterThan(3);
+		});
+	});
+
+	it('總譜所有分部一起動，且與分譜分開保存', () => {
+		const project = sample();
+		setPartNotationCommand(project, 1, { notation: 'staff', clef: 'treble' });
+		const ws = open(project);
+		const partBefore = svgOf(ws);
+		ws.setViewMode('score');
+		expect(ws.commitDrag(bar(2, 'right', 1), { dx: 12, dy: 0 })).toBe(true);
+		const rows = svgOf(ws).split('<g class="score-part-row"').slice(1);
+		expect(boxes(rows[0]!)).toEqual(boxes(rows[1]!));
+		const saved = ws.getSnapshot().project!;
+		expect(Object.keys(saved.layout.scoreMeasureWidths!)).toEqual(['2', '3']);
+		expect(saved.parts.every((part) => part.measureWidths === undefined)).toBe(true);
+		ws.setViewMode('part');
+		expect(svgOf(ws)).toBe(partBefore);
+
+		ws.commitDrag(bar(1), { dx: 8, dy: 0 });
+		const next = ws.getSnapshot().project!;
+		expect(Object.keys(next.parts[0]!.measureWidths!)).toEqual(['1', '2']);
+		expect(next.parts[1]!.measureWidths).toBeUndefined();
+	});
+
+	it('一次拖動是一個復原步驟，復原與重做完全還原', () => {
+		const ws = open();
+		// 直接由專案重畫，不含選取標示
+		const drawn = (): string => renderPartPagesSvg(ws.getSnapshot().project!, 0).join('');
+		const before = drawn();
+		const projectBefore = structuredClone(ws.getSnapshot().project);
+		ws.beginDrag({ target: bar(2), startClientX: 0, startClientY: 0, scaleX: 0.5, scaleY: 0.5 });
+		for (const x of [6, 12, 18, 24]) ws.moveDrag(x, 0);
+		ws.endDrag(24, 0);
+		const after = drawn();
+		expect(after).not.toBe(before);
+		ws.undo();
+		expect(drawn()).toBe(before);
+		expect(ws.getSnapshot().project).toEqual(projectBefore);
+		expect(ws.getSnapshot().canUndo).toBe(false);
+		ws.redo();
+		expect(drawn()).toBe(after);
+	});
+
+	it('位移不超過門檻時視為點選，仍可選取小節線', () => {
+		const ws = open();
+		const before = svgOf(ws);
+		ws.beginDrag({ target: bar(2), startClientX: 0, startClientY: 0, scaleX: 1, scaleY: 1 });
+		expect(ws.moveDrag(3, 0)).toBeNull();
+		// 上下晃動不算拖動
+		expect(ws.moveDrag(3, 30)).toBeNull();
+		expect(ws.endDrag(3, 30)).toBe(false);
+		const sel = { kind: 'barline' as const, partIdx: 0, measureNo: 2, side: 'right' as const };
+		ws.click(sel);
+		expect(ws.getSnapshot().selection).toEqual(sel);
+		expect(boxes(svgOf(ws))).toEqual(boxes(before));
+	});
+
+	it('重新換行後沿用倍率並填滿整行；再拖動時只動左右兩個小節', () => {
+		const ws = open();
+		ws.commitDrag(bar(2), { dx: 25, dy: 0 });
+		const saved = ws.getSnapshot().project!;
+		const reflowed = structuredClone(saved);
+		reflowed.layout.barsPerLine = 2;
+		const [row] = lines(reflowed);
+		expect(row!.map((m) => m.no)).toEqual([1, 2]);
+		expect(row![1]!.width).toBeGreaterThan(row![0]!.width + 20);
+		const total = (items: MeasureLine): number => items.reduce((acc, m) => acc + m.width, 0);
+		expect(total(row!)).toBeCloseTo(total(lines(saved)[0]!), 3);
+
+		reflowed.layout.barsPerLine = 3;
+		const again = open(reflowed);
+		const before = svgOf(again);
+		expect(again.commitDrag(bar(1), { dx: 10, dy: 0 })).toBe(true);
+		expect(without(svgOf(again), [1, 2])).toBe(without(before, [1, 2]));
+	});
+
+	it('倍率隨專案檔保存；舊檔沒有欄位視為 1，無效值會移除', () => {
+		const project = sample();
+		const plain = renderPartPagesSvg(project, 0).join('');
+		const ws = open(project);
+		ws.commitDrag(bar(2), { dx: 20, dy: 0 });
+		const saved = ws.getSnapshot().project!;
+		const reopened = parseJianpuProjectJson(JSON.stringify(saved));
+		expect(reopened.version).toBe(1);
+		expect(renderPartPagesSvg(reopened, 0).join('')).toBe(renderPartPagesSvg(saved, 0).join(''));
+
+		const raw = sample() as unknown as {
+			parts: Array<Record<string, unknown>>;
+			layout: Record<string, unknown>;
+		};
+		raw.parts[0]!['measureWidths'] = { 1: 0, 2: -3, 3: 'x', foo: 2, 4: null };
+		raw.layout['scoreMeasureWidths'] = [1, 2];
+		const cleaned = parseJianpuProjectJson(JSON.stringify(raw));
+		expect(cleaned.parts[0]).not.toHaveProperty('measureWidths');
+		expect(cleaned.layout).not.toHaveProperty('scoreMeasureWidths');
+		expect(renderPartPagesSvg(cleaned, 0).join('')).toBe(plain);
+	});
+
+	it('套用樣式範本不會清掉或帶入總譜的小節寬度', () => {
+		const ws = open();
+		ws.setViewMode('score');
+		ws.commitDrag(bar(2), { dx: 20, dy: 0 });
+		const project = ws.getSnapshot().project!;
+		const widths = structuredClone(project.layout.scoreMeasureWidths);
+		const template = createStyleTemplate('範本', project.styles, project.layout);
+		expect(template.layout).not.toHaveProperty('scoreMeasureWidths');
+		applyStyleTemplate(project, template);
+		expect(project.layout.scoreMeasureWidths).toEqual(widths);
+		expect(renderScorePagesSvg(project).join('')).not.toContain('NaN');
+	});
+});

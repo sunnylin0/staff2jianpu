@@ -8,6 +8,7 @@ import {
 	insertMeasureCommand,
 	insertNoteAfterCommand,
 	moveAnchoredTextCommand,
+	moveBarlineCommand,
 	moveLyricAnchorCommand,
 	moveMarkCommand,
 	moveLyricVerseOffsetCommand,
@@ -51,6 +52,7 @@ import {
 	renderScorePagesSvg,
 	type CrowdedLine,
 } from './jianpu';
+import { clampBarlineShift, findInnerBarline, type InnerBarline, type MeasureLine } from './measure-widths';
 import {
 	buildPlaybackTimeline,
 	type PlaybackCursorSlice,
@@ -99,7 +101,11 @@ export interface InsertTextPlacement {
 /** 可直接拖動的記號：和弦名稱與力度。 */
 export type MarkSelection = Extract<EditorSelection, { kind: 'chordName' | 'text' }>;
 
+/** 可拖動調整小節寬度的小節線。 */
+export type BarlineSelection = Extract<EditorSelection, { kind: 'barline' }>;
+
 export type DragTargetSpec =
+	| BarlineSelection
 	| { kind: 'measureNo'; mode: 'anchor' | 'base'; partIdx: number; measureNo: number }
 	| {
 			kind: 'lyric';
@@ -277,6 +283,8 @@ export interface Workspace {
 		options?: { shift?: boolean; place?: InsertTextPlacement },
 	): { selection: EditorSelection | null; insertedText: boolean };
 	doubleClick(hit: EditorSelection | null): InlineEditState | null;
+	/** 小節線是否可拖動；行首與行尾的不行。 */
+	canDragBarline(sel: BarlineSelection): boolean;
 	beginDrag(input: DragStartInput): boolean;
 	moveDrag(clientX: number, clientY: number): DragPreview | null;
 	endDrag(clientX: number, clientY: number): boolean;
@@ -314,6 +322,8 @@ type InternalDragState = DragStartInput & {
 	origY: number;
 	anchorType: 'measure' | 'page';
 	previewSelector: string;
+	/** 拖動小節線時，開始拖動當下的左右兩個小節。 */
+	barline?: InnerBarline;
 	moved: boolean;
 };
 
@@ -448,6 +458,11 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	const onCrowdedLines = (lines: CrowdedLine[]): void => {
 		crowdedLines = lines;
 	};
+	/** 目前檢視每一行各小節的寬度。 */
+	let measureLines: MeasureLine[] = [];
+	const onMeasureLines = (lines: MeasureLine[]): void => {
+		measureLines = lines;
+	};
 	let insertTextMode = false;
 	let dragState: InternalDragState | null = null;
 	let dragPreview: DragPreview | null = null;
@@ -527,6 +542,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 
 	function recomputePagesAndIssues(): void {
 		crowdedLines = [];
+		measureLines = [];
 		if (!project) {
 			pagesSvg = [];
 			beatIssues = [];
@@ -554,6 +570,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				selected: selection,
 				invalidMeasuresByPart: invalidByPart,
 				onCrowdedLines,
+				onMeasureLines,
 			});
 		} else {
 			const part = project.parts[activePartIdx];
@@ -572,6 +589,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				selected: selection,
 				invalidMeasures,
 				onCrowdedLines,
+				onMeasureLines,
 			});
 		}
 		beatIssues = nextIssues;
@@ -920,7 +938,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	const rowPrefix = (partIdx: number): string =>
 		viewMode === 'score' ? `.score-part-row[data-part-idx="${partIdx}"] ` : '';
 
-	function computeDragPreviewSelector(target: DragTargetSpec): string {
+	function computeDragPreviewSelector(target: Exclude<DragTargetSpec, BarlineSelection>): string {
 		if (target.kind === 'measureNo') {
 			if (target.mode === 'base') return '.selectable[data-select-type="measureNo"]';
 			return selectionToDomSelectors({
@@ -947,10 +965,39 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		return `.selectable[data-select-type="text"][data-text-source="inserted"][data-index="${target.index}"]`;
 	}
 
+	/** 總譜各分部的同一條小節線，以及緊接在後的反覆記號，要一起移動。 */
+	function barlinePreviewSelector({ line, left }: InnerBarline, partIdx: number): string {
+		const sides = [
+			{ measureNo: line[left]!.no, side: 'right' as const },
+			{ measureNo: line[left + 1]!.no, side: 'left' as const },
+		];
+		return sides.map((bar) => selectionToDomSelectors({ kind: 'barline', partIdx, ...bar })[0]!).join(', ');
+	}
+
+	function canDragBarline(sel: BarlineSelection): boolean {
+		return findInnerBarline(measureLines, sel) !== null;
+	}
+
 	function beginDrag(input: DragStartInput): boolean {
 		if (!project || insertTextMode) return false;
 		const ly = resolveLayout(project.layout);
 		const target = input.target;
+		if (target.kind === 'barline') {
+			const barline = findInnerBarline(measureLines, target);
+			if (!barline) return false;
+			dragState = {
+				...input,
+				origDx: 0,
+				origDy: 0,
+				origX: 0,
+				origY: 0,
+				anchorType: 'measure',
+				previewSelector: barlinePreviewSelector(barline, target.partIdx),
+				barline,
+				moved: false,
+			};
+			return true;
+		}
 		if (target.kind === 'measureNo') {
 			const part = project.parts[target.partIdx];
 			if (!part || ly.measureNoPosition === 'none') return false;
@@ -1021,14 +1068,16 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		if (!dragState) return null;
 		const dxPx = clientX - dragState.startClientX;
 		const dyPx = clientY - dragState.startClientY;
-		if (!dragState.moved && Math.hypot(dxPx, dyPx) > 4) {
+		const { barline } = dragState;
+		// 小節線只能左右移動，上下晃動仍視為點選
+		if (!dragState.moved && (barline ? Math.abs(dxPx) : Math.hypot(dxPx, dyPx)) > 4) {
 			dragState.moved = true;
 		}
 		if (!dragState.moved) return null;
 		dragPreview = {
 			selector: dragState.previewSelector,
-			dxSvg: dxPx * dragState.scaleX,
-			dySvg: dyPx * dragState.scaleY,
+			dxSvg: barline ? clampBarlineShift(barline, dxPx * dragState.scaleX) : dxPx * dragState.scaleX,
+			dySvg: barline ? 0 : dyPx * dragState.scaleY,
 		};
 		emit(['dragPreview']);
 		return dragPreview;
@@ -1043,6 +1092,13 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 
 	function applyDragDelta(st: InternalDragState, svgDx: number, svgDy: number): boolean {
 		const target = st.target;
+		if (target.kind === 'barline') {
+			selection = target;
+			const scope = viewMode === 'score' ? 'score' : { partIdx: activePartIdx };
+			const changed = mutate((proj) => moveBarlineCommand(proj, scope, st.barline!, svgDx));
+			if (!changed) emit(['selection']);
+			return changed;
+		}
 		if (target.kind === 'measureNo') {
 			selection = { kind: 'measureNo', partIdx: target.partIdx, measureNo: target.measureNo };
 			const changed = mutate((proj) =>
@@ -1658,6 +1714,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		toggleInsertTextMode,
 		click,
 		doubleClick,
+		canDragBarline,
 		beginDrag,
 		moveDrag,
 		endDrag,

@@ -9,7 +9,6 @@ import {
 	type JianpuSizes,
 } from './elements/jianpu-builder';
 import {
-	distributeWidths,
 	layoutBeats,
 	LINE_COMPRESSION,
 	measureVoiceWeight,
@@ -18,6 +17,7 @@ import {
 	type SpacingScale,
 } from './elements/spacing';
 import { sameBeamGroup, ticksPerBeat, type BeamMeta } from './elements/beaming';
+import type { BeatElement } from './elements/beat-element';
 import { stackAbove, techniqueMetrics, textMarkWidth, type MarkBox } from './elements/marks';
 import {
 	isFullMeasureRest,
@@ -29,6 +29,12 @@ import {
 } from './elements/staff-elements';
 import { placeStaffMarks, type PlacedStaffMarks, type StaffMarkInput } from './elements/staff-marks';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
+import {
+	layoutMeasureWidths,
+	type LineWidths,
+	type MeasureLine,
+	type MeasureWidthFactors,
+} from './measure-widths';
 import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
 import {
 	DEFAULT_ACCIDENTAL_SIZE,
@@ -179,6 +185,8 @@ interface LineGeometry {
 	measureWidths: number[];
 	/** 每單位線權重對應的寬度。 */
 	unit: number;
+	/** 各小節被倍率縮窄的比例；沒有縮窄時為 1。 */
+	narrowing: number[];
 	/** 每個小節一份。 */
 	beats: MeasureBeatLayout[];
 }
@@ -236,6 +244,8 @@ export interface RenderSvgOptions {
 	invalidMeasures?: Set<number>;
 	/** 排版後回報放不下的行；沒有時傳入空陣列。 */
 	onCrowdedLines?: (lines: CrowdedLine[]) => void;
+	/** 排版後回報每一行各小節的寬度，供拖動小節線使用。 */
+	onMeasureLines?: (lines: MeasureLine[]) => void;
 }
 
 export interface RenderScoreOptions {
@@ -243,6 +253,8 @@ export interface RenderScoreOptions {
 	invalidMeasuresByPart?: Map<number, Set<number>>;
 	/** 排版後回報放不下的行；沒有時傳入空陣列。 */
 	onCrowdedLines?: (lines: CrowdedLine[]) => void;
+	/** 排版後回報每一行各小節的寬度，供拖動小節線使用。 */
+	onMeasureLines?: (lines: MeasureLine[]) => void;
 }
 
 interface SlotTrackerState {
@@ -515,7 +527,7 @@ function computeLineLayoutMetrics(
 	const keyChangeSpace = Math.max(0, ...lineSlots.map((s) => keyChangeHeight(s, noteScale)));
 	const techniqueSpace = Math.max(
 		0,
-		...lineSlots.map((s) => techniqueStackHeight(s, geometry.unit, fontSize)),
+		...lineSlots.map((s, i) => techniqueStackHeight(s, geometry.unit * geometry.narrowing[i]!, fontSize)),
 	);
 
 	const topSpace =
@@ -570,17 +582,23 @@ function maxStaffLead(rows: readonly LineSource[], index: number): number {
 function layoutLineGeometry(
 	rows: ReadonlyArray<readonly MeasureSlot[]>,
 	contentX: number,
-	{ widths, unit }: { widths: number[]; unit: number },
+	{ measures, unit }: LineWidths,
 	st: ResolvedStyles,
 ): LineGeometry {
 	let cursorX = contentX;
-	const beats = widths.map((width, i) => {
+	const beats = measures.map(({ width }, i) => {
 		const measureX0 = cursorX;
 		cursorX += width;
 		const slots = rows.map((row) => row[i]!);
 		return layoutMeasureBeats(slots, measureX0, width, unit, st);
 	});
-	return { contentX, measureWidths: widths, unit, beats };
+	return {
+		contentX,
+		measureWidths: measures.map(({ width }) => width),
+		unit,
+		narrowing: measures.map(({ base, width }) => Math.min(1, width / base)),
+		beats,
+	};
 }
 
 /**
@@ -763,6 +781,10 @@ interface MeasureMetric {
 	lyricWeight: number;
 	/** 音符不重疊所需的最小寬，不含行中反覆記號。 */
 	minWidth: number;
+	/** 增時線不碰到音符時，內容要比最小寬多出的寬度；沒有增時線時為 0。 */
+	dashExtra: number;
+	/** 開頭標示與結尾留白最多占用的單位數。 */
+	markUnits: number;
 	/** 不在行首時，反覆記號另外占用的寬度。 */
 	midLineExtra: number;
 	/** 不在行首時另外增加的線權重，用於五線譜的調號與拍號變更。 */
@@ -814,6 +836,47 @@ function minContentWidth(slots: readonly MeasureSlot[], scale: SpacingScale): nu
 			scale,
 		),
 	);
+}
+
+/** 增時線畫出來的半寬（預設字級）。 */
+const DASH_HALF_WIDTH = 3.5;
+/** 數字筆畫的半寬與字級的比例。 */
+const DIGIT_HALF_RATIO = 0.25;
+/** 增時線與前後音符的最小間隙（預設字級）。 */
+const DASH_GAP = 1;
+
+/** 增時線與前後音符都不相碰的最小單位寬；沒有增時線時為 0。 */
+function dashClearUnit(slots: readonly MeasureSlot[], noteScale: number): number {
+	const isDash = (el: BeatElement): boolean => el.parts.some((part) => part.kind === 'dash');
+	const half = (el: BeatElement, side: 'left' | 'right'): number =>
+		isDash(el)
+			? DASH_HALF_WIDTH * noteScale
+			: Math.max(DIGIT_HALF_RATIO * DEFAULT_NOTE_SIZE * noteScale, el.extent('note')[side]);
+	return Math.max(
+		0,
+		...slots.flatMap((slot) =>
+			slot.voiceElements.flatMap((voice) =>
+				voice.slice(1).map((el, i) => {
+					const prev = voice[i]!;
+					if (!isDash(prev) && !isDash(el)) return 0;
+					const distance = half(prev, 'right') + half(el, 'left') + DASH_GAP * noteScale;
+					return distance / ((prev.weight + el.weight) / 2);
+				}),
+			),
+		),
+	);
+}
+
+/** 增時線不碰到音符時，內容要比最小寬多出的寬度。 */
+function dashClearExtra(slots: readonly MeasureSlot[], scale: SpacingScale): number {
+	const unit = dashClearUnit(slots, scale.noteScale);
+	if (unit === 0) return 0;
+	const width = mergedBeatsWidth(
+		slots.flatMap((slot) => slot.voiceElements),
+		unit,
+		scale,
+	);
+	return Math.max(0, width - minContentWidth(slots, scale));
 }
 
 /** 判斷下一個小節是否要換到新的一行。 */
@@ -872,6 +935,35 @@ function breakLines(
 	});
 	if (line.indices.length > 0) lines.push(line);
 	return lines;
+}
+
+/** 分配每一行的小節寬度，並套用使用者調整過的倍率。 */
+function layoutLineWidths(
+	lines: readonly BrokenLine[],
+	metrics: readonly MeasureMetric[],
+	usableWidth: number,
+	leadWidth: (index: number) => number,
+	noteScale: number,
+	factors: MeasureWidthFactors | undefined,
+): LineWidths[] {
+	return lines.map(({ indices, measures }) =>
+		layoutMeasureWidths(
+			measures.map((measure, i) => {
+				const { firstNo, dashExtra, markUnits } = metrics[indices[i]!]!;
+				return {
+					...measure,
+					no: firstNo,
+					// 小節開頭與結尾的留白會先放寬到單位寬，剩下的才分給音符
+					clearWidth: (unit) =>
+						dashExtra === 0
+							? 0
+							: measure.minWidth + dashExtra + markUnits * Math.max(0, unit - minHeaderUnit(noteScale)),
+				};
+			}),
+			usableWidth - leadWidth(indices[0]!),
+			factors,
+		),
+	);
 }
 
 /** 列出放不下的行，供介面提示。 */
@@ -2882,11 +2974,19 @@ export function renderPartPagesSvg(
 	const spacingNoteScale = spacingSt.note.size / DEFAULT_NOTE_SIZE;
 	const brokenLines = breakLines(metrics, usableWidth, spacingNoteScale, lyCfg, leadWidth);
 	options?.onCrowdedLines?.(crowdedLines(brokenLines, metrics));
-	const allLines = brokenLines.map(({ indices, measures }) => {
+	const lineWidths = layoutLineWidths(
+		brokenLines,
+		metrics,
+		usableWidth,
+		leadWidth,
+		spacingNoteScale,
+		part.measureWidths,
+	);
+	options?.onMeasureLines?.(lineWidths.map((line) => line.measures));
+	const allLines = brokenLines.map(({ indices }, lineIdx) => {
 		const lineSlots = pickLineSlots(slots, indices, staff !== null);
 		const lead = leadWidth(indices[0]!);
-		const widths = distributeWidths(measures, usableWidth - lead);
-		const geometry = layoutLineGeometry([lineSlots], staffStartX + lead, widths, spacingSt);
+		const geometry = layoutLineGeometry([lineSlots], staffStartX + lead, lineWidths[lineIdx]!, spacingSt);
 		if (!staff) return computeLineLayoutMetrics(lineSlots, st, lyCfg, geometry);
 		return layoutStaffLine(lineSlots, st, lyCfg, geometry, staff, {
 			staffX: staffStartX - 4,
@@ -3084,6 +3184,12 @@ function collectMeasureMetrics(
 					minContentWidth(slots, scale),
 				...slots.map((s) => estimateTextWidth(s.keyChangeLabel ?? '', keyChangeSize(noteScale)) + 4),
 			),
+			dashExtra: dashClearExtra(slots, scale),
+			markUnits:
+				headerUnits +
+				MEASURE_END_UNITS +
+				(barLeft === 'repeatStart' ? REPEAT_START_UNITS : 0) +
+				(first.globalMeasure.barRight === 'repeatEnd' ? REPEAT_END_UNITS : 0),
 			midLineExtra: (hasLeadingRepeat ? 0 : repeatStartWidth) + signatureExtra(headerUnit),
 			midLineWeight: signatureExtra(noteScale) / noteScale,
 			hasPageBreak: slots.some((s) => Boolean(s.partMeasure.pageBreak)),
@@ -3101,7 +3207,7 @@ function collectMeasureMetrics(
  * @param lines 所有分部共用的斷行結果
  * @param metrics 各小節的斷行依據
  * @param staffStartX 樂譜主體左邊界
- * @param usableWidth 版面可用寬度，含行首的譜號與調號
+ * @param lineWidths 每一行各小節的寬度
  * @returns 總譜系統列表
  */
 function buildScoreSystems(
@@ -3109,12 +3215,12 @@ function buildScoreSystems(
 	lines: readonly BrokenLine[],
 	metrics: readonly MeasureMetric[],
 	staffStartX: number,
-	usableWidth: number,
+	lineWidths: readonly LineWidths[],
 	st: ResolvedStyles,
 	lyCfg: ResolvedLayout,
 ): ScoreSystem[] {
 	const hasStaff = expandedByPart.some((entry) => entry.staff !== null);
-	return lines.map(({ indices, measures }) => {
+	return lines.map(({ indices }, lineIdx) => {
 		const firstIdx = indices[0]!;
 		const lead = maxStaffLead(expandedByPart, firstIdx);
 		const slotRows = expandedByPart.map((entry) => pickLineSlots(entry.slots, indices, hasStaff));
@@ -3122,7 +3228,7 @@ function buildScoreSystems(
 		const geometry = layoutLineGeometry(
 			slotRows,
 			staffStartX + lead,
-			distributeWidths(measures, usableWidth - lead),
+			lineWidths[lineIdx]!,
 			spacingStyles(
 				st,
 				expandedByPart.map((entry) => entry.staff),
@@ -3421,19 +3527,19 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		spacingSt,
 	);
 	const spacingNoteScale = spacingSt.note.size / DEFAULT_NOTE_SIZE;
-	const brokenLines = breakLines(metrics, usableWidth, spacingNoteScale, lyCfg, (index) =>
-		maxStaffLead(expandedByPart, index),
-	);
+	const leadWidth = (index: number): number => maxStaffLead(expandedByPart, index);
+	const brokenLines = breakLines(metrics, usableWidth, spacingNoteScale, lyCfg, leadWidth);
 	options?.onCrowdedLines?.(crowdedLines(brokenLines, metrics));
-	const systems = buildScoreSystems(
-		expandedByPart,
+	const lineWidths = layoutLineWidths(
 		brokenLines,
 		metrics,
-		staffStartX,
 		usableWidth,
-		st,
-		lyCfg,
+		leadWidth,
+		spacingNoteScale,
+		project.layout.scoreMeasureWidths,
 	);
+	options?.onMeasureLines?.(lineWidths.map((line) => line.measures));
+	const systems = buildScoreSystems(expandedByPart, brokenLines, metrics, staffStartX, lineWidths, st, lyCfg);
 	const pagedSystems = paginateByHeight(
 		systems,
 		shell,

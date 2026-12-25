@@ -1,5 +1,6 @@
 import { normalizeChordName } from './chord-name';
 import { measureBeats } from './jianpu';
+import { clampBarlineShift, mergeFactors, shiftedFactors, type InnerBarline } from './measure-widths';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
 import {
@@ -1027,6 +1028,30 @@ export function nudgeMarkCommand(
 ): boolean {
 	const cur = readMarkOffset(project, sel);
 	return cur !== null && moveMarkCommand(project, sel, { dx: cur.dx + dx, dy: cur.dy + dy });
+}
+
+/** 移動行中的小節線；分譜寫入該分部，總譜寫入版面設定。 */
+export function moveBarlineCommand(
+	project: JianpuProject,
+	scope: { partIdx: number } | 'score',
+	barline: InnerBarline,
+	dx: number,
+): boolean {
+	const shift = clampBarlineShift(barline, dx);
+	if (Math.abs(shift) < 0.01) return false;
+	const factors = shiftedFactors(barline, shift);
+	if (scope === 'score') {
+		const next = mergeFactors(project.layout.scoreMeasureWidths, factors);
+		if (next) project.layout.scoreMeasureWidths = next;
+		else delete project.layout.scoreMeasureWidths;
+		return true;
+	}
+	const part = project.parts[scope.partIdx];
+	if (!part) return false;
+	const next = mergeFactors(part.measureWidths, factors);
+	if (next) part.measureWidths = next;
+	else delete part.measureWidths;
+	return true;
 }
 
 export interface MeasureSkeletonPatch {

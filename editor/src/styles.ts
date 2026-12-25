@@ -421,12 +421,18 @@ export function createStyleTemplate(
 	};
 }
 
+/** 替換版面設定；總譜的小節寬度屬於樂譜內容，不隨版面設定或範本改變。 */
+export function replaceLayout(project: JianpuProject, next: ProjectLayout): void {
+	const { scoreMeasureWidths } = project.layout;
+	project.layout = scoreMeasureWidths ? { ...next, scoreMeasureWidths } : next;
+}
+
 export function applyStyleTemplate(project: JianpuProject, template: StyleTemplate): void {
 	const resolvedStyles = resolveStyles(template.styles);
 	for (const cat of STYLE_CATEGORIES) {
 		setCategoryStyle(project, cat.key, resolvedStyles[cat.key]);
 	}
-	project.layout = cloneResolvedLayout(resolveLayout(template.layout));
+	replaceLayout(project, cloneResolvedLayout(resolveLayout(template.layout)));
 }
 
 export interface StorageLike {
