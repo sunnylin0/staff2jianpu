@@ -57,6 +57,15 @@ import {
 	type CrowdedLine,
 } from './jianpu';
 import { partViewIndices } from './grand-staff';
+import {
+	alignMeasureSelection,
+	extendMeasuresTo,
+	selectMeasure,
+	stepMeasuresEnd,
+	type MeasureBox,
+	type MeasureHit,
+	type MeasureSelection,
+} from './measure-selection';
 import { clampBarlineShift, findInnerBarline, type InnerBarline, type MeasureLine } from './measure-widths';
 import {
 	buildPlaybackTimeline,
@@ -230,6 +239,10 @@ export interface WorkspaceSnapshot {
 	viewMode: ViewMode;
 	activePartIdx: number;
 	selection: EditorSelection | null;
+	/** 選取的小節；與 `selection` 不會同時存在。 */
+	measureSelection: MeasureSelection | null;
+	/** 目前檢視中每個小節在頁面上的位置。 */
+	measureBoxes: MeasureBox[];
 	canUndo: boolean;
 	canRedo: boolean;
 	pagesSvg: string[];
@@ -279,7 +292,7 @@ export interface Workspace {
 	toggleInsertTextMode(enabled?: boolean): boolean;
 	click(
 		hit: EditorSelection | null,
-		options?: { shift?: boolean; place?: InsertTextPlacement },
+		options?: { shift?: boolean; place?: InsertTextPlacement; measure?: MeasureHit | null },
 	): { selection: EditorSelection | null; insertedText: boolean };
 	doubleClick(hit: EditorSelection | null): InlineEditState | null;
 	/** 小節線是否可拖動；行首與行尾的不行。 */
@@ -448,6 +461,11 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	let viewMode: ViewMode = 'part';
 	let activePartIdx = 0;
 	let selection: EditorSelection | null = null;
+	let measureSelection: MeasureSelection | null = null;
+	let measureBoxes: MeasureBox[] = [];
+	const onMeasureBox = (box: MeasureBox): void => {
+		measureBoxes.push(box);
+	};
 	let pagesSvg: string[] = [];
 	let beatIssues: BeatIssueEntry[] = [];
 	let crowdedLines: CrowdedLine[] = [];
@@ -481,6 +499,8 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			viewMode,
 			activePartIdx,
 			selection,
+			measureSelection,
+			measureBoxes,
 			canUndo: history.canUndo,
 			canRedo: history.canRedo,
 			pagesSvg,
@@ -529,6 +549,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	function recomputePagesAndIssues(): void {
 		crowdedLines = [];
 		measureLines = [];
+		measureBoxes = [];
 		if (!project) {
 			pagesSvg = [];
 			beatIssues = [];
@@ -557,6 +578,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				invalidMeasuresByPart: invalidByPart,
 				onCrowdedLines,
 				onMeasureLines,
+				onMeasureBox,
 			});
 		} else {
 			const invalidByPart = new Map<number, Set<number>>();
@@ -578,9 +600,11 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				invalidMeasuresByPart: invalidByPart,
 				onCrowdedLines,
 				onMeasureLines,
+				onMeasureBox,
 			});
 		}
 		beatIssues = nextIssues;
+		if (measureSelection) measureSelection = alignMeasureSelection(measureSelection, measureBoxes);
 	}
 
 	/** 首次顯示五線譜時載入繪圖模組，完成後重畫目前畫面。 */
@@ -634,6 +658,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		diskPath = options?.diskPath ?? '';
 		activePartIdx = 0;
 		selection = null;
+		measureSelection = null;
 		playStartMeasureNo = nextProject.global.measures[0]?.no ?? 1;
 		if (!options?.keepHistory) history.clear();
 		refreshAfterMutation(['inlineEdit', 'contextMenu', 'dragPreview', 'status']);
@@ -643,6 +668,8 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		if (viewMode === mode) return;
 		stopPlayback();
 		viewMode = mode;
+		// 「所有分部」的範圍隨檢視而不同
+		if (measureSelection && measureSelection.partIdxs.length > 1) measureSelection = null;
 		recomputePagesAndIssues();
 		emit(['pages', 'selection']);
 	}
@@ -666,7 +693,10 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		const changed = mutator(project);
 		if (!changed) return false;
 		if (snapshot) history.record(snapshot);
-		if (options?.clearSelection) selection = null;
+		if (options?.clearSelection) {
+			selection = null;
+			measureSelection = null;
+		}
 		if (options?.statusMessage !== undefined) statusMessage = options.statusMessage;
 		refreshAfterMutation(options?.statusMessage !== undefined ? ['status'] : []);
 		return true;
@@ -681,6 +711,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		contextMenu = null;
 		project = nextState;
 		selection = null;
+		measureSelection = null;
 		statusMessage = '已復原上一步修改';
 		refreshAfterMutation(['inlineEdit', 'contextMenu', 'status']);
 		return true;
@@ -695,6 +726,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		contextMenu = null;
 		project = nextState;
 		selection = null;
+		measureSelection = null;
 		statusMessage = '已重做修改';
 		refreshAfterMutation(['inlineEdit', 'contextMenu', 'status']);
 		return true;
@@ -710,8 +742,29 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		emit(['activePart']);
 	}
 
-	function setSelection(sel: EditorSelection | null): void {
+	/** 改選單一元素，同時取消小節選取。 */
+	function selectElement(sel: EditorSelection | null): void {
 		selection = sel;
+		measureSelection = null;
+	}
+
+	function setMeasureSelection(sel: MeasureSelection): void {
+		selection = null;
+		measureSelection = sel;
+		if (playbackState === 'stopped') playStartMeasureNo = sel.fromNo;
+		const range = sel.fromNo === sel.toNo ? `${sel.fromNo}` : `${sel.fromNo}～${sel.toNo}`;
+		const parts = sel.partIdxs.length > 1 ? '所有分部' : (project?.parts[sel.partIdxs[0]!]?.name ?? '此分部');
+		statusMessage = `已選取${parts}的第 ${range} 小節（Shift＋點選或 Shift＋←→ 調整範圍，Esc 取消）`;
+		emit(['selection', 'status']);
+		const [partIdx] = sel.partIdxs;
+		if (sel.partIdxs.length === 1 && partIdx !== activePartIdx && isGrandStaffView()) {
+			activePartIdx = partIdx!;
+			emit(['activePart', 'status']);
+		}
+	}
+
+	function setSelection(sel: EditorSelection | null): void {
+		selectElement(sel);
 		syncPlayStartFromSelection(sel);
 		emit(['selection']);
 		followSelectedPart();
@@ -729,7 +782,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 
 	function click(
 		hit: EditorSelection | null,
-		options?: { shift?: boolean; place?: InsertTextPlacement },
+		options?: { shift?: boolean; place?: InsertTextPlacement; measure?: MeasureHit | null },
 	): { selection: EditorSelection | null; insertedText: boolean } {
 		if (suppressNextClick) {
 			suppressNextClick = false;
@@ -784,8 +837,19 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			return { selection, insertedText: ok };
 		}
 
+		// 已選取小節時，按住 Shift 點到音符也視為點選該小節
+		if (options?.measure && (!hit || (options.shift && measureSelection))) {
+			const { measure } = options;
+			setMeasureSelection(
+				options.shift && measureSelection
+					? extendMeasuresTo(measureSelection, measure.box, measureBoxes)
+					: selectMeasure(measure, measureBoxes),
+			);
+			return { selection: null, insertedText: false };
+		}
+
 		if (!hit) {
-			if (selection !== null) {
+			if (selection !== null || measureSelection !== null) {
 				setSelection(null);
 			}
 			return { selection: null, insertedText: false };
@@ -1060,13 +1124,13 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	function applyDragDelta(st: InternalDragState, svgDx: number, svgDy: number): boolean {
 		const target = st.target;
 		if (target.kind === 'barline') {
-			selection = target;
+			selectElement(target);
 			const changed = mutate((proj) => moveBarlineCommand(proj, widthScope(), st.barline!, svgDx));
 			if (!changed) emit(['selection']);
 			return changed;
 		}
 		if (target.kind === 'measureNo') {
-			selection = { kind: 'measureNo', partIdx: target.partIdx, measureNo: target.measureNo };
+			selectElement({ kind: 'measureNo', partIdx: target.partIdx, measureNo: target.measureNo });
 			const changed = mutate((proj) =>
 				target.mode === 'base'
 					? moveMeasureNumberBaseOffsetCommand(proj, { dx: st.origDx + svgDx, dy: st.origDy + svgDy })
@@ -1087,7 +1151,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				eventIdx: target.eventIdx,
 				verse: target.verse,
 			};
-			selection = nextSel;
+			selectElement(nextSel);
 			const changed = mutate((proj) =>
 				target.mode === 'verse'
 					? moveLyricVerseOffsetCommand(proj, target.verse, { dx: st.origDx + svgDx, dy: st.origDy + svgDy })
@@ -1097,7 +1161,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			return changed;
 		}
 		if (target.kind === 'mark') {
-			selection = target.sel;
+			selectElement(target.sel);
 			const changed = mutate((proj) =>
 				moveMarkCommand(proj, target.sel, { dx: st.origDx + svgDx, dy: st.origDy + svgDy }),
 			);
@@ -1174,7 +1238,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				selection.measureNo === parsedSel.measureNo &&
 				selection.range?.includes(parsedSel.eventIdx);
 			if (!sameMulti) {
-				selection = parsedSel;
+				selectElement(parsedSel);
 				followSelectedPart();
 				syncPlayStartFromSelection(parsedSel);
 			}
@@ -1461,6 +1525,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			closeContextMenu();
 			cancelInlineEdit();
 			if (insertTextMode) toggleInsertTextMode(false);
+			if (measureSelection) setSelection(null);
 			return { handled: true, mutated: false };
 		}
 		if (!project) return { handled: false, mutated: false };
@@ -1474,6 +1539,13 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		}
 		if (ctrlOrMeta && key.toLowerCase() === 'y') {
 			return { handled: true, mutated: redo() };
+		}
+		if (measureSelection) {
+			if (!shiftKey || altKey || ctrlOrMeta || (key !== 'ArrowLeft' && key !== 'ArrowRight')) {
+				return { handled: false, mutated: false };
+			}
+			setMeasureSelection(stepMeasuresEnd(measureSelection, key === 'ArrowRight' ? 1 : -1, measureBoxes));
+			return { handled: true, mutated: false };
 		}
 		if (!selection || ctrlOrMeta) return { handled: false, mutated: false };
 

@@ -44,6 +44,7 @@ import {
 	type ParsedScoreImport,
 	type ScoreImportHost,
 } from './score-import';
+import { findMeasureAt, measureSelectionRects, topZoneTop, type MeasureHit } from './measure-selection';
 import {
 	decodeSelectionFromElement,
 	parseFiniteIntAttr,
@@ -301,6 +302,60 @@ function getSvgMetrics(svgEl: SVGSVGElement): {
 		scaleX: pageW / Math.max(1, rect.width),
 		scaleY: pageH / Math.max(1, rect.height),
 	};
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** 游標所在的小節；不在小節內時回傳 `null`。 */
+function measureHitAt(e: MouseEvent): MeasureHit | null {
+	const sheet = (e.target as Element | null)?.closest('.page-sheet');
+	const svgEl = sheet?.querySelector('svg');
+	if (!sheet || !svgEl) return null;
+	const pageIdx = Array.from(canvas.querySelectorAll('.page-sheet')).indexOf(sheet);
+	const { rect, scaleX, scaleY } = getSvgMetrics(svgEl);
+	return findMeasureAt(
+		snap().measureBoxes,
+		pageIdx,
+		(e.clientX - rect.left) * scaleX,
+		(e.clientY - rect.top) * scaleY,
+	);
+}
+
+/** 在頁面疊上矩形；只存在於畫面，輸出圖檔時不會包含。 */
+function addPageOverlay(
+	pageIdx: number,
+	className: string,
+	box: { x: number; y: number; width: number; height: number },
+): void {
+	const svgEl = canvas.querySelectorAll('.page-sheet')[pageIdx]?.querySelector('svg');
+	if (!svgEl) return;
+	const rectEl = document.createElementNS(SVG_NS, 'rect');
+	rectEl.setAttribute('class', className);
+	for (const key of ['x', 'y', 'width', 'height'] as const) rectEl.setAttribute(key, box[key].toFixed(1));
+	svgEl.appendChild(rectEl);
+}
+
+function syncMeasureSelectionOverlay(st: WorkspaceSnapshot): void {
+	canvas.querySelectorAll('.measure-selection').forEach((el) => el.remove());
+	if (!st.measureSelection) return;
+	for (const rect of measureSelectionRects(st.measureSelection, st.measureBoxes)) {
+		addPageOverlay(rect.pageIdx, 'measure-selection', rect);
+	}
+}
+
+let measureHintKey = '';
+/** 游標在小節上方的範圍時，標示點選後會選取所有分部。 */
+function syncMeasureHint(hit: MeasureHit | null): void {
+	const multiPart = hit?.allParts && snap().measureBoxes.some((b) => b.partIdx !== hit.box.partIdx);
+	const box = multiPart ? hit.box : null;
+	const key = box ? `${box.pageIdx}:${box.lineIdx}:${box.firstNo}` : '';
+	if (key === measureHintKey) return;
+	measureHintKey = key;
+	canvas.querySelectorAll('.measure-hint').forEach((el) => el.remove());
+	canvas.title = box ? `點選：選取所有分部的第 ${box.firstNo} 小節` : '';
+	if (!box) return;
+	const y = topZoneTop(box);
+	addPageOverlay(box.pageIdx, 'measure-hint', { x: box.x, y, width: box.width, height: box.barTop - y });
 }
 
 function activePart(): Part | null {
@@ -1623,6 +1678,8 @@ workspace.subscribe((st, changed) => {
 		renderCanvasPages(st);
 		syncUndoRedoButtons();
 	}
+	if (changed.has('pages')) measureHintKey = '';
+	if ((changed.has('pages') || changed.has('selection')) && st.project) syncMeasureSelectionOverlay(st);
 	if (changed.has('selection') && st.project) {
 		if (!changed.has('pages')) {
 			syncSelectionHighlight(canvas, st.selection, st.activePartIdx);
@@ -1712,6 +1769,14 @@ inlineEditInput.addEventListener('keydown', (e) => {
 	}
 });
 
+// Shift＋點選用來延伸選取，不讓瀏覽器把譜上的文字反白
+canvas.addEventListener('mousedown', (e) => {
+	if (!e.shiftKey) return;
+	e.preventDefault();
+	// 取消預設行為後輸入框不會自動失焦，快速鍵會沒有作用
+	if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+});
+
 canvas.addEventListener('pointerdown', (e) => {
 	const st = snap();
 	if (e.button !== 0 || !st.project || st.insertTextMode) return;
@@ -1792,6 +1857,12 @@ canvas.addEventListener('pointerover', (e) => {
 	el.classList.toggle('is-draggable-x', hit?.kind === 'barline' && workspace.canDragBarline(hit));
 });
 
+canvas.addEventListener('pointermove', (e) => {
+	const onElement = (e.target as Element | null)?.closest('.selectable');
+	syncMeasureHint(onElement || e.buttons !== 0 || snap().insertTextMode ? null : measureHitAt(e));
+});
+canvas.addEventListener('pointerleave', () => syncMeasureHint(null));
+
 window.addEventListener('pointermove', (e) => {
 	workspace.moveDrag(e.clientX, e.clientY);
 });
@@ -1854,7 +1925,7 @@ canvas.addEventListener('click', (e) => {
 	}
 	const selectableEl = target?.closest('.selectable');
 	const hit = decodeSelectionFromElement(selectableEl ?? null, st.activePartIdx);
-	workspace.click(hit, { shift: e.shiftKey });
+	workspace.click(hit, { shift: e.shiftKey, measure: measureHitAt(e) });
 });
 
 canvas.addEventListener('contextmenu', (e) => {

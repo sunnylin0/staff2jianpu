@@ -694,6 +694,85 @@ async function main() {
 			}
 		}
 
+		// 選取小節：點空白處選一個分部，點上方選所有分部，Shift 延伸範圍，Esc 取消
+		if (mixedScore.rows > 1) {
+			const spot = (partIdx, no, above) =>
+				client.eval(`(() => {
+					const row = [...document.querySelectorAll('#canvas .score-part-row[data-part-idx="${partIdx}"]')]
+						.find((el) => el.querySelector('.measure-group[data-measure-no="${no}"]'));
+					const rect = row.querySelector('.measure-group[data-measure-no="${no}"] > rect');
+					rect.scrollIntoView({ block: 'center', inline: 'center' });
+					const box = rect.getBoundingClientRect();
+					const bar = row.querySelector('.selectable[data-select-type="barline"] rect').getBoundingClientRect();
+					const [top, bottom] = ${above} ? [bar.top - 8, bar.top - 2] : [bar.top + 2, box.bottom - 2];
+					for (let y = top; y <= bottom; y += 2) {
+						for (let x = box.left + 4; x < box.right - 8; x += 3) {
+							const el = document.elementFromPoint(x, y);
+							if (el?.closest('#canvas svg') && !el.closest('.selectable')) return { x, y };
+						}
+					}
+					return null;
+				})()`);
+			const clickSpot = async (partIdx, no, { above = false, shift = false } = {}) => {
+				const point = await spot(partIdx, no, above);
+				if (!point) throw new Error(`第 ${no} 小節找不到可點的空白處`);
+				await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, button: 'none' });
+				const hint = await client.eval("document.querySelectorAll('.measure-hint').length");
+				for (const type of ['mousePressed', 'mouseReleased']) {
+					await client.send('Input.dispatchMouseEvent', {
+						type,
+						...point,
+						button: 'left',
+						buttons: 1,
+						clickCount: 1,
+						modifiers: shift ? 8 : 0,
+					});
+				}
+				return hint;
+			};
+			const measureState = () =>
+				client.eval(`(() => {
+					const rects = [...document.querySelectorAll('#canvas .measure-selection')];
+					return {
+						label: document.getElementById('status-info').textContent.split('（Shift')[0],
+						blocks: rects.length,
+						nativeText: getSelection().toString().trim(),
+						height: rects.length > 0 ? Number(rects[0].getAttribute('height')) : 0,
+					};
+				})()`);
+			const pressKey = (key, shift) =>
+				client.eval(
+					`document.activeElement?.blur(); document.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', shiftKey: ${shift}, bubbles: true }))`,
+				);
+			const hintInside = await clickSpot(1, 3);
+			const one = await measureState();
+			await clickSpot(1, 7, { shift: true });
+			const range = await measureState();
+			await pressKey('ArrowLeft', true);
+			const shorter = await measureState();
+			const hintAbove = await clickSpot(0, 2, { above: true });
+			const all = await measureState();
+			await pressKey('Escape', false);
+			const none = await measureState();
+			if (
+				hintInside !== 0 ||
+				hintAbove !== 1 ||
+				one.blocks !== 1 ||
+				!one.label.endsWith('的第 3 小節') ||
+				range.blocks !== 2 ||
+				range.nativeText !== '' ||
+				!range.label.endsWith('的第 3～7 小節') ||
+				!shorter.label.endsWith('的第 3～6 小節') ||
+				all.label !== '已選取所有分部的第 2 小節' ||
+				all.height <= one.height * 1.5 ||
+				none.blocks !== 0
+			) {
+				throw new Error(
+					`選取小節異常：${JSON.stringify({ hintInside, hintAbove, one, range, shorter, all, none })}`,
+				);
+			}
+		}
+
 		// 3b. 驗證清空樣式／單一文字字級輸入框不會將字級靜默改寫為最小值 4
 		const inputGuardErr = await client.eval(`(() => {
 			document.getElementById('toggle-panel-btn').click();

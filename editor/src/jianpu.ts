@@ -45,6 +45,7 @@ import {
 	type MeasureLine,
 	type MeasureWidthFactors,
 } from './measure-widths';
+import type { MeasureBox } from './measure-selection';
 import { createRestEvent } from './project-builder';
 import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
 import {
@@ -266,6 +267,8 @@ export interface RenderSvgOptions {
 	onCrowdedLines?: (lines: CrowdedLine[]) => void;
 	/** 排版後回報每一行各小節的寬度，供拖動小節線使用。 */
 	onMeasureLines?: (lines: MeasureLine[]) => void;
+	/** 排版後回報每個小節在頁面上的位置，供選取小節使用。 */
+	onMeasureBox?: (box: MeasureBox) => void;
 }
 
 export interface RenderScoreOptions {
@@ -275,6 +278,8 @@ export interface RenderScoreOptions {
 	onCrowdedLines?: (lines: CrowdedLine[]) => void;
 	/** 排版後回報每一行各小節的寬度，供拖動小節線使用。 */
 	onMeasureLines?: (lines: MeasureLine[]) => void;
+	/** 排版後回報每個小節在頁面上的位置，供選取小節使用。 */
+	onMeasureBox?: (box: MeasureBox) => void;
 }
 
 interface SlotTrackerState {
@@ -1527,6 +1532,7 @@ interface RenderMeasureSlotContext {
 	lineIdx: number;
 	selected: EditorSelection | null;
 	invalidMeasures?: Set<number>;
+	onMeasureBox?: RenderScoreOptions['onMeasureBox'];
 	suppressLyrics?: boolean;
 	showSectionVolta?: boolean;
 	isLineStart: boolean;
@@ -2598,6 +2604,18 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 
 	const hitTop = Math.min(barTop, lineY);
 	const hitHeight = Math.max(barBottom - hitTop, lineHeight);
+	ctx.onMeasureBox?.({
+		pageIdx,
+		lineIdx,
+		partIdx: partIndex,
+		firstNo: measureNo,
+		lastNo: measureNo + Math.max(1, slot.partMeasure.multiRest ?? 1) - 1,
+		x: measureX0,
+		width: measureWidth,
+		top: hitTop,
+		height: hitHeight,
+		barTop,
+	});
 	const isInvalid = Boolean(invalidMeasures?.has(measureNo));
 	const rectFillAttr = isInvalid
 		? 'fill="rgba(209, 36, 47, 0.08)" stroke="#d1242f" stroke-width="0.9" stroke-dasharray="3 2"'
@@ -3247,6 +3265,7 @@ export function renderPartPagesSvg(
 					lineIdx,
 					selected,
 					invalidMeasures,
+					onMeasureBox: options?.onMeasureBox,
 					slurEndpoints: tracker.slurEndpoints,
 					pendingTieByPartVoice: tracker.pendingTieByPartVoice,
 					autoTieSeqRef: tracker.autoTieSeqRef,
@@ -3456,6 +3475,7 @@ function renderScorePartRow(params: {
 	lyCfg: ResolvedLayout;
 	selected: EditorSelection | null;
 	invalidMeasuresByPart?: Map<number, Set<number>>;
+	onMeasureBox?: RenderScoreOptions['onMeasureBox'];
 	tracker: SlurTrackerState;
 	els: string[];
 }): void {
@@ -3474,6 +3494,7 @@ function renderScorePartRow(params: {
 		lyCfg,
 		selected,
 		invalidMeasuresByPart,
+		onMeasureBox,
 		tracker,
 		els,
 	} = params;
@@ -3530,6 +3551,7 @@ function renderScorePartRow(params: {
 			lineIdx: sysIdx,
 			selected,
 			invalidMeasures: invalidMeasuresByPart?.get(partIndex),
+			onMeasureBox,
 			suppressLyrics,
 			showSectionVolta: rIdx === 0,
 			slurEndpoints: tracker.slurEndpoints,
@@ -3635,6 +3657,7 @@ function renderScoreSystem(params: {
 	shell: PageRenderShell;
 	selected: EditorSelection | null;
 	invalidMeasuresByPart?: Map<number, Set<number>>;
+	onMeasureBox?: RenderScoreOptions['onMeasureBox'];
 	tracker: SlurTrackerState;
 	els: string[];
 }): void {
@@ -3649,6 +3672,7 @@ function renderScoreSystem(params: {
 		shell,
 		selected,
 		invalidMeasuresByPart,
+		onMeasureBox,
 		tracker,
 		els,
 	} = params;
@@ -3700,6 +3724,7 @@ function renderScoreSystem(params: {
 			lyCfg,
 			selected,
 			invalidMeasuresByPart,
+			onMeasureBox,
 			tracker,
 			els,
 		});
@@ -3914,6 +3939,7 @@ function renderSystemPagesSvg(
 				shell,
 				selected,
 				invalidMeasuresByPart,
+				onMeasureBox: options?.onMeasureBox,
 				tracker,
 				els,
 			});
