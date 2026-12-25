@@ -4,7 +4,7 @@
 - **分支**：`feat/staff-notation-beat-alignment`，最新提交見 `git log`，**尚未推送或合併**。
 - **未提交**：沒有進行到一半的程式；其餘以 `git status` 為準。
 - **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)的候選 1–3 與 MIDI 匯出修正已完成。
-- **下一步**：從「待辦事項」挑選，**等使用者指定再動工**。
+- **下一步**：待辦 E 的 01–05 建議在合併前先修；**等使用者指定再動工**。
 
 ## 待辦事項
 
@@ -56,6 +56,35 @@
 - [x] [05](../.scratch/volta-lyric-and-display-fixes/issues/05-playback-tie-across-empty-measure.md)：播放時連結線不跨過空小節。
 - [x] [06](../.scratch/volta-lyric-and-display-fixes/issues/06-staff-grace-chords.md)：五線譜畫出整個倚音和弦。
 - [x] [07](../.scratch/volta-lyric-and-display-fixes/issues/07-show-tempo-changes.md)：譜面顯示曲中的速度變更。
+
+### E. 整個分支檢查發現的問題
+
+2026-12-26 以 `main` 為基準檢查整個分支（到 `8969feb`）的結果；重現情形與驗收條件以 ticket 為準。
+
+**合併到 `main` 前建議先修：**
+
+- [ ] [01](../.scratch/branch-review-fixes/issues/01-untrusted-project-values.md)：專案檔的內容不會變成網頁標籤。
+- [ ] [02](../.scratch/branch-review-fixes/issues/02-score-edit-covered-rests.md)：在總譜的數小節休止上編輯看得到結果。
+- [ ] [03](../.scratch/branch-review-fixes/issues/03-minimum-spacing-across-voices.md)：寬度很窄時不同時刻的音仍前後分開。
+- [ ] [04](../.scratch/branch-review-fixes/issues/04-abc-multi-voice-key-change.md)：多聲部樂譜在 ABC 行首換調後可以匯回。
+- [ ] [05](../.scratch/branch-review-fixes/issues/05-musicxml-staff-gaps.md)：MusicXML 兩行譜表的音符留在原本的拍點。
+
+**其他錯誤**（10 開始前要由使用者確認行為）：
+
+- [ ] [06](../.scratch/branch-review-fixes/issues/06-encore-pdf-section-title-measure.md)：Encore PDF 的段落標題放在正確的小節。
+- [ ] [07](../.scratch/branch-review-fixes/issues/07-staff-chord-second-alignment.md)：符桿朝下的和弦對齊拍點。
+- [ ] [08](../.scratch/branch-review-fixes/issues/08-paste-adjacent-tuplets.md)：以音符貼上時相鄰的三連音維持各自一組。
+- [ ] [09](../.scratch/branch-review-fixes/issues/09-grand-staff-width-on-delete.md)：刪除大譜表休止的第一小節時保留寬度。
+- [ ] [10](../.scratch/branch-review-fixes/issues/10-delete-fixed-key-start.md)：刪除固定調起點的小節後固定調仍在。
+
+**整理與文件**（11 即待辦 B 的候選 5；15 要先討論切法，可與候選 6 一起；16 即待辦 C 的文件過時）：
+
+- [ ] [11](../.scratch/branch-review-fixes/issues/11-shared-line-drawing.md)：分譜與總譜共用一行的繪製流程。
+- [ ] [12](../.scratch/branch-review-fixes/issues/12-clickable-area-for-marks.md)：速度與換調標示容易點選。
+- [ ] [13](../.scratch/branch-review-fixes/issues/13-deduplicate-small-helpers.md)：合併重複的小段程式並釐清命名。
+- [ ] [14](../.scratch/branch-review-fixes/issues/14-shared-mark-sizes-and-arc-kind.md)：記號尺寸與連結線種類只定義一次。
+- [ ] [15](../.scratch/branch-review-fixes/issues/15-split-workspace.md)：拆分編輯器狀態管理。
+- [ ] [16](../.scratch/branch-review-fixes/issues/16-outdated-documents.md)：更新過時的文件。
 
 ## 1. 先讀這些
 
