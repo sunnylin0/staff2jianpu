@@ -371,6 +371,8 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 	};
 
 	let cursorTicks = 0;
+	/** 小節內最晚寫到的位置，包含以 `<forward>` 空出的拍子。 */
+	let endTick = 0;
 	let orderSeq = 0;
 	/** 各譜表等待下一個音符的和弦名稱。 */
 	const pendingChordNames = new Map<number, string[]>();
@@ -428,6 +430,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			const dur = Number.parseFloat(childText(child, 'duration'));
 			if (Number.isFinite(dur) && dur > 0) {
 				cursorTicks += dur;
+				endTick = Math.max(endTick, cursorTicks);
 			}
 			continue;
 		}
@@ -541,6 +544,7 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 		const { duration, dots, ticks } = parseNoteDuration(child, state.divisions);
 		if (!isGrace && ticks > 0) {
 			cursorTicks += ticks;
+			endTick = Math.max(endTick, cursorTicks);
 		}
 
 		const slurStart: string[] = [];
@@ -634,8 +638,6 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 		voiceBucket.items.push({ tick: noteStartTick, order: orderSeq++, event: ev, ticks: isGrace ? 0 : ticks });
 	}
 
-	const allItems = [...staffVoiceBuckets.values()].flatMap((m) => [...m.values()].flatMap((b) => b.items));
-	const endTick = allItems.reduce((end, { tick, ticks }) => Math.max(end, tick + ticks), 0);
 	record.beats = endTick / state.divisions;
 	for (const [staffNum, buckets] of staffVoiceBuckets.entries()) {
 		const voiceMap = new Map<string, NoteEvent[]>();
@@ -790,8 +792,8 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 				}));
 				// 若所有 voice 皆無事件，精簡為單一空 voice
 				const nonEmpty = voices.some((v) => v.events.length > 0);
-				// 音符都寫在另一行譜表時，這一行整小節休止
-				if (!nonEmpty && staffCount > 1 && m) voices[0]!.events = fillVoiceGaps([], m.beats);
+				// 音符都寫在另一行譜表，或整小節以 `<forward>` 空出時，補滿休止
+				if (!nonEmpty && m) voices[0]!.events = fillVoiceGaps([], m.beats);
 				const firstVoice = (nonEmpty ? voices : [voices[0]!])[0]!.events;
 				const anchorToEvent = <T extends { at: number }>(mark: T): T => ({
 					...mark,

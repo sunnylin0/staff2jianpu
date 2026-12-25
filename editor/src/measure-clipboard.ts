@@ -40,10 +40,16 @@ interface TupletGroup {
 	events: NoteEvent[];
 }
 
-/** 連音已寫出的音符是否剛好補滿整組；例如三連音要三個相同時值，或長度相當的組合。 */
+/**
+ * 連音已寫出的音符是否剛好補滿整組；例如三連音要三個相同時值，或長度相當的組合。
+ *
+ * 六連音的一半也能平分成六份，但每份比寫出的音符都短，不算補滿。
+ */
 function isWholeTuplet(events: readonly NoteEvent[], actual: number): boolean {
-	const unit = events.reduce((sum, ev) => sum + eventQuarterBeats({ ...ev, tuplet: null }), 0) / actual;
-	return Number.isInteger(Math.log2(unit));
+	const beatsOf = (ev: NoteEvent): number => eventQuarterBeats({ ...ev, tuplet: null });
+	const unit = events.reduce((sum, ev) => sum + beatsOf(ev), 0) / actual;
+	const shortest = Math.min(...events.map((ev) => beatsOf({ ...ev, dots: 0 })));
+	return Number.isInteger(Math.log2(unit)) && unit >= shortest;
 }
 
 /**

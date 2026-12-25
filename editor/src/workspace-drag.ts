@@ -15,7 +15,7 @@ import { clampBarlineShift, findInnerBarline, type InnerBarline } from './measur
 import { selectionToDomSelectors } from './selection-codec';
 import { resolveLayout } from './styles';
 import type { JianpuProject, Offset2D } from './types';
-import { rowPrefix, widthScope, type WorkspaceCore } from './workspace-core';
+import { findPartMeasure, rowPrefix, widthScope, type WorkspaceCore } from './workspace-core';
 
 /** 可直接拖動的記號：和弦名稱與力度。 */
 export type MarkSelection = Extract<EditorSelection, { kind: 'chordName' | 'text' }>;
@@ -138,7 +138,7 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 				);
 			}
 			case 'lyric': {
-				const pm = project.parts[target.partIdx]?.measures.find((m) => m.no === target.measureNo);
+				const pm = findPartMeasure(project, target);
 				const ev = pm?.voices[target.voiceIdx]?.events[target.eventIdx];
 				if (!ev) return null;
 				return at(

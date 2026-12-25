@@ -105,7 +105,7 @@ function checkEvent(ev: Fields, where: string): void {
 	check(ev, 'slurStart', '圓滑線起點', TEXT_LIST, where);
 	check(ev, 'slurEnd', '圓滑線終點', TEXT_LIST, where);
 	check(ev, 'articulations', '演奏記號', TEXT_LIST, where);
-	check(ev, 'ornaments', '裝飾音', TEXT_LIST, where);
+	check(ev, 'ornaments', '裝飾記號', TEXT_LIST, where);
 	check(ev, 'techniques', '技巧記號', TEXT_LIST, where);
 	for (const lyric of records(ev, 'lyrics', '歌詞', where)) {
 		check(lyric, 'verse', '歌詞段號', COUNT, where);
@@ -144,10 +144,10 @@ function checkPart(part: Fields, where: string): void {
 	] as const) {
 		check(part, key, name, TEXT, where);
 	}
-	check(part, 'octaveShift', '八度移動', NUMBER, where);
-	for (const seg of records(part, 'jianpuKey', '簡譜調號', where)) {
-		check(seg, 'from', '簡譜調號起始小節', MEASURE_NO, where);
-		check(seg, 'mode', '簡譜調號模式', oneOf(['follow', 'fixed']), where);
+	check(part, 'octaveShift', '移八度顯示', NUMBER, where);
+	for (const seg of records(part, 'jianpuKey', '簡譜調性', where)) {
+		check(seg, 'from', '簡譜調性起始小節', MEASURE_NO, where);
+		check(seg, 'mode', '簡譜調性模式', oneOf(['follow', 'fixed']), where);
 		check(seg, 'key', '簡譜固定調', integer(-99, 99), where);
 	}
 	records(part, 'measures', '小節', where).forEach((pm, i) =>

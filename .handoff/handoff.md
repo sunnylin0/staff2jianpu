@@ -3,8 +3,8 @@
 - **更新日期**：2026-12-26
 - **分支**：`feat/staff-notation-beat-alignment`，最新提交見 `git log`，**尚未推送或合併**。
 - **未提交**：沒有進行到一半的程式；其餘以 `git status` 為準。
-- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)的候選 1–3、待辦 A 與 D 已完成。2026-12-26 檢查過整個分支，發現的問題列在待辦 E。
-- **下一步**：待辦 E。01–05 建議在合併到 `main` 前先修，各張沒有先後相依；**等使用者指定張號再動工**。
+- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)只剩候選 4；待辦 A、D、E 已完成，並審查過待辦 E 的全部變更。
+- **下一步**：由使用者決定是否推送並合併到 `main`；其餘為待辦 B 的候選 4 與待辦 C。
 
 ## 待辦事項
 
@@ -48,11 +48,11 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 - 手動把很多小節固定在同一行、又每小節變速時，速度標示可能相疊；自動換行沒有發現這個情形。
 - 多小節跳房的 PDF 匯入是用改過括弧的《繁花》內容測試，手上沒有真正的實例。
 
-### E. 整個分支檢查發現的問題
+### E. 整個分支檢查發現的問題（已完成）
 
 2026-12-26 以 `main` 為基準檢查整個分支（到 `8969feb`）的結果；重現情形與驗收條件以 ticket 為準。
 
-**合併到 `main` 前建議先修：**
+**合併到 `main` 前要先修的：**
 
 - [x] [01](../.scratch/branch-review-fixes/issues/01-untrusted-project-values.md)：專案檔的內容不會變成網頁標籤。
 - [x] [02](../.scratch/branch-review-fixes/issues/02-score-edit-covered-rests.md)：在總譜的數小節休止上編輯看得到結果。
@@ -60,14 +60,7 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 - [x] [04](../.scratch/branch-review-fixes/issues/04-abc-multi-voice-key-change.md)：多聲部樂譜在 ABC 行首換調後可以匯回。
 - [x] [05](../.scratch/branch-review-fixes/issues/05-musicxml-staff-gaps.md)：MusicXML 兩行譜表的音符留在原本的拍點。
 
-ticket 沒寫的線索：
-
-- 01：畫面以 `innerHTML` 顯示 SVG（`main.ts` 的 `renderCanvasPages`）；讀入檢查放在 `score-import.ts` 的 `parseJianpuProjectJson`。
-- 02：只有輸入音高時會呼叫 `editor.ts` 的 `splitCoveringRest`；`jianpu.ts` 的 `buildExpandedScoreSlots` 會把被涵蓋的小節換成空小節。
-- 03：`elements/spacing.ts` 中跨聲部規則的 `min: 0`。
-- 05：`musicxml.ts` 分譜表的段落只依 tick 排序，沒有補空拍。
-
-**其他錯誤**（10 開始前要由使用者確認行為）：
+**其他錯誤**（10 由使用者確認：固定調交給下一小節）：
 
 - [x] [06](../.scratch/branch-review-fixes/issues/06-encore-pdf-section-title-measure.md)：Encore PDF 的段落標題放在正確的小節。
 - [x] [07](../.scratch/branch-review-fixes/issues/07-staff-chord-second-alignment.md)：符桿朝下的和弦對齊拍點。
@@ -75,9 +68,7 @@ ticket 沒寫的線索：
 - [x] [09](../.scratch/branch-review-fixes/issues/09-grand-staff-width-on-delete.md)：刪除大譜表休止的第一小節時保留寬度。
 - [x] [10](../.scratch/branch-review-fixes/issues/10-delete-fixed-key-start.md)：刪除固定調起點的小節後固定調仍在。
 
-線索：06 的 `encore-pdf.ts` `collectNonMusicLines` 用了整列的 `lineBbox`，應改用非音樂字元本身的範圍；07 在 `elements/staff-builder.ts` 以 `heads[0]` 定位；08 在 `measure-clipboard.ts` 的 `renewIds`，MusicXML 匯入的連音編號每小節重來；09、10 在 `skeleton-edit.ts`。
-
-**整理與文件**（11 即待辦 B 的候選 5；15 要先討論切法，可與候選 6 一起；16 即待辦 C 的文件過時）：
+**整理與文件**（11、15 即待辦 B 的候選 5、6；16 即待辦 C 的文件過時）：
 
 - [x] [11](../.scratch/branch-review-fixes/issues/11-shared-line-drawing.md)：分譜與總譜共用一行的繪製流程。
 - [x] [12](../.scratch/branch-review-fixes/issues/12-clickable-area-for-marks.md)：速度與換調標示容易點選。
@@ -85,6 +76,10 @@ ticket 沒寫的線索：
 - [x] [14](../.scratch/branch-review-fixes/issues/14-shared-mark-sizes-and-arc-kind.md)：記號尺寸與連結線種類只定義一次。
 - [x] [15](../.scratch/branch-review-fixes/issues/15-split-workspace.md)：拆分編輯器狀態管理。
 - [x] [16](../.scratch/branch-review-fixes/issues/16-outdated-documents.md)：更新過時的文件。
+
+已知而未處理：
+
+- 相鄰兩小節各有一組「以三個八分音符寫成的六連音」且編號相同時，複製後會當成同一組；和「一組六連音跨過小節線」無法區分。
 
 ## 1. 先讀這些
 

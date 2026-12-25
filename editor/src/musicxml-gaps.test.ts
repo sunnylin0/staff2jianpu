@@ -99,6 +99,19 @@ describe('MusicXML 空出的拍子', () => {
 		]);
 	});
 
+	it('小節結尾以 <forward> 空出的拍子也補成休止', () => {
+		const half = (pitch: string, staff: number): string => note(pitch, 2, staff) + move('forward', 2);
+		expect(onsets(half('C5', 1) + move('backup', 4) + half('C3', 2))).toEqual(
+			['C5', 'C3'].map((pitch) => [
+				[
+					[pitch, 0, 2],
+					['0', 2, 2],
+				],
+			]),
+		);
+		expect(onsets(move('forward', 4), 1)).toEqual([[[['0', 0, 4]]]]);
+	});
+
 	it('不足拍的弱起小節不補休止', () => {
 		expect(onsets(note('G4', 1, 1), 1)).toEqual([[[['G4', 0, 1]]]]);
 	});

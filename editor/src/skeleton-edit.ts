@@ -1,9 +1,9 @@
 /** 全曲小節骨架的增刪：所有分部同步，並重編以小節號記錄的資料。 */
 import { setOptional } from './optional-field';
-import { partViewIndices } from './grand-staff';
+import { partViewColumns, partViewIndices } from './grand-staff';
 import { renumberLineStarts, type LineStarts } from './line-starts';
 import { renumberFactors } from './measure-widths';
-import { isMultiRest, isSilent, restSpans } from './multi-rest';
+import { isMultiRest, restLength, restSpans } from './multi-rest';
 import { createEmptyMeasure } from './project-builder';
 import { fillRestSpans } from './skeleton-align';
 import { breakTiesInto, removeSlurs } from './slur-ids';
@@ -51,12 +51,11 @@ function passJianpuKeyOn(part: Part, removedNo: number): void {
 function passRestWidthsOn(project: JianpuProject, removedNo: number): void {
 	project.parts.forEach((part, idx) => {
 		const factor = part.measureWidths?.[removedNo];
-		// 大譜表共用第一個分部的寬度，另一行開始休止時也要處理
-		const rows = partViewIndices(project, idx);
-		if (factor === undefined || rows[0] !== idx) return;
-		const measures = rows.flatMap((i) => project.parts[i]!.measures.find(({ no }) => no === removedNo) ?? []);
-		const isRestColumn = measures.some(isMultiRest) && measures.every((m) => isMultiRest(m) || isSilent(m));
-		if (!isRestColumn) return;
+		if (factor === undefined || partViewIndices(project, idx)[0] !== idx) return;
+		const startsRest = part.measures.some((m) => m.no === removedNo && isMultiRest(m));
+		// 大譜表共用第一個分部的寬度，由另一行開始休止時，兩行合併成一欄才沿用
+		const column = partViewColumns(project, idx).find((c) => c.globalMeasure.no === removedNo);
+		if (!startsRest && restLength(column?.measures[0]) < 2) return;
 		part.measureWidths = { ...part.measureWidths, [removedNo + 1]: factor };
 	});
 }

@@ -2839,13 +2839,13 @@ interface LineSource {
 	staff: StaffContext | null;
 }
 
-interface ExpandedScorePart extends LineSource {
+interface ExpandedPart extends LineSource {
 	part: Part;
 	partIndex: number;
 	suppressLyrics: boolean;
 }
 
-interface ScoreSystem {
+interface SystemLayout {
 	measureIndices: number[];
 	geometry: LineGeometry;
 	pageBreak: boolean;
@@ -3080,15 +3080,15 @@ function collectMeasureMetrics(
  * @param lineWidths 每一行各小節的寬度
  * @returns 總譜系統列表
  */
-function buildScoreSystems(
+function buildSystems(
 	{ isSinglePart, staffStartX }: SystemPagesConfig,
-	expandedByPart: ExpandedScorePart[],
+	expandedByPart: ExpandedPart[],
 	lines: readonly BrokenLine[],
 	metrics: readonly MeasureMetric[],
 	lineWidths: readonly LineWidths[],
 	st: ResolvedStyles,
 	lyCfg: ResolvedLayout,
-): ScoreSystem[] {
+): SystemLayout[] {
 	const hasStaff = expandedByPart.some((entry) => entry.staff !== null);
 	return lines.map(({ indices }, lineIdx) => {
 		const firstIdx = indices[0]!;
@@ -3134,10 +3134,10 @@ function buildScoreSystems(
 /**
  * 繪製一行中的個別分部，分譜與總譜共用（含分部名稱、`data-part-idx` 包裝、小節內容與頂部小節號）。
  */
-function renderScorePartRow(params: {
+function renderPartRow(params: {
 	project: JianpuProject;
 	rowPos: {
-		row: ScoreSystem['rows'][number];
+		row: SystemLayout['rows'][number];
 		rowY: number;
 		baselineY: number;
 		barTop: number;
@@ -3294,7 +3294,7 @@ function renderBrace(right: number, top: number, bottom: number): string {
 
 /** 繪製系統中每組大譜表的大括號，以及兩行之間相連的小節線。 */
 function renderGrandStaffFrames(
-	rows: ReadonlyArray<{ row: ScoreSystem['rows'][number]; barTop: number; barBottom: number }>,
+	rows: ReadonlyArray<{ row: SystemLayout['rows'][number]; barTop: number; barBottom: number }>,
 	startBarX: number,
 	systemLineX: number,
 ): string {
@@ -3331,9 +3331,9 @@ function renderGrandStaffFrames(
 /**
  * 繪製總譜單一系統（左端系統連結線、跨分部縱向小節線與各分部列）。
  */
-function renderScoreSystem(params: {
+function renderSystem(params: {
 	project: JianpuProject;
-	sys: ScoreSystem;
+	sys: SystemLayout;
 	sysIdx: number;
 	sysY: number;
 	pageIdx: number;
@@ -3396,7 +3396,7 @@ function renderScoreSystem(params: {
 	els.push(renderGrandStaffFrames(rowPositions, staffStartX - 4, systemLineX));
 
 	rowPositions.forEach((rowPos, rIdx) => {
-		renderScorePartRow({
+		renderPartRow({
 			project,
 			rowPos,
 			rIdx,
@@ -3447,7 +3447,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderOpti
 		({ part }, i) => part.grandStaffId && part.grandStaffId === activeParts[i + 1]?.part.grandStaffId,
 	);
 	const braceColumnW = hasBrace ? BRACE.width + BRACE.gap : 0;
-	const expandedByPart: ExpandedScorePart[] = activeParts.map(({ part, partIndex }) => {
+	const expandedByPart: ExpandedPart[] = activeParts.map(({ part, partIndex }) => {
 		const staff = isStaffPart(project, partIndex) ? createStaffContext(part, st) : null;
 		return {
 			part,
@@ -3496,7 +3496,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0, option
 	const { st, marginLeft } = shell;
 	const parts = partIndices.map((idx) => project.parts[idx]!);
 	const shared = measureColumns(project.global.measures, parts);
-	const rows: ExpandedScorePart[] = parts.map((part, rowIdx) => {
+	const rows: ExpandedPart[] = parts.map((part, rowIdx) => {
 		const partIndex = partIndices[rowIdx]!;
 		const staff = isStaffPart(project, partIndex) ? createStaffContext(part, st) : null;
 		const sizes = jianpuSizes(spacingStyles(st, [staff]));
@@ -3531,7 +3531,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0, option
 }
 
 interface SystemPagesConfig {
-	rows: ExpandedScorePart[];
+	rows: ExpandedPart[];
 	/** 只有一個分部的分譜：沒有分部的外層群組，行距也不加寬。 */
 	isSinglePart: boolean;
 	/** 樂譜主體的左邊界。 */
@@ -3587,7 +3587,7 @@ function renderSystemPagesSvg(
 		widthFactors,
 	);
 	options?.onMeasureLines?.(lineWidths.map((line) => line.measures));
-	const systems = buildScoreSystems(config, expandedByPart, brokenLines, metrics, lineWidths, st, lyCfg);
+	const systems = buildSystems(config, expandedByPart, brokenLines, metrics, lineWidths, st, lyCfg);
 	const pagedSystems = paginateByHeight(
 		systems,
 		shell,
@@ -3634,7 +3634,7 @@ function renderSystemPagesSvg(
 
 		let sysY = shell.pageTopBodyY(pageNo);
 		sysList.forEach((sys, sysIdx) => {
-			renderScoreSystem({
+			renderSystem({
 				project,
 				sys,
 				sysIdx,

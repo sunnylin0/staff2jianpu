@@ -48,6 +48,19 @@ describe('速度、換調與段落標題的點選範圍', () => {
 		expect(y + height).toBeGreaterThanOrEqual(text.y);
 	});
 
+	it('每種演奏與裝飾記號都有點選範圍', async () => {
+		const project = await sample();
+		const [event] = project.parts[0]!.measures[0]!.voices[0]!.events;
+		const articulations = ['staccato', 'accent', 'tenuto', 'marcato', 'fermata'];
+		const ornaments = ['trill', 'mordent', 'turn'];
+		Object.assign(event!, { tremolo: 2, articulations, ornaments });
+		const svg = renderPartPagesSvg(project)[0]!;
+		const missing = ['tremolo', ...articulations, ...ornaments].filter(
+			(name) => !new RegExp(`data-attr="${name}"[^>]*><rect [^>]*fill="transparent"`).test(svg),
+		);
+		expect(missing).toEqual([]);
+	});
+
 	it('以圖形繪製音符的速度，範圍包含音符', async () => {
 		const svg = renderPartPagesSvg(await sample('2'))[0]!;
 		const hit = hitOf(svg, '= 132');

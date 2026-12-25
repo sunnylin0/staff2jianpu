@@ -279,4 +279,29 @@ describe('相鄰小節的連音', () => {
 		paste(project, 2, 3);
 		expect(groups(project, 3)).toEqual([3]);
 	});
+
+	it('六連音在小節線兩邊各一半時，複製後仍是一組', () => {
+		const project = withTuplets(
+			[
+				[1, 4],
+				[1, 4],
+				[2, 4],
+			],
+			[triplet('x'), triplet('x')],
+		);
+		for (const { voices } of project.parts[0]!.measures.slice(0, 2)) {
+			for (const ev of voices[0]!.events) {
+				ev.duration = '16';
+				ev.tuplet = { actual: 6, normal: 4, id: 'x' };
+			}
+		}
+		const [first, second] = copyMeasures(project, {
+			partIdxs: [0],
+			fromNo: 1,
+			toNo: 2,
+		}).parts[0]!;
+		const idsOf = (m: typeof first): Array<string | undefined> =>
+			m!.voices[0]!.events.map((ev) => ev.tuplet?.id);
+		expect(new Set([...idsOf(first), ...idsOf(second)]).size).toBe(1);
+	});
 });

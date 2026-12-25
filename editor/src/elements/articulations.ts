@@ -17,11 +17,14 @@ const MARK_SIZES = {
 
 type MarkName = keyof typeof MARK_SIZES;
 
-/** 重音與保持音同時出現時，保持音緊貼在重音上方。 */
-const ACCENT_TENUTO = { lineY: 8.5, height: 10.5 };
+/** 重音與保持音同時出現時，保持音緊貼在重音上方；`lineY` 為橫線與重音上緣的距離。 */
+const ACCENT_TENUTO = { accentHeight: 6.5, tenutoHeight: 4, lineY: 2 };
 
 /** 震音斜線：`base` 為第一條左端的高度，`slope` 為每條右端升高的距離。 */
 const TREMOLO = { half: 3, base: 4, spacing: 2.4, slope: 2 };
+
+/** 點選範圍左右各比記號多出的寬度。 */
+const HIT_PADDING = 1;
 
 const tremoloStrokes = (ev: NoteEvent): number => Math.min(4, Math.max(1, ev.tremolo));
 
@@ -61,14 +64,15 @@ function createPen(centerX: number, style: ElementStyle) {
 	const x = (dx: number): string => px(centerX + dx * sc);
 	const outline = (d: string, width: number, extra = ''): string =>
 		`<path d="${d}" fill="none" stroke="${color}" stroke-width="${strokeWidth(width)}"${extra} />`;
-	const hitRect = (half: number, top: number, height: number): string =>
-		`<rect x="${x(-half)}" y="${px(top)}" width="${px(half * 2 * sc)}" height="${px(height * sc)}" fill="transparent" />`;
 	const text = (y: number, dy: number, size: number, attrs: string, content: string): string =>
 		`<text x="${px(centerX)}" y="${px(y - dy * sc)}" text-anchor="middle" ${font} font-size="${px(size * sc)}"${attrs} fill="${color}">${content}</text>`;
 	const heavy = bold || ' font-weight="700"';
 
 	return {
 		sc,
+		/** 透明的點選範圍；`y` 為記號的下緣。 */
+		hitRect: (y: number, half: number, height: number): string =>
+			`<rect x="${x(-half - HIT_PADDING)}" y="${px(y - height * sc)}" width="${px((half + HIT_PADDING) * 2 * sc)}" height="${px(height * sc)}" fill="transparent" />`,
 		tremolo: (y: number, strokes: number): string =>
 			Array.from({ length: strokes }, (_, i) => {
 				const y0 = y - (TREMOLO.base + i * TREMOLO.spacing) * sc;
@@ -89,14 +93,14 @@ function createPen(centerX: number, style: ElementStyle) {
 			const { half } = MARK_SIZES.marcato;
 			const [top, bottom] = [y - 8.5 * sc, y - 2 * sc];
 			const d = `M ${x(-half)} ${px(bottom)} L ${px(centerX)} ${px(top)} L ${x(half)} ${px(bottom)}`;
-			return hitRect(5, top - 1.5 * sc, 9) + outline(d, 1, ' stroke-linejoin="miter"');
+			return outline(d, 1, ' stroke-linejoin="miter"');
 		},
 		fermata: (y: number): string => {
 			const { half } = MARK_SIZES.fermata;
 			const foot = px(y - 2.5 * sc);
 			const d = `M ${x(-half)} ${foot} Q ${px(centerX)} ${px(y - 10 * sc)} ${x(half)} ${foot}`;
 			const dot = `<circle cx="${px(centerX)}" cy="${px(y - 3.5 * sc)}" r="${strokeWidth(0.9)}" fill="${color}" />`;
-			return hitRect(6, y - 11 * sc, 10) + outline(d, 0.9) + dot;
+			return outline(d, 0.9) + dot;
 		},
 		trill: (y: number): string => text(y, 2, 10, ` font-style="italic"${heavy}`, 'tr'),
 		mordent: (y: number): string => {
@@ -125,21 +129,26 @@ export function renderArticulations(
 	const pen = createPen(centerX, style);
 	const parts: string[] = [];
 	let topY = bottomY;
+	/** 畫出一個記號與它的點選範圍，並往上移動 `height`。 */
+	const push = (name: string, half: number, height: number, graphic: string): void => {
+		parts.push(wrap(pen.hitRect(topY, half, height) + graphic, name));
+		topY -= height * pen.sc;
+	};
 	const add = (name: MarkName): void => {
 		if (!hasMark(ev, name)) return;
-		parts.push(wrap(pen[name](topY), name));
-		topY -= MARK_SIZES[name].height * pen.sc;
+		const { half, height } = MARK_SIZES[name];
+		push(name, half, height, pen[name](topY));
 	};
 
 	if (ev.tremolo > 0) {
 		const strokes = tremoloStrokes(ev);
-		parts.push(wrap(pen.tremolo(topY, strokes), 'tremolo'));
-		topY -= (TREMOLO.base + strokes * TREMOLO.spacing) * pen.sc;
+		push('tremolo', TREMOLO.half, TREMOLO.base + strokes * TREMOLO.spacing, pen.tremolo(topY, strokes));
 	}
 	add('staccato');
 	if (hasMark(ev, 'accent') && hasMark(ev, 'tenuto')) {
-		parts.push(wrap(pen.accent(topY), 'accent'), wrap(pen.tenuto(topY, ACCENT_TENUTO.lineY), 'tenuto'));
-		topY -= ACCENT_TENUTO.height * pen.sc;
+		const { accentHeight, tenutoHeight, lineY } = ACCENT_TENUTO;
+		push('accent', MARK_SIZES.accent.half, accentHeight, pen.accent(topY));
+		push('tenuto', MARK_SIZES.tenuto.half, tenutoHeight, pen.tenuto(topY, lineY));
 	} else {
 		add('tenuto');
 		add('accent');

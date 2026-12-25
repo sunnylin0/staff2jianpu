@@ -56,7 +56,7 @@ export function clampFinite(val: unknown, min: number, max: number, fallback: nu
 	return Math.max(min, Math.min(max, val));
 }
 
-export function sanitizeColor(color: unknown, fallback = '#111111'): string {
+function sanitizeColor(color: unknown, fallback = '#111111'): string {
 	if (typeof color !== 'string') return fallback;
 	const trimmed = color.trim();
 	if (/^#[0-9a-fA-F]{3,8}$/.test(trimmed) || /^[a-zA-Z]{1,24}$/.test(trimmed)) {

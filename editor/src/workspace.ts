@@ -27,6 +27,7 @@ import type { PlayerState } from './playback';
 import { getStaffBuilder, loadStaffBuilder, partViewHasStaff, scoreHasStaff } from './staff-loader';
 import type { JianpuProject, NoteEvent } from './types';
 import {
+	findPartMeasure,
 	chordNameTarget,
 	isGrandStaffView,
 	isSingableLyricSelection,
@@ -119,7 +120,7 @@ export interface Workspace {
 }
 
 function getCurrentLyricDisplayInput(proj: JianpuProject, sel: EventSelection, verse: number): string {
-	const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+	const pm = findPartMeasure(proj, sel);
 	const ev = pm?.voices[sel.voiceIdx]?.events[sel.eventIdx];
 	const ly = ev?.lyrics.find((l) => l.verse === verse);
 	return ly ? formatLyricDisplayText(ly) : '';
@@ -154,7 +155,7 @@ function getMetaOrTextLabelAndValue(
 			const it = proj.texts?.[sel.index];
 			return it ? { label: '修改插入文字', value: it.text } : null;
 		}
-		const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+		const pm = findPartMeasure(proj, sel);
 		const arr = sel.source === 'dynamics' ? pm?.dynamics : pm?.texts;
 		const it = arr?.[sel.index];
 		return it ? { label: sel.source === 'dynamics' ? '修改力度' : '修改表情文字', value: it.text } : null;
@@ -628,7 +629,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	function getSelectedEvent(): NoteEvent | null {
 		const sel = state.selection;
 		if (!state.project || sel?.kind !== 'pitch') return null;
-		const pm = state.project.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+		const pm = findPartMeasure(state.project, sel);
 		return pm?.voices[sel.voiceIdx]?.events[sel.eventIdx] ?? null;
 	}
 

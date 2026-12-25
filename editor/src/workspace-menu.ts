@@ -36,6 +36,7 @@ import { deleteMeasureCommand, insertMeasureCommand } from './skeleton-edit';
 import { resolveLayout } from './styles';
 import type { GlobalMeasure, JianpuProject, Offset2D } from './types';
 import {
+	findPartMeasure,
 	chordNameTarget,
 	isDynamicSelection,
 	isSingableLyricSelection,
@@ -139,11 +140,11 @@ const isMoved = (offset: Offset2D | null): boolean => offset !== null && (offset
 /** 刪除後改選同一位置的音符，方便連續刪除。 */
 function clampSelectionAfterDelete(proj: JianpuProject, sel: EditorSelection): EditorSelection | null {
 	if (sel.kind === 'measureNo') {
-		const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+		const pm = findPartMeasure(proj, sel);
 		return pm ? sel : null;
 	}
 	if (sel.kind !== 'pitch') return null;
-	const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+	const pm = findPartMeasure(proj, sel);
 	const events = pm?.voices[sel.voiceIdx]?.events;
 	if (!events) return null;
 	const minIdx = sel.range && sel.range.length > 0 ? Math.min(...sel.range) : sel.eventIdx;
@@ -352,62 +353,45 @@ export function createMenuControl(
 		return true;
 	}
 
-	/** 作用於按右鍵的小節的動作；不是這類動作時為 `null`。 */
-	function runMeasureAction(measureNo: number, action: ContextMenuAction): boolean | null {
-		switch (action.type) {
-			case 'toggleSysBreak':
-				return measures.toggleLineBreak(menuPartIdx, measureNo);
-			case 'togglePageBreak':
-				return measures.togglePageBreak(menuPartIdx, measureNo);
-			case 'barline':
-				return mutate((proj) =>
-					action.side === 'left'
-						? setMeasureSkeletonCommand(proj, measureNo, { barLeft: action.kind })
-						: setMeasureSkeletonCommand(proj, columnEndNo(proj, menuPartIdx, measureNo), {
-								barRight: action.kind,
-							}),
-				);
-			case 'skeleton':
-				return editSkeleton(measureNo, action.field, action.value);
-			case 'measureOp':
-				return mutate(
-					(proj) =>
-						action.op === 'insertAfter'
-							? insertMeasureCommand(proj, measureNo)
-							: deleteMeasureCommand(proj, measureNo),
-					{ clearSelection: true },
-				);
-			case 'measureNoOp':
-				if (action.op === 'resetAll') return null;
-				return mutate((proj) => resetMeasureNumberOffsetCommand(proj, menuPartIdx, measureNo));
-			case 'widthOp':
-				if (action.op === 'resetAll') return null;
-				return mutate((proj) => resetMeasureWidthCommand(proj, widthScope(state), measureNo));
-			default:
-				return null;
-		}
+	/** 在按右鍵的小節執行；頁面文字的選單沒有對應的小節。 */
+	const onMeasure = (command: (measureNo: number) => boolean): boolean =>
+		menuMeasureNo !== null && command(menuMeasureNo);
+
+	function setBarline(measureNo: number, action: Extract<ContextMenuAction, { type: 'barline' }>): boolean {
+		return mutate((proj) =>
+			action.side === 'left'
+				? setMeasureSkeletonCommand(proj, measureNo, { barLeft: action.kind })
+				: setMeasureSkeletonCommand(proj, columnEndNo(proj, menuPartIdx, measureNo), {
+						barRight: action.kind,
+					}),
+		);
 	}
 
 	function run(action: ContextMenuAction): boolean {
-		const done = menuMeasureNo === null ? null : runMeasureAction(menuMeasureNo, action);
-		if (done !== null) return done;
 		const { project, selection } = state;
 		switch (action.type) {
 			case 'toggleSysBreak':
+				return onMeasure((no) => measures.toggleLineBreak(menuPartIdx, no));
 			case 'togglePageBreak':
+				return onMeasure((no) => measures.togglePageBreak(menuPartIdx, no));
 			case 'barline':
+				return onMeasure((no) => setBarline(no, action));
 			case 'skeleton':
-			case 'measureOp':
-				// 沒有對應的小節
-				return false;
+				return onMeasure((no) => editSkeleton(no, action.field, action.value));
+			case 'measureOp': {
+				const command = action.op === 'insertAfter' ? insertMeasureCommand : deleteMeasureCommand;
+				return onMeasure((no) => mutate((proj) => command(proj, no), { clearSelection: true }));
+			}
 			case 'measureNoOp':
-				return (
-					action.op === 'resetAll' && mutate((proj) => resetAllMeasureNumberOffsetsCommand(proj, menuPartIdx))
-				);
+				if (action.op === 'resetAll') {
+					return mutate((proj) => resetAllMeasureNumberOffsetsCommand(proj, menuPartIdx));
+				}
+				return onMeasure((no) => mutate((proj) => resetMeasureNumberOffsetCommand(proj, menuPartIdx, no)));
 			case 'widthOp':
-				return (
-					action.op === 'resetAll' && mutate((proj) => resetMeasureWidthCommand(proj, widthScope(state)))
-				);
+				if (action.op === 'resetAll') {
+					return mutate((proj) => resetMeasureWidthCommand(proj, widthScope(state)));
+				}
+				return onMeasure((no) => mutate((proj) => resetMeasureWidthCommand(proj, widthScope(state), no)));
 			case 'resetLines':
 				return mutate((proj) => setLineStartsCommand(proj, widthScope(state), undefined));
 			case 'measureContent':

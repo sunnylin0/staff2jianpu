@@ -5,7 +5,7 @@ import type { CrowdedLine } from './jianpu';
 import type { MeasureBox, MeasureSelection } from './measure-selection';
 import type { MeasureLine } from './measure-widths';
 import type { PlayerState } from './playback';
-import type { JianpuProject, NoteEvent } from './types';
+import type { JianpuProject, NoteEvent, PartMeasure } from './types';
 import type { DragPreview } from './workspace-drag';
 import type { ContextMenuModel } from './workspace-menu-items';
 
@@ -100,9 +100,15 @@ export const isGrandStaffView = ({ viewMode, project, activePartIdx }: Workspace
 export const rowPrefix = (state: WorkspaceState, partIdx: number): string =>
 	state.viewMode === 'score' || isGrandStaffView(state) ? `.score-part-row[data-part-idx="${partIdx}"] ` : '';
 
+/** 選取所在的分部小節；小節已不存在時為 `undefined`。 */
+export const findPartMeasure = (
+	proj: JianpuProject,
+	{ partIdx, measureNo }: { partIdx: number; measureNo: number },
+): PartMeasure | undefined => proj.parts[partIdx]?.measures.find(({ no }) => no === measureNo);
+
 function firstVoiceEvent(proj: JianpuProject, sel: EventSelection): NoteEvent | null {
 	if (sel.voiceIdx !== 0) return null;
-	const pm = proj.parts[sel.partIdx]?.measures.find((m) => m.no === sel.measureNo);
+	const pm = findPartMeasure(proj, sel);
 	const ev = pm?.voices[0]?.events[sel.eventIdx];
 	return ev && !ev.grace ? ev : null;
 }
