@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>staff2jianpu 架構檢視 2026-12-25</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+</script>
+<style>
+body { font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; }
+h1, h2 { font-family: "Noto Serif TC", "PMingLiU", Georgia, serif; }
+.deep { background: linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; }
+.seam { border-top: 2px dashed #64748b; }
+.label { font-size: .75rem; letter-spacing: .05em; color: #64748b; }
+.leak { border: 1px solid #dc2626; color: #991b1b; background: #fef2f2; }
+.mod { border: 1px solid #cbd5e1; background: #fff; }
+.box { border-radius: .375rem; padding: .5rem .75rem; font-size: .875rem; }
+.panel { min-width: 0; border-radius: .5rem; border: 1px solid #e2e8f0; background: #fafaf9; padding: 1rem; }
+.mermaid { overflow-x: auto; }
+.m { display: grid; place-items: center; height: 3.25rem; border-radius: .25rem; font-size: .75rem; text-align: center; line-height: 1.2; }
+code { font-size: .9em; overflow-wrap: anywhere; }
+article li { margin-left: 1.1rem; list-style: disc; }
+</style>
+</head>
+<body class="bg-stone-50 text-slate-900">
+<main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+<header class="space-y-4">
+  <h1 class="text-4xl font-bold">staff2jianpu 架構檢視</h1>
+  <p class="text-slate-600">2026-12-25 · <code>d07cd97</code> · 範圍：最近 60 筆提交最常改動的 <code>editor/src/</code></p>
+  <div class="flex flex-wrap gap-4 text-sm items-center">
+    <span class="box mod">module</span>
+    <span class="w-20 seam"></span><span>seam</span>
+    <span class="box leak">leakage（知識外漏）</span>
+    <span class="box deep">deep module</span>
+  </div>
+  <div class="overflow-x-auto"><table class="w-full text-sm bg-white border border-slate-200">
+    <thead class="bg-stone-100 text-left"><tr><th class="p-2">候選</th><th class="p-2">強度</th><th class="p-2">現在的代價</th></tr></thead>
+    <tbody class="divide-y divide-slate-200">
+      <tr><td class="p-2"><a class="underline" href="#c1">1. 分部小節對齊骨架</a></td><td class="p-2">Strong</td><td class="p-2">編輯含休止的 ABC／MusicXML 會弄亂音符（已重現）</td></tr>
+      <tr><td class="p-2"><a class="underline" href="#c2">2. 數小節休止的「欄」</a></td><td class="p-2">Strong</td><td class="p-2">約 15 處各自判斷，規則不一致</td></tr>
+      <tr><td class="p-2"><a class="underline" href="#c3">3. 全曲小節骨架的增刪</a></td><td class="p-2">Strong</td><td class="p-2">曲尾插入小節後，終止線留在中間（已重現）</td></tr>
+      <tr><td class="p-2"><a class="underline" href="#c4">4. 各檢視的版面設定</a></td><td class="p-2">Worth exploring</td><td class="p-2">加一項設定要動約 10 個檔案</td></tr>
+      <tr><td class="p-2"><a class="underline" href="#c5">5. 分譜與總譜的排版流程</a></td><td class="p-2">Worth exploring</td><td class="p-2">每項排版功能要接兩次</td></tr>
+      <tr><td class="p-2"><a class="underline" href="#c6">6. 右鍵選單動作</a></td><td class="p-2">Worth exploring</td><td class="p-2">加一個動作要改 6～8 處</td></tr>
+    </tbody>
+  </table></div>
+</header>
+
+<section id="candidates" class="space-y-10">
+
+<article id="c1" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <h2 class="text-2xl font-bold">1. 讓每個分部的小節都對齊全曲小節骨架</h2>
+  <div class="flex flex-wrap gap-2 text-xs"><span class="px-2 py-1 rounded bg-emerald-100 text-emerald-900 font-semibold">Strong</span><span class="px-2 py-1 rounded bg-slate-100">in-process</span><span class="px-2 py-1 rounded bg-red-100 text-red-900 font-semibold">現有錯誤，已重現</span></div>
+  <p class="font-mono text-sm text-slate-600">abc-import.ts:590 · musicxml.ts:719 · project-builder.ts · score-import.ts · editor.ts:1264–1377 · measure-clipboard.ts</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="panel space-y-3">
+      <p class="label">Before · ABC 匯入「1 小節、休止 3 小節、2 小節」</p>
+      <p class="text-xs">全曲小節骨架</p>
+      <div class="grid grid-cols-6 gap-1"><div class="m mod">1</div><div class="m mod">2</div><div class="m mod">3</div><div class="m mod">4</div><div class="m mod">5</div><div class="m mod">6</div></div>
+      <p class="text-xs">分部小節：休止蓋住的 3、4 沒有存</p>
+      <div class="grid grid-cols-6 gap-1"><div class="m mod">1<br>CDEF</div><div class="m mod">2<br>休止 3</div><div class="m mod">5<br>GABC</div><div class="m mod">6<br>CBAG</div></div>
+      <p class="text-xs">在第 5 小節後插入：依陣列位置重編，音符跑到休止底下</p>
+      <div class="grid grid-cols-6 gap-1"><div class="m mod">1<br>CDEF</div><div class="m mod">2<br>休止 3</div><div class="m leak">3<br>GABC</div><div class="m leak">4<br>CBAG</div><div class="m leak">5<br>空</div><div class="m leak">6<br>無</div></div>
+    </div>
+    <div class="panel space-y-3">
+      <p class="label">After · 進入編輯器前就補齊</p>
+      <div class="grid grid-cols-4 gap-1 text-xs text-center"><div class="box mod">ABC</div><div class="box mod">Music­XML</div><div class="box mod">.enc／PDF</div><div class="box mod">專案檔</div></div>
+      <div class="seam"></div>
+      <div class="deep rounded-lg p-4 space-y-2"><p class="font-semibold">專案建構 module</p><p class="text-sm">保證：分部第 n 筆就是第 n 小節</p>
+        <div class="grid grid-cols-6 gap-1 text-slate-900"><div class="m bg-white">1<br>CDEF</div><div class="m bg-white">2<br>休止 3</div><div class="m bg-slate-300">3</div><div class="m bg-slate-300">4</div><div class="m bg-white">5<br>GABC</div><div class="m bg-white">6<br>CBAG</div></div></div>
+      <div class="seam"></div>
+      <div class="grid grid-cols-3 gap-1 text-xs text-center"><div class="box mod">增刪小節</div><div class="box mod">複製貼上</div><div class="box mod">排版輸出</div></div>
+    </div>
+  </div>
+  <div class="overflow-x-auto"><table class="w-full text-sm border border-slate-200">
+    <thead class="bg-stone-100 text-left"><tr><th class="p-2">操作（上圖的樂譜）</th><th class="p-2">實際結果</th></tr></thead>
+    <tbody class="divide-y divide-slate-200">
+      <tr><td class="p-2">第 5 小節後插入</td><td class="p-2">後兩小節的音符落在休止底下，不再畫出</td></tr>
+      <tr><td class="p-2">刪除第 5 小節</td><td class="p-2">休止由 3 變 2，最後一小節錯位</td></tr>
+      <tr><td class="p-2">複製第 5 小節</td><td class="p-2">複製到空白</td></tr>
+      <tr><td class="p-2">貼到第 5 小節</td><td class="p-2">內容沒變，卻回報成功</td></tr>
+      <tr><td class="p-2">清空第 5 小節</td><td class="p-2">回報「原本就沒有內容」</td></tr>
+    </tbody></table></div>
+  <p><strong>Problem：</strong>分部小節有「補齊」與「省略」兩種形狀，interface 沒有說明，寫入端卻都假設已補齊。</p>
+  <p><strong>Solution：</strong>由專案建構 module 在匯入與開啟專案檔時一律補齊，下游只需認得一種形狀。</p>
+  <ul class="text-sm space-y-1"><li>Locality：對齊規則只在一個 module</li><li>Leverage：所有匯入格式同時受益</li><li>測試直接走「匯入後編輯」</li></ul>
+  <p class="box bg-amber-50 border border-amber-300">與 ADR 一致：ADR-0003 已要求 <code>.enc</code> 依骨架補齊休止。ADR-0002 允許分部小節數與骨架不同，補齊時要保留警示。</p>
+</article>
+
+<article id="c2" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <h2 class="text-2xl font-bold">2. 把數小節休止的「欄」收進一個 module</h2>
+  <div class="flex flex-wrap gap-2 text-xs"><span class="px-2 py-1 rounded bg-emerald-100 text-emerald-900 font-semibold">Strong</span><span class="px-2 py-1 rounded bg-slate-100">in-process</span></div>
+  <p class="font-mono text-sm text-slate-600">jianpu.ts:386–457 · grand-staff.ts:108–160 · line-starts.ts:124 · editor.ts:254, 332, 909, 1316 · measure-clipboard.ts:31 · note-reflow.ts:83 · playback.ts:303 · midi.ts:224 · abc.ts · musicxml.ts</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="panel"><p class="label mb-2">Before · 休止蓋住的小節怎麼處理，各說各話</p>
+      <div class="space-y-1">
+        <div class="box mod flex justify-between gap-3"><span>分譜排版</span><span>略過</span></div>
+        <div class="box mod flex justify-between gap-3"><span>總譜排版</span><span>視為空白，保留換行</span></div>
+        <div class="box mod flex justify-between gap-3"><span>大譜表</span><span>遇手動換行拆開</span></div>
+        <div class="box mod flex justify-between gap-3"><span>拍數檢查</span><span>空白才略過</span></div>
+        <div class="box leak flex justify-between gap-3"><span>← → 移動選取</span><span>停在看不見的小節</span></div>
+        <div class="box leak flex justify-between gap-3"><span>播放</span><span>照樣播放</span></div>
+        <div class="box leak flex justify-between gap-3"><span>MIDI 匯出</span><span>不檢查休止</span></div>
+        <div class="box mod flex justify-between gap-3"><span>逐行小節數</span><span>重算一次排版的欄</span></div>
+      </div></div>
+    <div class="panel"><p class="label mb-2">After · 一個地方回答「這個檢視有哪些欄」</p>
+      <pre class="mermaid">flowchart TD
+  A[排版] --> R
+  B[選取移動] --> R
+  C[播放與 MIDI] --> R
+  D[複製貼上] --> R
+  E[逐行小節數] --> R
+  R[數小節休止 module]
+  classDef deep fill:#0f172a,stroke:#334155,color:#f8fafc,stroke-width:2px;
+  class R deep</pre></div>
+  </div>
+  <p><strong>Problem：</strong>「哪些小節合併成一欄」是領域規則，卻沒有自己的 module；ticket 07 為此又多寫了一份。</p>
+  <p><strong>Solution：</strong>以 <code>grand-staff.ts</code> 內部已有的休止涵蓋計算為起點，加深成所有呼叫端共用的 module。</p>
+  <ul class="text-sm space-y-1"><li>Locality：休止規則只改一處</li><li>Leverage：一個 interface，約 15 處使用</li><li>方向鍵與播放的偏差一併消失</li></ul>
+  <p class="text-sm text-slate-600">方向鍵停在看不見的小節、休止底下殘留音符仍排入播放，已由探查程式重現。MIDI 一項只讀過程式碼。</p>
+</article>
+
+<article id="c3" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <h2 class="text-2xl font-bold">3. 全曲小節骨架只用一種方式增刪</h2>
+  <div class="flex flex-wrap gap-2 text-xs"><span class="px-2 py-1 rounded bg-emerald-100 text-emerald-900 font-semibold">Strong</span><span class="px-2 py-1 rounded bg-slate-100">in-process</span><span class="px-2 py-1 rounded bg-red-100 text-red-900 font-semibold">現有錯誤，已重現</span></div>
+  <p class="font-mono text-sm text-slate-600">editor.ts:1252–1390 · measure-clipboard.ts:170–207 · line-starts.ts</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="panel"><p class="label mb-2">Before · 兩套實作</p>
+      <div class="overflow-x-auto"><table class="w-full text-sm bg-white border border-slate-200"><thead><tr class="text-left bg-stone-100"><th class="p-2">規則</th><th class="p-2">後方插入</th><th class="p-2">貼上補小節</th></tr></thead><tbody class="divide-y divide-slate-200">
+      <tr><td class="p-2">沿用拍號、調號</td><td class="p-2">有</td><td class="p-2">有</td></tr>
+      <tr><td class="p-2">延長數小節休止</td><td class="p-2">有</td><td class="p-2">有</td></tr>
+      <tr><td class="p-2">移動終止線</td><td class="p-2"><span class="box leak">沒有</span></td><td class="p-2">有</td></tr>
+      <tr><td class="p-2">重編小節號</td><td class="p-2">有</td><td class="p-2">不需要</td></tr>
+      <tr><td class="p-2">滿行後另起新行</td><td class="p-2">沒有（刻意）</td><td class="p-2">有</td></tr></tbody></table></div></div>
+    <div class="panel space-y-3"><p class="label">After · 一個 deep module</p>
+      <div class="grid grid-cols-3 gap-2 text-center"><div class="box mod">後方插入</div><div class="box mod">刪除</div><div class="box mod">貼上</div></div>
+      <div class="seam"></div>
+      <div class="deep rounded-lg p-4 text-sm space-y-1"><p class="font-semibold text-base">小節骨架編修 module</p><p>終止線</p><p>各分部補小節與休止</p><p>小節號：調性、寬度、行首、錨定文字</p></div></div>
+  </div>
+  <p><strong>Problem：</strong>在最後一小節按「後方插入小節」，終止線留在倒數第二小節；同樣的規則在貼上時卻是對的。</p>
+  <p><strong>Solution：</strong>把補小節併入既有的增刪與重編，連同所有以小節號為鍵的資料一起負責。</p>
+  <ul class="text-sm space-y-1"><li>Locality：小節號重編集中一處</li><li>新增依小節號的資料不會漏改</li><li>刪掉重複的補小節 implementation</li></ul>
+</article>
+
+<article id="c4" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <h2 class="text-2xl font-bold">4. 收攏總譜與分譜各自的版面設定</h2>
+  <div class="flex flex-wrap gap-2 text-xs"><span class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-semibold">Worth exploring</span><span class="px-2 py-1 rounded bg-slate-100">in-process</span></div>
+  <p class="font-mono text-sm text-slate-600">workspace.ts:1066, 1402–1455 · editor.ts:1084–1190 · jianpu.ts:3167, 3795, 3838 · line-starts.ts:140 · multipart.ts:55 · score-import.ts:103 · styles.ts:425</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="panel"><p class="label mb-2">Before · 歸屬規則外漏</p><pre class="mermaid">flowchart LR
+  W[workspace] --> F
+  E[editor] --> F
+  J[jianpu] --> F
+  L[line-starts] --> F
+  M[multipart] --> F
+  S[score-import] --> F
+  T[styles] --> F
+  F[四個欄位：總譜與分譜的寬度倍率、行首]
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class F leak</pre></div>
+    <div class="panel space-y-3"><p class="label">After · 只問「目前檢視的設定」</p>
+      <div class="grid grid-cols-3 gap-2 text-center"><div class="box mod">排版</div><div class="box mod">編輯</div><div class="box mod">讀檔</div></div><div class="seam"></div>
+      <div class="deep rounded-lg p-4 text-sm space-y-1"><p class="font-semibold text-base">檢視版面設定 module</p><p>總譜存哪裡、大譜表歸誰</p><p>換行的優先順序</p><p>成組、調換分部、重編小節號</p></div></div>
+  </div>
+  <p><strong>Problem：</strong>「總譜存在版面、分譜存在大譜表的第一個分部」這條規則，7 個檔案都要知道。</p>
+  <p><strong>Solution：</strong>把歸屬與換行優先順序放到同一個 seam 後面；倍率與行首的計算本身已夠 deep，保留不動。</p>
+  <ul class="text-sm space-y-1"><li>Leverage：下一項設定只接一次</li><li>Locality：大譜表歸屬只寫一次</li><li><code>MeasureWidthScope</code> 名稱不再誤導</li></ul>
+  <p class="text-sm text-slate-600">依據：逐行小節數那筆提交（<code>e2b8acf</code>）動了約 10 個非測試檔案。</p>
+</article>
+
+<article id="c5" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <h2 class="text-2xl font-bold">5. 分譜改走總譜的排版流程</h2>
+  <div class="flex flex-wrap gap-2 text-xs"><span class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-semibold">Worth exploring</span><span class="px-2 py-1 rounded bg-slate-100">in-process</span></div>
+  <p class="font-mono text-sm text-slate-600">jianpu.ts（3,988 行）：3143–3341、3541–3576 · workspace.ts:623</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="panel"><p class="label mb-2">Before · 兩條平行流程</p>
+      <div class="grid grid-cols-2 gap-2 text-center text-sm">
+        <strong>分譜</strong><strong>總譜、大譜表</strong>
+        <div class="box mod">量寬度</div><div class="box mod">量寬度</div>
+        <div class="box mod">換行</div><div class="box mod">換行</div>
+        <div class="box mod">分頁</div><div class="box mod">分頁</div>
+        <div class="box leak">畫一行<br>約 25 個欄位</div><div class="box leak">畫一行<br>約 25 個欄位</div>
+        <div class="box mod">頁首、頁尾</div><div class="box mod">頁首、頁尾</div>
+      </div></div>
+    <div class="panel space-y-3"><p class="label">After · 分譜就是只有一個分部的系統</p>
+      <div class="grid grid-cols-3 gap-2 text-center"><div class="box mod">分譜</div><div class="box mod">大譜表</div><div class="box mod">總譜</div></div><div class="seam"></div>
+      <div class="deep rounded-lg p-4 text-sm space-y-1"><p class="font-semibold text-base">排版 module</p><p>量寬度 → 換行 → 分頁</p><p>畫一行 → 頁首、頁尾</p></div></div>
+  </div>
+  <p><strong>Problem：</strong>逐行小節數、擁擠提示、小節選取都在兩條流程各接一次；呼叫端還要同時傳兩種「拍數錯誤」格式。</p>
+  <p><strong>Solution：</strong>讓分譜成為系統流程的一個分部特例，差異集中在欄的產生與頁首規則。</p>
+  <ul class="text-sm space-y-1"><li>Leverage：排版功能只接一次</li><li>Interface 縮小：拍數錯誤只傳一種</li><li>既有基準圖可逐字比對</li></ul>
+  <p class="box bg-amber-50 border border-amber-300">與 ADR-0006「間距與選取只需要一份程式」方向一致。CODING_STANDARDS 第 3 節固定了分譜的屬性順序，需保留或同步修改測試。</p>
+</article>
+
+<article id="c6" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <h2 class="text-2xl font-bold">6. 右鍵選單動作只宣告一次</h2>
+  <div class="flex flex-wrap gap-2 text-xs"><span class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-semibold">Worth exploring</span><span class="px-2 py-1 rounded bg-slate-100">local-substitutable</span></div>
+  <p class="font-mono text-sm text-slate-600">index.html · main.ts:197, 1588–1642, 1978–2082 · workspace.ts:190–245, 1368–1400, 1519–1680</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="panel"><p class="label mb-2">Before · 一個動作經過的地方</p><div class="space-y-1">
+      <div class="box leak">index.html 按鈕與參數</div><div class="box leak">main.ts 按鈕常數、可用狀態</div><div class="box leak">main.ts 解析參數，拼錯時沒有反應</div><div class="seam"></div><div class="box mod">workspace.ts 動作型別、可用條件</div><div class="box mod">workspace.ts 執行、快捷鍵</div></div></div>
+    <div class="panel space-y-3"><p class="label">After · 選單由 workspace 決定</p>
+      <div class="box mod">main.ts：畫出選單、轉送點擊（adapter）</div><div class="seam"></div>
+      <div class="deep rounded-lg p-4 text-sm space-y-1"><p class="font-semibold text-base">選單動作 module</p><p>名稱、快捷鍵、可用條件、執行</p></div></div>
+  </div>
+  <p><strong>Problem：</strong><code>main.ts</code> 的解析與同步是 shallow：把同一份清單再寫一遍，而且沒有單元測試。</p>
+  <p><strong>Solution：</strong>由 workspace 提供完整的選單內容，<code>main.ts</code> 只負責顯示。</p>
+  <ul class="text-sm space-y-1"><li>Locality：加動作只改一處</li><li>按鈕與動作不會對不上</li><li>測試不必開瀏覽器</li></ul>
+  <p class="text-sm text-slate-600"><code>main.ts</code> 另有拖曳目標換算、插入文字定位、單一文字字級與版面表單，也只能靠瀏覽器測試，可用同樣方式逐步移入。</p>
+</article>
+</section>
+
+<section id="top-recommendation" class="deep rounded-xl p-8 space-y-3">
+  <p class="text-sm text-slate-300">Top recommendation</p>
+  <h2 class="text-2xl font-bold"><a class="underline" href="#c1">先做候選 1：讓每個分部的小節都對齊全曲小節骨架</a></h2>
+  <p>目前會讓匯入的樂譜在編輯後音符錯位或消失，而且改動集中、範圍小；候選 2 與 3 也要先有這個保證才好做。</p>
+  <p class="text-sm text-slate-300">建議順序：1 → 3 → 2 → 其餘依需要。</p>
+</section>
+
+<section class="text-sm text-slate-600 space-y-2">
+  <h2 class="text-lg font-bold text-slate-900">查過但不建議動的地方</h2>
+  <ul class="space-y-1 list-disc ml-5">
+    <li>時值計算：<code>theory.ts</code> 已是共用的 deep module，只剩少量重複。</li>
+    <li><code>slur-ids.ts</code>、<code>selection-codec.ts</code>、<code>measure-selection.ts</code>、<code>note-reflow.ts</code>：interface 小、規則完整，通過 deletion test。</li>
+    <li>上一次檢視（2026-12-23）提出的項目大多已完成。</li>
+  </ul>
+  <p>另有一處文件過期：ADR-0006 仍標示「尚未實作」。</p>
+</section>
+</main>
+</body>
+</html>
