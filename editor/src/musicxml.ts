@@ -10,7 +10,14 @@ import { unzipSync } from 'fflate';
 import { groupImportedStaves } from './grand-staff';
 import { isMultiRest, measureColumns, restLength } from './multi-rest';
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
-import { eventDurationTicks, pitchToMidi, resolveClef, wholeFractionToDuration } from './theory';
+import { pairSlurs } from './slur-ids';
+import {
+	eventDurationTicks,
+	eventQuarterBeats,
+	pitchToMidi,
+	resolveClef,
+	wholeFractionToDuration,
+} from './theory';
 import { childText, decodeXmlBytes, escapeXml, findChild, findChildren, parseXml, type XmlNode } from './xml';
 import type {
 	BarLineLeft,
@@ -870,11 +877,81 @@ function pairTies(events: ReadonlyArray<NoteEvent | null>): Map<NoteEvent, TieMa
 	return marks;
 }
 
+/** MusicXML 允許的圓滑線編號。 */
+const SLUR_NUMBERS = [1, 2, 3, 4, 5, 6];
+
+/** 一個事件上結束與開始的圓滑線編號。 */
+interface SlurMarks {
+	stops: number[];
+	starts: number[];
+}
+
+/**
+ * 替分部的圓滑線編號：同時進行的各條編號不同，結束後可重複使用。
+ *
+ * 其他軟體可能依檔案順序或依時間配對，因此兩種順序只要有一種重疊就用不同編號。
+ * 只有一端的圓滑線無法配對，不編號也不輸出；同時超過六條時，多的也不輸出。
+ */
+function numberSlurs(
+	measures: ReadonlyArray<Pick<PartMeasure, 'voices'> & { startBeat: number }>,
+): Map<NoteEvent, SlurMarks> {
+	const positions = new Map<NoteEvent, { order: number; beat: number; voice: number }>();
+	for (const { voices, startBeat } of measures) {
+		voices.forEach(({ events }, voice) => {
+			let beat = startBeat;
+			for (const ev of events) {
+				positions.set(ev, { order: positions.size, beat, voice });
+				if (!ev.grace) beat += eventQuarterBeats(ev);
+			}
+		});
+	}
+
+	const marks = new Map<NoteEvent, SlurMarks>();
+	const marksOf = (ev: NoteEvent): SlurMarks => {
+		const entry = marks.get(ev) ?? { stops: [], starts: [] };
+		marks.set(ev, entry);
+		return entry;
+	};
+	const slurs = pairSlurs(measures).map(({ start, end }) => {
+		const [from, to] = [positions.get(start)!, positions.get(end)!];
+		return {
+			start,
+			end,
+			// 下方聲部開始、上方聲部結束的線，結尾在檔案中較早出現
+			order: [Math.min(from.order, to.order), Math.max(from.order, to.order)] as const,
+			beat: [from.beat, to.beat] as const,
+			voices: [from.voice, to.voice],
+		};
+	});
+	slurs.sort((a, b) => a.order[0] - b.order[0] || b.order[1] - a.order[1]);
+
+	type Slur = (typeof slurs)[number];
+	const overlaps = (a: Slur, b: Slur): boolean => {
+		if (a.order[0] < b.order[1] && b.order[0] < a.order[1]) return true;
+		// 不同聲部在同一拍一結束一開始時，先讀到哪一個不一定，也視為重疊
+		const sameVoice = new Set([...a.voices, ...b.voices]).size === 1;
+		return sameVoice
+			? a.beat[0] < b.beat[1] && b.beat[0] < a.beat[1]
+			: a.beat[0] <= b.beat[1] && b.beat[0] <= a.beat[1];
+	};
+	const numbered: Array<{ slur: Slur; number: number }> = [];
+	for (const slur of slurs) {
+		const taken = numbered.filter(({ slur: other }) => overlaps(slur, other)).map(({ number }) => number);
+		const number = SLUR_NUMBERS.find((n) => !taken.includes(n));
+		if (number === undefined) continue;
+		numbered.push({ slur, number });
+		marksOf(slur.start).starts.push(number);
+		marksOf(slur.end).stops.push(number);
+	}
+	return marks;
+}
+
 function emitPitchNotesXml(
 	ev: NoteEvent,
 	voiceNum: number,
 	ticks: number,
 	ties: TieMarks | undefined,
+	slurs: SlurMarks | undefined,
 	tupletState: { activeId: string | null },
 	nextEv?: NoteEvent,
 ): string[] {
@@ -931,24 +1008,15 @@ function emitPitchNotesXml(
 			.map((a) => (a === 'marcato' ? '<strong-accent type="up"/>' : `<${a}/>`));
 		const hasFermata = ev.articulations.includes('fermata');
 		const hasNotations =
-			ev.slurStart.length > 0 ||
-			ev.slurEnd.length > 0 ||
-			artTags.length > 0 ||
-			hasFermata ||
-			ev.tremolo > 0 ||
-			tupletBoundary !== null;
+			slurs !== undefined || artTags.length > 0 || hasFermata || ev.tremolo > 0 || tupletBoundary !== null;
 		const tiedTags = tieTypes.map((type) => `    <tied type="${type}"/>`);
 		if (isChordNote && tiedTags.length > 0) {
 			// 和弦的其他音只標記連結線，其餘記號寫在第一個音
 			lines.push('  <notations>', ...tiedTags, '  </notations>');
 		} else if (!isChordNote && (hasNotations || tiedTags.length > 0)) {
 			lines.push('  <notations>', ...tiedTags);
-			for (let sIdx = 0; sIdx < ev.slurEnd.length; sIdx++) {
-				lines.push(`    <slur type="stop" number="${sIdx + 1}"/>`);
-			}
-			for (let sIdx = 0; sIdx < ev.slurStart.length; sIdx++) {
-				lines.push(`    <slur type="start" number="${sIdx + 1}"/>`);
-			}
+			for (const number of slurs?.stops ?? []) lines.push(`    <slur type="stop" number="${number}"/>`);
+			for (const number of slurs?.starts ?? []) lines.push(`    <slur type="start" number="${number}"/>`);
 			if (tupletBoundary) {
 				lines.push(`    <tuplet type="${tupletBoundary}"/>`);
 			}
@@ -1050,14 +1118,21 @@ export function projectToMusicXml(project: JianpuProject): string {
 			[...restStarts].flatMap(([no, span]) => Array.from({ length: span }, (_, i) => no + i)),
 		);
 		const voiceCount = Math.max(0, ...part.measures.map((pm) => pm.voices.length));
+		let nextBeat = 0;
+		const writtenMeasures = gms.map(({ no, time }) => {
+			const startBeat = nextBeat;
+			nextBeat += (time[0] * 4) / time[1];
+			return { startBeat, voices: restNos.has(no) ? [] : (pmByNo.get(no)?.voices ?? []) };
+		});
 		const voiceTies = Array.from({ length: voiceCount }, (_, vIdx) =>
 			pairTies(
-				gms.flatMap(({ no }) => {
-					const events = restNos.has(no) ? [] : (pmByNo.get(no)?.voices[vIdx]?.events ?? []);
+				writtenMeasures.flatMap(({ voices }) => {
+					const events = voices[vIdx]?.events ?? [];
 					return events.length > 0 ? events : [null];
 				}),
 			),
 		);
+		const slurMarks = numberSlurs(writtenMeasures);
 
 		for (let mIdx = 0; mIdx < gms.length; mIdx++) {
 			const gm = gms[mIdx]!;
@@ -1154,6 +1229,7 @@ export function projectToMusicXml(project: JianpuProject): string {
 							vIdx + 1,
 							ticks,
 							voiceTies[vIdx]!.get(ev),
+							slurMarks.get(ev),
 							tupletState,
 							events[eIdx + 1],
 						)) {

@@ -4,6 +4,7 @@ import { projectToFullAbc } from './abc';
 import { abcToProject } from './abc-import';
 import { musicXmlBytesToProject, projectToMusicXml } from './musicxml';
 import { parseJianpuProjectJson } from './score-import';
+import { pairSlurs } from './slur-ids';
 import type { GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 
 interface NodeFsSubset {
@@ -440,5 +441,145 @@ describe('MusicXML 連結線的開始與結束標記', () => {
 		const project = await load(body);
 		project.parts[0]!.measures[0]!.voices[0]!.events[0]!.tieStart = true;
 		expect(marks(projectToMusicXml(project))).toEqual(expected);
+	});
+});
+
+describe('MusicXML 圓滑線的編號', () => {
+	const load = (body: string): Promise<JianpuProject> =>
+		abcToProject(`X:1\nT:t\nM:4/4\nL:1/4\nK:C\n${body}\n`);
+	/** 匯出檔中各分部每個音的圓滑線編號，依檔案順序列出：`(1` 開始、`1)` 結束；沒有的音為 `-`。 */
+	const marks = (xml: string): string[] =>
+		[...xml.matchAll(/<part id[\s\S]*?<\/part>/g)].map(([part]) =>
+			[...part.matchAll(/<note>[\s\S]*?<\/note>/g)]
+				.map(
+					([note]) =>
+						[...note.matchAll(/<slur type="(\w+)" number="(\d+)"\/>/g)]
+							.map(([, type, number]) => (type === 'start' ? `(${number}` : `${number})`))
+							.join('') || '-',
+				)
+				.join(' '),
+		);
+	/** 每條圓滑線的起訖音在分部中的位置。 */
+	const slurs = (project: JianpuProject): string[][] =>
+		project.parts.map((part) => {
+			const events = part.measures.flatMap((m) => m.voices.flatMap((v) => v.events));
+			return pairSlurs(part.measures)
+				.map(({ start, end }) => `${events.indexOf(start)}-${events.indexOf(end)}`)
+				.sort();
+		});
+
+	it.each([
+		['單獨一條', '(C D E F) |]', ['(1 - - 1)']],
+		['巢狀', '(C (D E) F) |]', ['(1 (2 2) 1)']],
+		['同一個音開始兩條', '((C D) E F) |]', ['(1(2 2) - 1)']],
+		['先後兩條重複使用編號', '(C D) (E F) |]', ['(1 1) (1 1)']],
+		['跨小節並包含內層', '(C (D E) F | G A) (B c) |]', ['(1 (2 2) - - 1) (1 1)']],
+		[
+			'多分部',
+			'%%score 1 2\nV:1\nV:2\n[V:1] (C D E F |G4) |]\n[V:2] (C D) E F | G4 |]',
+			['(1 - - - 1)', '(1 1) - - -'],
+		],
+		[
+			'同時進行的兩個聲部',
+			'%%score (1 2)\nV:1\nV:2\n[V:1] (c d e f | g4) |]\n[V:2] (C D) (E F) | G4 |]',
+			['(1 - - - (2 2) (2 2) 1) -'],
+		],
+		[
+			'下方聲部結束的同一拍，上方聲部開始另一條',
+			'%%score (1 2)\nV:1\nV:2\n[V:1] c d (e f) |]\n[V:2] (C D E) F |]',
+			['- - (1 1) (2 - 2) -'],
+		],
+	])('%s', async (_, body, expected) => {
+		const project = await load(body);
+		const xml = projectToMusicXml(project);
+		expect(marks(xml)).toEqual(expected);
+		expect(slurs(musicXmlBytesToProject(strToU8(xml)))).toEqual(slurs(project));
+	});
+
+	/** 在指定的音上放圓滑線，每條以起訖音在檔案中的順序表示。 */
+	const withSlurs = async (pairs: Array<[number, number]>, body = 'C D E F |]'): Promise<JianpuProject> => {
+		const project = await load(body);
+		const events = project.parts[0]!.measures.flatMap((m) => m.voices.flatMap((v) => v.events));
+		pairs.forEach(([from, to], i) => {
+			events[from]!.slurStart.push(`x${i}`);
+			events[to]!.slurEnd.push(`x${i}`);
+		});
+		return project;
+	};
+
+	it.each<[string, Array<[number, number]>, string, string?]>([
+		[
+			'交錯',
+			[
+				[0, 2],
+				[1, 3],
+			],
+			'(1 (2 1) 2)',
+		],
+		[
+			'前一條結束的音同時開始後一條',
+			[
+				[0, 1],
+				[1, 3],
+			],
+			'(1 1)(1 - 1)',
+		],
+		[
+			'內層結束後編號再度使用',
+			[
+				[0, 3],
+				[0, 1],
+				[2, 3],
+			],
+			'(1(2 2) (2 1)2)',
+		],
+		[
+			'倚音開始的線結束在主音，主音再開始一條',
+			[
+				[0, 1],
+				[1, 2],
+			],
+			'(1 1)(1 1) - -',
+			'{d}C D E F |]',
+		],
+		[
+			'從下方聲部連到上方聲部',
+			[
+				[0, 1],
+				[4, 3],
+			],
+			'(1 1) - 2) (2 - - -',
+			'%%score (1 2)\nV:1\nV:2\n[V:1] c d e f |]\n[V:2] C D E F |]',
+		],
+	])('%s', async (_, pairs, expected, body) => {
+		const project = await withSlurs(pairs, body);
+		const xml = projectToMusicXml(project);
+		expect(marks(xml)).toEqual([expected]);
+		expect(slurs(musicXmlBytesToProject(strToU8(xml)))).toEqual(slurs(project));
+	});
+
+	it('先後很多條時編號維持在 1 到 6，只有一端的圓滑線不輸出', async () => {
+		const body = `${'C D E F | '.repeat(5)}C D E F |]`;
+		const project = await withSlurs(
+			Array.from({ length: 10 }, (_, i): [number, number] => [i * 2, i * 2 + 3]),
+			body,
+		);
+		const numbers = [...projectToMusicXml(project).matchAll(/<slur [^>]*number="(\d+)"/g)].map((m) =>
+			Number(m[1]),
+		);
+		expect(numbers).toHaveLength(20);
+		expect(Math.max(...numbers)).toBeLessThanOrEqual(6);
+
+		const dangling = await withSlurs([[0, 1]]);
+		dangling.parts[0]!.measures[0]!.voices[0]!.events[2]!.slurStart.push('y');
+		expect(marks(projectToMusicXml(dangling))).toEqual(['(1 1) - -']);
+	});
+
+	it('同時超過六條時，多的那條兩端都不輸出', async () => {
+		const project = await withSlurs(
+			Array.from({ length: 7 }, (_, i): [number, number] => [i, 13 - i]),
+			`${'C D E F | '.repeat(3)}C D E F |]`,
+		);
+		expect(marks(projectToMusicXml(project))).toEqual(['(1 (2 (3 (4 (5 (6 - - 6) 5) 4) 3) 2) 1) - -']);
 	});
 });
