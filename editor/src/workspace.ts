@@ -1190,7 +1190,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			partIdx: contextPartIdx,
 			measureNo: contextMeasureNo,
 			title: pm ? `第 ${pm.no} 小節` : '頁面錨定文字',
-			sysBreakLabel: pm && hasActiveLineBreak(project.layout, pm) ? '取消手動換行' : '設定手動換行',
+			sysBreakLabel: pm && partsBreakingAt(project, pm.no).length > 0 ? '取消手動換行' : '設定手動換行',
 			pageBreakLabel: pm && pm.pageBreak ? '取消手動換頁' : '設定手動換頁',
 			wholeEventLabel:
 				selection?.kind === 'pitch' && selection.wholeEvent
@@ -1215,6 +1215,19 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		};
 		emit(['selection', 'contextMenu']);
 		return contextMenu;
+	}
+
+	/** 目前檢視中共用換行的分部：總譜為所有顯示的分部，分譜為該分部或整組大譜表。 */
+	function lineBreakParts(proj: JianpuProject): Part[] {
+		if (viewMode === 'score') return proj.parts.filter((p) => p.showInScore !== false);
+		return partViewIndices(proj, activePartIdx).map((idx) => proj.parts[idx]!);
+	}
+
+	/** 目前檢視中，在指定小節有換行的分部。 */
+	function partsBreakingAt(proj: JianpuProject, measureNo: number): Part[] {
+		return lineBreakParts(proj).filter((p) =>
+			p.measures.some((m) => m.no === measureNo && hasActiveLineBreak(proj.layout, m)),
+		);
 	}
 
 	function closeContextMenu(): void {
@@ -1301,8 +1314,12 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 						const p = proj.parts[pIdx];
 						const m = p?.measures.find((x) => x.no === mNo);
 						if (!p || !m) return false;
-						const enabled = kind === 'sysBreak' ? !hasActiveLineBreak(proj.layout, m) : !m.pageBreak;
-						return toggleMeasureBreak(p, mNo, kind, enabled);
+						if (kind === 'pageBreak') return toggleMeasureBreak(p, mNo, kind, !m.pageBreak);
+						// 各分部共用換行，取消時要一起取消才會生效
+						const breaking = partsBreakingAt(proj, mNo);
+						if (breaking.length === 0) return toggleMeasureBreak(p, mNo, kind, true);
+						for (const part of breaking) toggleMeasureBreak(part, mNo, kind, false);
+						return true;
 					}),
 				);
 			}

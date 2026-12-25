@@ -865,8 +865,8 @@ interface MeasureMetric {
 	midLineWeight: number;
 	hasPageBreak: boolean;
 	hasManualTrue: boolean;
-	allManualFalse: boolean;
-	hasSysBreak: boolean;
+	/** 有任一分部保留原譜換行，未被使用者取消。 */
+	hasSourceBreak: boolean;
 }
 
 interface BrokenLine {
@@ -964,13 +964,30 @@ function shouldBreakLine(
 	if (metric.hasPageBreak) return true;
 	if (layout.lineBreakMode === 'fixed') return lineLength >= layout.barsPerLine || metric.hasManualTrue;
 	if (layout.lineBreakMode === 'auto') return metric.hasManualTrue || overflows;
-	return metric.hasManualTrue || (!metric.allManualFalse && metric.hasSysBreak) || overflows;
+	return metric.hasManualTrue || metric.hasSourceBreak || overflows;
+}
+
+/**
+ * 找出從 `start` 開始的原譜行在哪裡結束；最小寬放不下整行時回傳 `start`。
+ *
+ * @returns 下一個原譜行、手動換行或換頁的索引
+ */
+function sourceLineEnd(metrics: readonly MeasureMetric[], start: number, lineWidth: number): number {
+	let minWidth = metrics[start]!.minWidth;
+	let end = start + 1;
+	for (; end < metrics.length; end += 1) {
+		const metric = metrics[end]!;
+		if (metric.hasPageBreak || metric.hasManualTrue || metric.hasSourceBreak) break;
+		minWidth += metric.minWidth + metric.midLineExtra;
+	}
+	return minWidth <= lineWidth ? end : start;
 }
 
 /**
  * 依換行模式把小節分成多行，分譜與總譜共用。
  *
  * `auto` 與 `source` 模式在音符太密或最小寬放不下時換行；`fixed` 模式只標記放不下的行。
+ * `source` 模式中，原譜的一行只要最小寬放得下就不拆開。
  * 每行至少一個小節，因此單一小節超過行寬時仍會完成排版。
  *
  * @param leadWidth 以指定小節為行首時，譜號與調號占用的寬度
@@ -987,11 +1004,15 @@ function breakLines(
 	let lineWeight = 0;
 	let lineMinWidth = 0;
 	let lineWidth = usableWidth;
+	const followsSource = layout.lineBreakMode === 'source' && metrics.some((m) => m.hasSourceBreak);
+	/** 在此索引之前的小節屬於放得下的原譜行，不因太密而換行。 */
+	let keepUntil = 0;
 	metrics.forEach((metric, index) => {
 		const scaledWeight = metric.rhythmWeight * noteScale + metric.lyricWeight;
 		const overflows =
-			lineWeight + scaledWeight > lineWidth * LINE_COMPRESSION ||
-			lineMinWidth + metric.minWidth + metric.midLineExtra > lineWidth;
+			index >= keepUntil &&
+			(lineWeight + scaledWeight > lineWidth * LINE_COMPRESSION ||
+				lineMinWidth + metric.minWidth + metric.midLineExtra > lineWidth);
 		if (shouldBreakLine(metric, line.indices.length, overflows, layout)) {
 			lines.push(line);
 			line = { indices: [], measures: [], crowded: false };
@@ -999,7 +1020,12 @@ function breakLines(
 			lineMinWidth = 0;
 		}
 		const isMidLine = line.indices.length > 0;
-		if (!isMidLine) lineWidth = usableWidth - leadWidth(index);
+		if (!isMidLine) {
+			lineWidth = usableWidth - leadWidth(index);
+			const startsSourceLine =
+				index === 0 || metric.hasPageBreak || metric.hasManualTrue || metric.hasSourceBreak;
+			if (followsSource && startsSourceLine) keepUntil = sourceLineEnd(metrics, index, lineWidth);
+		}
 		const minWidth = metric.minWidth + (isMidLine ? metric.midLineExtra : 0);
 		line.indices.push(index);
 		line.measures.push({ weight: metric.weight + (isMidLine ? metric.midLineWeight : 0), minWidth });
@@ -3336,8 +3362,9 @@ function collectMeasureMetrics(
 			midLineWeight: signatureExtra(noteScale) / noteScale,
 			hasPageBreak: slots.some((s) => Boolean(s.partMeasure.pageBreak)),
 			hasManualTrue: slots.some((s) => s.partMeasure.manualBreak === true),
-			allManualFalse: slots.every((s) => s.partMeasure.manualBreak === false),
-			hasSysBreak: slots.some((s) => Boolean(s.partMeasure.sysBreak)),
+			hasSourceBreak: slots.some(
+				(s) => Boolean(s.partMeasure.sysBreak) && s.partMeasure.manualBreak !== false,
+			),
 		};
 	});
 }
