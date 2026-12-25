@@ -1,5 +1,6 @@
 /** 小節內容的複製、清空與貼上；拍號、小節線、換行與小節寬度不屬於內容。規則見規格 0004 第 4、5 節。 */
 import { extendLineStarts } from './line-starts';
+import { fillRestSpans } from './skeleton-align';
 import { pairSlurs } from './slur-ids';
 import type { JianpuProject, NoteEvent, Part, PartMeasure } from './types';
 
@@ -59,7 +60,8 @@ function extractMeasures(source: readonly MeasureContent[], start: number, count
 		const rest = rests.find((span) => at >= span.start && at < span.end);
 		if (rest) {
 			const span = Math.min(rest.end, start + count) - at;
-			return emptyContent(at === Math.max(rest.start, start) && span > 1 ? span : null);
+			const multiRest = at === Math.max(rest.start, start) && span > 1 ? span : null;
+			return { ...emptyContent(multiRest), voices: structuredClone(source[at]!.voices) };
 		}
 		const measure = source[at];
 		if (!measure) return emptyContent();
@@ -231,6 +233,7 @@ export function pasteMeasuresCommand(
 			if (measure) Object.assign(measure, content);
 		});
 	});
+	for (const part of project.parts) fillRestSpans(part, project.global.measures);
 	if (missing > 0) extendLineStarts(project, lastNo);
 	return true;
 }

@@ -18,6 +18,7 @@ import {
 	createBlankPart,
 	deletePart,
 	mergeIncomingPartsIntoProject,
+	mergeLengthNote,
 	reorderPart,
 	type SkeletonDiffReport,
 } from './multipart';
@@ -186,6 +187,7 @@ const skeletonDiffDialog = document.getElementById('skeleton-diff-dialog') as HT
 const skeletonDiffForm = document.getElementById('skeleton-diff-form') as HTMLFormElement;
 const skeletonDiffSummary = document.getElementById('skeleton-diff-summary') as HTMLElement;
 const skeletonDiffList = document.getElementById('skeleton-diff-list') as HTMLUListElement;
+const skeletonDiffLength = document.getElementById('skeleton-diff-length') as HTMLParagraphElement;
 const skeletonDiffCancelBtn = document.getElementById('skeleton-diff-cancel-btn') as HTMLButtonElement;
 
 const templateNameInput = document.getElementById('template-name-input') as HTMLInputElement;
@@ -979,6 +981,9 @@ async function parseScoreFileToProject(file: File): Promise<ParsedScoreImport | 
 
 async function promptSkeletonDiffDialog(filename: string, report: SkeletonDiffReport): Promise<boolean> {
 	skeletonDiffSummary.textContent = `待匯入分部「${filename}」與目前全曲小節骨架（${report.baseMeasureCount} 小節）共有 ${report.differences.length} 項結構差異：`;
+	const lengthNote = mergeLengthNote(report);
+	skeletonDiffLength.textContent = lengthNote ?? '';
+	skeletonDiffLength.hidden = lengthNote === null;
 	skeletonDiffList.replaceChildren();
 	for (const diff of report.differences.slice(0, 60)) {
 		const li = document.createElement('li');

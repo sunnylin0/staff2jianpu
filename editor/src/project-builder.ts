@@ -1,3 +1,4 @@
+import { alignPartToSkeleton } from './skeleton-align';
 import { separateSlurIds } from './slur-ids';
 import type {
 	Clef,
@@ -155,9 +156,12 @@ export interface BuildJianpuProjectOptions {
 	layout?: Partial<ProjectLayout>;
 }
 
-/** 建立標準 `jianpu-project` v1 專案物件，統一版面與樣式預設結構。 */
+/** 建立標準 `jianpu-project` v1 專案物件：各分部對齊全曲小節骨架，並統一版面與樣式預設結構。 */
 export function buildJianpuProject(options: BuildJianpuProjectOptions): JianpuProject {
-	options.parts.forEach(separateSlurIds);
+	for (const part of options.parts) {
+		alignPartToSkeleton(part, options.globalMeasures);
+		separateSlurIds(part);
+	}
 	return {
 		format: 'jianpu-project',
 		version: 1,

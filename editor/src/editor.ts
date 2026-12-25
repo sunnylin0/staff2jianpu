@@ -12,6 +12,7 @@ import {
 } from './measure-widths';
 import { renumberLineStarts, type LineStarts } from './line-starts';
 import { splitRestsAround } from './measure-clipboard';
+import { fillRestSpans } from './skeleton-align';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
 import {
@@ -1330,6 +1331,7 @@ export function insertMeasureCommand(project: JianpuProject, afterMeasureNo: num
 		});
 	}
 	renumberMeasuresAndShiftRefs(project, (no) => (no > afterMeasureNo ? no + 1 : no));
+	for (const part of project.parts) fillRestSpans(part, project.global.measures);
 	return true;
 }
 

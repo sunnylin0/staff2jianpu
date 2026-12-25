@@ -55,6 +55,41 @@ export function eventDurationTicks(
 	return minTicks > 0 ? Math.max(minTicks, ticks) : ticks;
 }
 
+/** 連音換算成拍數的誤差容許值，與拍數檢查一致。 */
+export const BEAT_EPSILON = 0.02;
+
+export interface NotatedPiece {
+	duration: DurationValue;
+	dots: number;
+	beats: number;
+}
+
+const NOTATED_PIECES: readonly NotatedPiece[] = (
+	Object.entries(DURATION_QUARTER_BEATS) as Array<[DurationValue, number]>
+)
+	.flatMap(([duration, beats]) => [
+		{ duration, dots: 0, beats },
+		{ duration, dots: 1, beats: beats * 1.5 },
+	])
+	.sort((a, b) => b.beats - a.beats);
+
+/**
+ * 將拍數拆成可記譜的時值；`start` 為小節內的起點，從非整拍開始時由短到長，讓後面的音落在拍上。
+ * 無法表示時回傳 `null`。
+ */
+export function notateBeats(beats: number, start = 0): NotatedPiece[] | null {
+	const pieces: NotatedPiece[] = [];
+	let left = beats;
+	while (left > BEAT_EPSILON) {
+		const piece = NOTATED_PIECES.find((p) => p.beats <= left + BEAT_EPSILON);
+		if (!piece) return null;
+		pieces.push(piece);
+		left -= piece.beats;
+	}
+	const offBeat = Math.abs(start - Math.round(start)) > BEAT_EPSILON;
+	return offBeat ? pieces.reverse() : pieces;
+}
+
 const LETTERS = STEPS;
 const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]; // F C G D A E B
 const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]; // B E A D G C F

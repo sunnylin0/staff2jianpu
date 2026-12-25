@@ -1,34 +1,10 @@
 /** 以音符貼上：依目標拍號把複製的音符重新分配到各小節。規則見規格 0004 第 5.3 節。 */
 import { createRestEvent } from './project-builder';
-import { DURATION_QUARTER_BEATS, eventQuarterBeats } from './theory';
-import type { DurationValue, GlobalMeasure, NoteEvent } from './types';
+import { BEAT_EPSILON, eventQuarterBeats, notateBeats, type NotatedPiece } from './theory';
+import type { GlobalMeasure, NoteEvent } from './types';
 import { emptyContent, type MeasureClip, type MeasureContent } from './measure-clipboard';
 
-/** 連音換算成拍數的誤差容許值，與拍數檢查一致。 */
-const EPSILON = 0.02;
-
-const PIECES = (Object.entries(DURATION_QUARTER_BEATS) as Array<[DurationValue, number]>)
-	.flatMap(([duration, beats]) => [
-		{ duration, dots: 0, beats },
-		{ duration, dots: 1, beats: beats * 1.5 },
-	])
-	.sort((a, b) => b.beats - a.beats);
-
 const beatsPerMeasure = ({ time }: Pick<GlobalMeasure, 'time'>): number => (time[0] * 4) / time[1];
-
-/** 將拍數拆成可記譜的時值；從非整拍開始時由短到長，讓後面的音落在拍上。無法表示時回傳 `null`。 */
-function notatePieces(beats: number, start: number): typeof PIECES | null {
-	const pieces: typeof PIECES = [];
-	let left = beats;
-	while (left > EPSILON) {
-		const piece = PIECES.find((p) => p.beats <= left + EPSILON);
-		if (!piece) return null;
-		pieces.push(piece);
-		left -= piece.beats;
-	}
-	const offBeat = Math.abs(start - Math.round(start)) > EPSILON;
-	return offBeat ? pieces.reverse() : pieces;
-}
 
 /** 一起移動的音符：單一音符、休止，或一整組連音；前後可帶倚音。 */
 interface Unit {
@@ -60,7 +36,7 @@ function sourceLengths(clip: MeasureClip): number[] {
 			0,
 			...clip.parts.flatMap((part) => part[i]!.voices.map((v) => voiceBeats(v.events))),
 		);
-		return longest === 0 || Math.abs(longest - nominal) <= EPSILON ? nominal : longest;
+		return longest === 0 || Math.abs(longest - nominal) <= BEAT_EPSILON ? nominal : longest;
 	});
 }
 
@@ -77,11 +53,12 @@ function readVoice(
 	part.forEach((measure, i) => {
 		const length = lengths[i]!;
 		const end = measureStart + length;
-		const events = measure.voices[voiceIdx]?.events ?? [];
-		const anchor: NoteEvent[] = [...events];
-		let pos = measureStart;
 		if (measure.multiRest && measure.multiRest > 1) restUntil = i + measure.multiRest;
 		const inRest = i < restUntil;
+		// 數小節休止由補上的休止重新分配，才能維持合併
+		const events = inRest ? [] : (measure.voices[voiceIdx]?.events ?? []);
+		const anchor: NoteEvent[] = [...events];
+		let pos = measureStart;
 		const last = units.at(-1);
 		if (inRest && last?.filler === 'multiRest') last.beats += length;
 		else {
@@ -108,7 +85,7 @@ function readVoice(
 				pos += beats;
 			}
 			if (group) group.after = graces;
-			if (end - pos > EPSILON) {
+			if (end - pos > BEAT_EPSILON) {
 				const rest = createRestEvent();
 				anchor.push(rest);
 				const gap = unitAt(pos, [rest], inRest ? 'multiRest' : 'gap', end - pos);
@@ -123,12 +100,7 @@ function readVoice(
 }
 
 /** 音符拆開後的其中一段；歌詞與記號留在第一段，圓滑線結束在最後一段。 */
-function splitEvent(
-	ev: NoteEvent,
-	piece: (typeof PIECES)[number],
-	isFirst: boolean,
-	isLast: boolean,
-): NoteEvent {
+function splitEvent(ev: NoteEvent, piece: NotatedPiece, isFirst: boolean, isLast: boolean): NoteEvent {
 	const { duration, dots } = piece;
 	const copy = structuredClone(ev);
 	const tied = ev.type !== 'rest';
@@ -162,15 +134,15 @@ function splitEvent(
 export function reflowClip(clip: MeasureClip, targets: readonly GlobalMeasure[]): MeasureClip {
 	const capacity = (i: number): number => beatsPerMeasure(targets[Math.min(i, targets.length - 1)]!);
 	const lengths = sourceLengths(clip);
-	if (lengths.every((length, i) => Math.abs(length - capacity(i)) <= EPSILON)) return clip;
+	if (lengths.every((length, i) => Math.abs(length - capacity(i)) <= BEAT_EPSILON)) return clip;
 
 	const barStarts = [0];
 	const barAt = (pos: number): number => {
-		while (barStarts.at(-1)! <= pos + EPSILON) {
+		while (barStarts.at(-1)! <= pos + BEAT_EPSILON) {
 			barStarts.push(barStarts.at(-1)! + capacity(barStarts.length - 1));
 		}
 		let bar = barStarts.length - 1;
-		while (bar > 0 && barStarts[bar]! > pos + EPSILON) bar -= 1;
+		while (bar > 0 && barStarts[bar]! > pos + BEAT_EPSILON) bar -= 1;
 		return bar;
 	};
 
@@ -191,11 +163,11 @@ export function reflowClip(clip: MeasureClip, targets: readonly GlobalMeasure[])
 				const [source] = unit.events;
 				const end = start + beats;
 				const firstBar = barAt(start);
-				const segments: Array<{ bar: number; pieces: typeof PIECES | null }> = [];
-				for (let bar = firstBar, pos = start; end - pos > EPSILON; bar += 1) {
+				const segments: Array<{ bar: number; pieces: NotatedPiece[] | null }> = [];
+				for (let bar = firstBar, pos = start; end - pos > BEAT_EPSILON; bar += 1) {
 					barAt(pos);
 					const next = Math.min(end, barStarts[bar + 1]!);
-					segments.push({ bar, pieces: notatePieces(next - pos, pos - barStarts[bar]!) });
+					segments.push({ bar, pieces: notateBeats(next - pos, pos - barStarts[bar]!) });
 					pos = next;
 				}
 				const isSplit = !source!.tuplet && (filler || segments.length > 1);
@@ -224,7 +196,7 @@ export function reflowClip(clip: MeasureClip, targets: readonly GlobalMeasure[])
 				const events = bars[bar] ?? [];
 				if (bar === count - 1) {
 					const used = voiceBeats(events);
-					for (const { duration, dots } of notatePieces(capacity(bar) - used, used) ?? []) {
+					for (const { duration, dots } of notateBeats(capacity(bar) - used, used) ?? []) {
 						const rest = createRestEvent(duration, dots);
 						fillers.set(rest, 'gap');
 						events.push(rest);

@@ -1,6 +1,6 @@
 import { normalizeChordName } from './chord-name';
 import { groupImportedStaves } from './grand-staff';
-import { buildJianpuProject, createEmptyMeasure, createNoteEvent, createPart } from './project-builder';
+import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
 import { STEPS, keyAlter, wholeFractionToDuration } from './theory';
 import type {
 	BarLineLeft,
@@ -587,21 +587,13 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 			}
 		}
 
-		const measures: PartMeasure[] = [];
-		for (let i = 0; i < globalMeasures.length;) {
-			const gm = globalMeasures[i]!;
-			const pm = measureByNo.get(gm.no) ?? createEmptyMeasure(gm.no);
-			measures.push(pm);
-			i += pm.multiRest && pm.multiRest > 1 ? pm.multiRest : 1;
-		}
-
 		const clef = abcClefToClef(pt.bucket.clef);
 		return createPart({
 			id: `part-${pIdx + 1}`,
 			name: pt.bucket.name,
 			octaveBase: clef === 'bass' ? 'C3' : 'C4',
 			clef,
-			measures,
+			measures: [...measureByNo.values()],
 		});
 	});
 

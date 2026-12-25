@@ -716,7 +716,7 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 			if (orderedVoiceIds.length === 0) orderedVoiceIds.push('1');
 
 			const partMeasures: PartMeasure[] = [];
-			for (let mIdx = 0; mIdx < totalMeasures;) {
+			for (let mIdx = 0; mIdx < totalMeasures; mIdx += 1) {
 				const gm = globalMeasures[mIdx]!;
 				const m = pp.measures[mIdx];
 				const span = m?.multiRest && m.multiRest > 1 ? m.multiRest : 1;
@@ -738,7 +738,6 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 					dynamics: (m?.dynamicsByStaff.get(staffNum) ?? []).map(anchorToEvent),
 					texts: (m?.textsByStaff.get(staffNum) ?? []).map(anchorToEvent),
 				});
-				mIdx += span;
 			}
 
 			parts.push(

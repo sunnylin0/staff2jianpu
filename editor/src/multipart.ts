@@ -1,5 +1,7 @@
 import { nextGrandStaffId, normalizeGrandStaves, partViewIndices, usedGrandStaffIds } from './grand-staff';
+import { extendLineStarts } from './line-starts';
 import { createEmptyMeasure, createPart, ensureUniquePartId, slugPartId } from './project-builder';
+import { alignPartToSkeleton } from './skeleton-align';
 import { keySignatureLabel } from './theory';
 import type { JianpuProject, Part } from './types';
 
@@ -172,6 +174,31 @@ export function compareProjectSkeletons(base: JianpuProject, incoming: JianpuPro
 	};
 }
 
+/** 合併小節數不同的分部前，說明會補幾小節或延長到幾小節；小節數相同時回傳 `null`。 */
+export function mergeLengthNote({
+	baseMeasureCount,
+	incomingMeasureCount,
+}: SkeletonDiffReport): string | null {
+	if (incomingMeasureCount > baseMeasureCount) {
+		return `合併後全曲會延長為 ${incomingMeasureCount} 小節，原有的分部在後面補休止。`;
+	}
+	if (incomingMeasureCount < baseMeasureCount) {
+		return `合併後較短的分部會在後面補 ${baseMeasureCount - incomingMeasureCount} 小節休止。`;
+	}
+	return null;
+}
+
+/** 待匯入樂譜較長時延長全曲小節骨架，沿用其拍號、調號與小節線；終止線移到新的曲尾。 */
+function extendSkeleton(target: JianpuProject, incoming: JianpuProject): void {
+	const { measures } = target.global;
+	const last = measures[measures.length - 1];
+	const added = incoming.global.measures.slice(measures.length);
+	if (added.length === 0) return;
+	if (last?.barRight === 'final') last.barRight = 'normal';
+	measures.push(...structuredClone(added));
+	if (last) extendLineStarts(target, last.no);
+}
+
 /**
  * 建立小節錨定文字的標準化去重指紋（不受 JSON 屬性鍵順序影響）。
  *
@@ -223,7 +250,7 @@ function copyMeasureAnchoredTexts(
 
 /**
  * 將匯入專案的分部與對應小節錨定文字深拷貝並附加至目標專案，
- * 自動避免分部 ID 與大譜表分組碰撞並同步重映射小節錨定文字的 `part` 參照，回傳新增分部索引陣列。
+ * 小節數不同時延長全曲或補休止，讓所有分部對齊全曲小節骨架；自動避免分部 ID 與大譜表分組碰撞並同步重映射小節錨定文字的 `part` 參照，回傳新增分部索引陣列。
  *
  * @param target 目標專案
  * @param incoming 待匯入的來源專案
@@ -261,6 +288,8 @@ export function mergeIncomingPartsIntoProject(target: JianpuProject, incoming: J
 		}
 	}
 
+	extendSkeleton(target, incoming);
+	for (const part of target.parts) alignPartToSkeleton(part, target.global.measures);
 	normalizeGrandStaves(target);
 	copyMeasureAnchoredTexts(target, incoming.texts, remappedPartIds);
 	return addedIndices;
