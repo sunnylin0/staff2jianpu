@@ -616,9 +616,15 @@ describe('MusicXML 跳房的開始與結束', () => {
 			['left: forward', `left: start 1 / ${repeatEnd('1')}`, 'left: start 2 / right: light-heavy, stop 2'],
 		],
 		[
-			'涵蓋多小節',
+			'涵蓋多小節，最後一個不延伸到終止線',
 			'|: C |[1 D | E :|[2 F | G |]',
-			['left: forward', 'left: start 1', repeatEnd('1'), 'left: start 2', 'right: light-heavy, stop 2'],
+			[
+				'left: forward',
+				'left: start 1',
+				repeatEnd('1'),
+				'left: start 2 / right: discontinue 2',
+				'right: light-heavy',
+			],
 		],
 		[
 			'合併跳房',

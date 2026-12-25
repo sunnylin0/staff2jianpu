@@ -886,8 +886,8 @@ interface EndingClose {
 /**
  * 找出各跳房在哪一小節（以索引表示）結束；專案檔只記錄跳房從哪裡開始。
  *
- * 在右反覆或終止線結束，否則在下一個跳房之前結束；都沒有，或先遇到另一段左反覆時，
- * 只涵蓋開始的那一小節，並標成不封口。
+ * 在右反覆結束，否則在下一個跳房之前結束；都沒有，或先遇到另一段左反覆、後面小節的
+ * 終止線時，只涵蓋開始的那一小節，並標成不封口。開始的那一小節就有終止線時則封口。
  */
 function closeEndings(measures: readonly GlobalMeasure[]): Map<number, EndingClose> {
 	const closes = new Map<number, EndingClose>();
@@ -900,6 +900,7 @@ function closeEndings(measures: readonly GlobalMeasure[]): Map<number, EndingClo
 				return;
 			}
 			if (i > start && gm.barLeft === 'repeatStart') break;
+			if (i > start && gm.barRight === 'final') break;
 			if (gm.barRight === 'repeatEnd' || gm.barRight === 'final') {
 				closes.set(i, { number: volta, type: 'stop' });
 				return;

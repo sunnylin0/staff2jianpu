@@ -129,7 +129,7 @@
 | 終止線 | `"barRight":"final"` | `\|]` 出✓ 入✓ | `<bar-style>light-heavy</bar-style>` 出✓ 入✓ | `+0x0D`=`5` 入✓ | |
 | 左反覆 | `"barLeft":"repeatStart"` | `\|:` 出✓ 入✓ | `<repeat direction="forward"/>` 出✓ 入✓ | `+0x0C`=`2` 或 `6` 入✓ | |
 | 右反覆 | `"barRight":"repeatEnd"` | `:\|` 出✓ 入✓ | `<repeat direction="backward"/>` 出✓ 入✓ | `+0x0D`=`3`、`4`、`6` 入✓ | 左右相連時 ABC 寫 `:\|\|:`（依程式） |
-| 跳房 | `"volta":"1"`、`"1,2"` | `[1`、`[1,2` 出✓ 入✓ | `<ending type="start" number="1,2"/>` 出✓ 入✓ | `+0x0F` 低 4 位元=`1`–`8` 入✓；`1,2` 這類合併跳房讀不出 | 專案檔不記錄跳房在哪裡結束。MusicXML 匯出時在右反覆或終止線結束（`type="stop"`），否則在下一個跳房之前結束；都沒有，或先遇到另一段左反覆時，只涵蓋開始的那一小節，寫成不封口（`discontinue`）；匯入時略過結束標記 |
+| 跳房 | `"volta":"1"`、`"1,2"` | `[1`、`[1,2` 出✓ 入✓ | `<ending type="start" number="1,2"/>` 出✓ 入✓ | `+0x0F` 低 4 位元=`1`–`8` 入✓；`1,2` 這類合併跳房讀不出 | 專案檔不記錄跳房在哪裡結束。MusicXML 匯出時在右反覆結束（`type="stop"`），否則在下一個跳房之前結束；都沒有，或先遇到另一段左反覆、後面小節的終止線時，只涵蓋開始的那一小節，寫成不封口（`discontinue`）；開始的那一小節就有終止線時則封口；匯入時略過結束標記 |
 | D.C.、D.S.、Coda、Segno | ✗ 不能存（只能當文字） | `!D.C.!`、`!segno!`、`!coda!`：出✗ 入✗ | `<sound dacapo="yes"/>`、`<segno/>`、`<coda/>`：出✗ 入✗ | 入✗ | 依標準 |
 | 段落標題 | `"section":"一　桃花開"` | `P:A`：出✗ 入✗ | `<rehearsal>A</rehearsal>`：出✗ 入✗ | 入✗（打成文字時會變表情文字） | |
 
