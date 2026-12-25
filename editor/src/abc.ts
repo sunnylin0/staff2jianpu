@@ -308,9 +308,9 @@ function emitMeasureEvents(
 		if (ev.grace) {
 			let graceBody = '';
 			while (idx < events.length && events[idx]!.grace) {
-				for (const p of events[idx]!.pitches) {
-					graceBody += formatAbcPitch(p, measureAlters, keyAlters, true);
-				}
+				const { pitches } = events[idx]!;
+				const notes = pitches.map((p) => formatAbcPitch(p, measureAlters, keyAlters, true)).join('');
+				graceBody += pitches.length > 1 ? `[${notes}]` : notes;
 				idx += 1;
 			}
 			out += `{${graceBody}} `;

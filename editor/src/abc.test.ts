@@ -965,3 +965,69 @@ describe('ABC 同小節不同八度的升降記號', () => {
 		expect(pitches(await abcToProject(abc))).toBe(pitches(project));
 	});
 });
+
+describe('ABC 倚音和弦', () => {
+	/** 各分部的音，倚音加 `{}`、和弦以 `+` 相連；小節以 `|`、聲部以 `&` 分隔。 */
+	const notes = (project: JianpuProject): string[] =>
+		project.parts.map((part) =>
+			part.measures
+				.map((m) =>
+					m.voices
+						.map((v) =>
+							v.events
+								.map((ev) => {
+									const text =
+										ev.pitches.map((p) => `${p.step}${p.octave}${p.alter ? `:${p.alter}` : ''}`).join('+') ||
+										'r';
+									return ev.grace ? `{${text}}` : text;
+								})
+								.join(' '),
+						)
+						.join(' & '),
+				)
+				.join(' | '),
+		);
+
+	it.each([
+		['倚音和弦', '{[df]}C4 |]', '{D5+F5} C4', '{[df]} C8 |]'],
+		['先後兩個倚音', '{df}C4 |]', '{D5} {F5} C4', '{df} C8 |]'],
+		['混合寫法', '{c[df]a}C4 |]', '{C5} {D5+F5} {A5} C4', '{c[df]a} C8 |]'],
+		['和弦內的臨時記號與八度', "{[^F,=f']}^F4 |]", '{F3:1+F6} F4:1', "{[^F,=f']} ^F8 |]"],
+	])('%s匯入後匯出，寫法與內容不變', async (_, body, expected, line) => {
+		const project = await loadAbc(`K:C\n${body}`);
+		expect(notes(project)).toEqual([expected]);
+		const abc = projectToFullAbc(project);
+		expect(abc.split('\n').at(-1)).toBe(`[V:P1] ${line}`);
+		expect(notes(await abcToProject(abc))).toEqual([expected]);
+	});
+
+	it.each([
+		[
+			'斜線、時值、連線與空白',
+			'{/[df]}C ({[d/f/]2}D {[d f]}E) {d f}F |]',
+			'{D5+F5} C4 {D5+F5} D4 {D5+F5} E4 {D5} {F5} F4',
+		],
+		['引號與註解裡的括號', '"^{[ab]}"{df}C2 {[df]}"^{ab}"D2 | % {ab}\nC4 |]', '{D5} {F5} C4 {D5+F5} D4 | C4'],
+		['連音與和弦名稱', '(3{[df]}CDE "Am"{[df]}!accent!F2 |]', '{D5+F5} C4 D4 E4 {D5+F5} F4'],
+		['引號裡跳脫的百分號', '{[df]}C2 "^a\\%"{eg}E2 |]', '{D5+F5} C4 {E5} {G5} E4'],
+		['沒有配對的引號', '{[df]}C2 [r:5" x]{eg}E2 "G"z4 |]', '{D5+F5} C4 {E5} {G5} E4 r'],
+		['倚音後換行接續', 'C2 {[df]}\\\nD2 |]', 'C4 {D5+F5} D4'],
+	])('%s不影響判斷', async (_, body, expected) => {
+		expect(notes(await loadAbc(`K:C\n${body}`))).toEqual([expected]);
+	});
+
+	it('多分部、多聲部與 %%jianpu 指令存在時仍正確，且不影響歌詞與時值', async () => {
+		const project = await loadAbc(
+			'%%score (1 2) 3\nK:C\nV:1\nV:2\nV:3\n[V:1] {[df]}c4 | {df}c4 |]\nw: 一 二\n' +
+				'[V:2] {eg}C4 | {[eg]}C4 |]\n[V:3] E4 | {[ac]b}E4 |]',
+		);
+		const expected = ['{D5+F5} C5 & {E5} {G5} C4 | {D5} {F5} C5 & {E5+G5} C4', 'E4 | {A5+C5} {B5} E4'];
+		expect(notes(project)).toEqual(expected);
+		const back = await abcToProject(projectToFullAbc(project, { jianpuDirective: true }));
+		expect(notes(back)).toEqual(expected);
+		const [grace, main] = back.parts[0]!.measures[0]!.voices[0]!.events;
+		expect(grace).toMatchObject({ grace: true, duration: '8', lyrics: [] });
+		expect(main!.lyrics.map((ly) => ly.text)).toEqual(['一']);
+		expect(beatIssues(back)).toEqual([]);
+	});
+});

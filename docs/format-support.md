@@ -89,7 +89,7 @@
 | 無和弦 | `"chordName":"N.C."` | `"N.C."` 出✓ 入✓ | `<kind text="N.C.">none</kind>` 出✓ 入✓ | 入✗ | |
 | 和弦名稱拖動位置 | `"chordNameOffset":{"dx":1,"dy":-2}` | ✗ 不能存（本編輯器） | 出✗ 入✗ | 入✗ | （依程式） |
 | 倚音 | `"grace":true,"duration":"16"` | `{de} c2` 出✓ 入✓，但時值一律變八分 | `<grace/>`＋`<type>16th</type>` 出✓ 入✓ | `0x90` `[0x06]` 含 `0x20` 入✓，時值保留 | ABC 標準可寫 `{d/}`、`{/g}`（短倚音）：出✗ |
-| 倚音和弦 | `"grace":true`，多個 `pitches` | `{df}` 出✓；入✓ 會拆成兩個先後的倚音 | `<grace/><chord/>` 出✓ 入✓ | 多個倚音事件：入✓ 會變成先後的倚音 | 見已知問題第 3 點 |
+| 倚音和弦 | `"grace":true`，多個 `pitches` | `{[df]}` 出✓ 入✓ | `<grace/><chord/>` 出✓ 入✓ | 多個倚音事件：入✓ 會變成先後的倚音 | `{df}` 是先後兩個倚音。abcjs 不認得 `{[df]}` 的方括號，本編輯器匯入時另從原文判斷 |
 | 多聲部 | `"voices":[{"events":[…]},{"events":[…]}]` | `%%score (P1v1 P1v2)`、`V:P1v1`／`V:P1v2` 出✓ 入✓ | `<voice>2</voice>`，中間以 `<backup>` 倒回 出✓ 入✓ | 事件類型位元組的低 3 位元（`0x90`、`0x91`…）入✓ | ABC 另有 `&` 寫法，匯入讀得到、匯出不用 |
 
 ## 4. 連線、記號、力度、文字
@@ -129,7 +129,7 @@
 | 終止線 | `"barRight":"final"` | `\|]` 出✓ 入✓ | `<bar-style>light-heavy</bar-style>` 出✓ 入✓ | `+0x0D`=`5` 入✓ | |
 | 左反覆 | `"barLeft":"repeatStart"` | `\|:` 出✓ 入✓ | `<repeat direction="forward"/>` 出✓ 入✓ | `+0x0C`=`2` 或 `6` 入✓ | |
 | 右反覆 | `"barRight":"repeatEnd"` | `:\|` 出✓ 入✓ | `<repeat direction="backward"/>` 出✓ 入✓ | `+0x0D`=`3`、`4`、`6` 入✓ | 左右相連時 ABC 寫 `:\|\|:`（依程式） |
-| 跳房 | `"volta":"1"`、`"1,2"` | `[1`、`[1,2` 出✓ 入✓ | `<ending type="start" number="1,2"/>` 出✓ 入✓ | `+0x0F` 低 4 位元=`1`–`8` 入✓；`1,2` 這類合併跳房讀不出 | MusicXML 沒有寫跳房結束，見第 4 點 |
+| 跳房 | `"volta":"1"`、`"1,2"` | `[1`、`[1,2` 出✓ 入✓ | `<ending type="start" number="1,2"/>` 出✓ 入✓ | `+0x0F` 低 4 位元=`1`–`8` 入✓；`1,2` 這類合併跳房讀不出 | MusicXML 沒有寫跳房結束，見第 3 點 |
 | D.C.、D.S.、Coda、Segno | ✗ 不能存（只能當文字） | `!D.C.!`、`!segno!`、`!coda!`：出✗ 入✗ | `<sound dacapo="yes"/>`、`<segno/>`、`<coda/>`：出✗ 入✗ | 入✗ | 依標準 |
 | 段落標題 | `"section":"一　桃花開"` | `P:A`：出✗ 入✗ | `<rehearsal>A</rehearsal>`：出✗ 入✗ | 入✗（打成文字時會變表情文字） | |
 
@@ -185,5 +185,4 @@
 
 1. **MusicXML 跨小節的連結線只有開頭**：下一小節第一個音缺 `<tie type="stop"/>` 與 `<tied type="stop"/>`。本編輯器匯回不受影響，其他軟體可能畫不出或斷開。
 2. **MusicXML 巢狀圓滑線編號重複**：內外兩條都寫 `number="1"`。本編輯器匯回正確，其他軟體可能配錯。
-3. **ABC 倚音和弦寫成 `{df}`**，意思是先後兩個倚音（標準的和弦寫法是 `{[df]}`，但本編輯器匯入時也會拆開）。
-4. **MusicXML 跳房只有開始**，沒有 `<ending type="stop">`（依程式與匯出內容；未用其他軟體驗證）。
+3. **MusicXML 跳房只有開始**，沒有 `<ending type="stop">`（依程式與匯出內容；未用其他軟體驗證）。

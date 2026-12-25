@@ -81,8 +81,9 @@ interface ParsedElem {
 	startEnding?: string;
 	/** 由換行處的譜表調號補上，未變更時不視為轉調。 */
 	fromLineStart?: boolean;
-	/** 在 ABC 原文中的位置。 */
+	/** 在 ABC 原文中的起訖位置。 */
 	startChar?: number;
+	endChar?: number;
 }
 
 interface ParsedStaff {
@@ -136,6 +137,26 @@ function stripJianpuDirectives(abcText: string): string {
  */
 function normalizeLyricSkips(abcText: string): string {
 	return abcText.replace(/^w:.*$/gm, (line) => line.replace(/(?<!\\)[*_]/g, ' ~ '));
+}
+
+/** 以空白取代註解與引號內的文字，保持其他文字的位置不變。 */
+function blankNonMusic(abcText: string): string {
+	const blank = (text: string): string => ' '.repeat(text.length);
+	return abcText.replace(/(?<!\\)%.*$/gm, blank).replace(/"[^"\n]*"/g, blank);
+}
+
+/** 依音符在原文的結束位置，傳回其倚音依和弦分組的音名，例如 `{c[df]a}` 為 `['C', 'DF', 'A']`。 */
+type GraceChordLookup = (endChar: number) => string[];
+
+/** abcjs 會忽略倚音中的方括號，把和弦拆成先後的音，因此從原文判斷哪些音同屬一個和弦。 */
+function locateGraceChords(abcText: string): GraceChordLookup {
+	const groups = [...blankNonMusic(abcText).matchAll(/\{([^}\n]*)\}/g)].map((match) => ({
+		position: match.index,
+		chords: (match[1]!.match(/\[[^\]]*\]|[A-Ga-g]/g) ?? [])
+			.map((item) => item.replace(/[^A-Ga-g]/g, '').toUpperCase())
+			.filter(Boolean),
+	}));
+	return (endChar) => groups.filter((group) => group.position < endChar).at(-1)?.chords ?? [];
 }
 
 function keySigToFifths(ks?: ParsedKeySig): number {
@@ -302,6 +323,7 @@ function parseVoiceTimeline(
 	elems: ParsedElem[],
 	initKey: number,
 	initTime: [number, number],
+	graceChordsAt: GraceChordLookup,
 ): MeasureAccum[] {
 	const measures: MeasureAccum[] = [];
 	let currentKey = initKey;
@@ -394,12 +416,17 @@ function parseVoiceTimeline(
 		}
 
 		if (el.gracenotes && el.gracenotes.length > 0) {
-			for (const g of el.gracenotes) {
-				const pitch = diatonicPitchToCanonical(g.pitch ?? 0, g.accidental, measureAlters, keyAlters);
+			const gracePitches = el.gracenotes.map((g) =>
+				diatonicPitchToCanonical(g.pitch ?? 0, g.accidental, measureAlters, keyAlters),
+			);
+			const steps = gracePitches.map(({ step }) => step);
+			const chords = graceChordsAt(el.endChar ?? 0);
+			// 音名不符表示找到的不是這一組，照 abcjs 的結果逐音分開
+			for (const { length } of chords.join('') === steps.join('') ? chords : steps) {
 				current.events.push(
 					createNoteEvent({
 						type: 'note',
-						pitches: [pitch],
+						pitches: gracePitches.splice(0, length),
 						duration: '8',
 						grace: true,
 					}),
@@ -547,8 +574,7 @@ function locateVoices(abcText: string): VoiceLocator {
 	for (const line of abcText.slice(0, nextTune < 0 ? undefined : nextTune).split('\n')) {
 		const score = /^%%(?:score|staves)\s+(.*)$/.exec(line)?.[1];
 		if (score) scoreIds = score.match(/[^\s(){}[\]|*]+/g) ?? [];
-		// 以空白取代不算的文字，保持位置不變
-		const text = line.replace(/%.*$/, '').replace(/"[^"]*"/g, (quoted) => ' '.repeat(quoted.length));
+		const text = blankNonMusic(line);
 		const field = /^\s*V:\s*(\S+)/.exec(text)?.[1];
 		if (field) marks.push({ position: lineStart, id: field });
 		else if (!/^\s*[A-Za-z]:/.test(text)) {
@@ -654,9 +680,12 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 	const initTime = firstBucket.initTime;
 	const initTempo = tempoToProjectTempo(tune.metaText?.tempo) ?? { beat: '4', bpm: 100 };
 
+	const graceChordsAt = locateGraceChords(cleaned);
 	const partsTimelines = staffBuckets.map((bucket) => ({
 		bucket,
-		voices: bucket.voices.map((elems) => parseVoiceTimeline(elems, bucket.initKey, bucket.initTime)),
+		voices: bucket.voices.map((elems) =>
+			parseVoiceTimeline(elems, bucket.initKey, bucket.initTime, graceChordsAt),
+		),
 	}));
 
 	let measureCount = 1;
