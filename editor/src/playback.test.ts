@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { abcToProject } from './abc-import';
 import { buildPlaybackTimeline } from './playback';
 import type { GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 
@@ -379,5 +380,36 @@ describe('Ticket 06 — 播放時間軸引擎 buildPlaybackTimeline (Seam 3)', (
 		expect(g3Notes).toHaveLength(2);
 		expect(g3Notes[0]!.durationSec).toBeCloseTo(1.0, 4);
 		expect(g3Notes[1]!.durationSec).toBeCloseTo(1.0, 4);
+	});
+});
+
+describe('多小節跳房的播放順序', () => {
+	const load = (body: string): Promise<JianpuProject> =>
+		abcToProject(`X:1\nT:t\nM:4/4\nL:1/1\nK:C\n${body}\n`);
+
+	it.each([
+		['各一小節', '|: C |[1 D :|[2 E | F |]', [1, 2, 1, 3, 4]],
+		['第 1 個兩小節', '|: C |[1 D | E :|[2 F | G |]', [1, 2, 3, 1, 4, 5]],
+		['第 1 個三小節', '|: C |[1 D | E | F :|[2 G |]', [1, 2, 3, 4, 1, 5]],
+		['合併跳房加第 3 個', '|: C |[1,2 D | E :|[3 F |]', [1, 2, 3, 1, 2, 3, 1, 4]],
+		['三個各兩小節', '|: C |[1 D | E :|[2 F | G :|[3 A | B |]', [1, 2, 3, 1, 4, 5, 1, 6, 7]],
+		['兩段反覆', '|: C |[1 D | E :|[2 F |: G |[1 A | B :|[2 c |]', [1, 2, 3, 1, 4, 5, 6, 7, 5, 8]],
+	])('%s', async (_, body, expected) => {
+		const timeline = buildPlaybackTimeline(await load(body));
+		expect(timeline.measurePassOrder).toEqual(expected);
+		expect(timeline.sounds).toHaveLength(expected.length);
+		expect(timeline.cursors.map((c) => c.measureNo)).toEqual(expected);
+	});
+
+	it('跳房涵蓋的每一小節都有記號時，順序相同', async () => {
+		const project = await load('|: C |[1 D | E :|[2 F | G |]');
+		project.global.measures[2]!.volta = '1';
+		project.global.measures[4]!.volta = '2';
+		expect(buildPlaybackTimeline(project).measurePassOrder).toEqual([1, 2, 3, 1, 4, 5]);
+	});
+
+	it('從跳房中間開始播放', async () => {
+		const project = await load('|: C |[1 D | E :|[2 F | G |]');
+		expect(buildPlaybackTimeline(project, { startMeasureNo: 3 }).measurePassOrder).toEqual([3, 1, 4, 5]);
 	});
 });

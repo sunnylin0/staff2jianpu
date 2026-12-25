@@ -1,6 +1,7 @@
 import { isMultiRest } from './multi-rest';
 import { eventQuarterBeats, pitchToMidi, tempoBeatQuarters } from './theory';
 import type { GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
+import { voltaPasses, voltaSpans } from './volta';
 
 export interface PlaybackOptions {
 	/** 指定一個或多個分部索引；為 null 或 undefined 時合奏全曲所有分部 */
@@ -48,25 +49,14 @@ function eventDurationSec(ev: NoteEvent, quarterSec: number): number {
 	return eventQuarterBeats(ev, true) * quarterSec;
 }
 
-function parseVoltaPasses(volta: string | null): Set<number> | null {
-	if (!volta) return null;
-	const nums = new Set<number>();
-	const rangeMatch = /(\d+)\s*-\s*(\d+)/.exec(volta);
-	if (rangeMatch) {
-		const start = Number(rangeMatch[1]);
-		const end = Number(rangeMatch[2]);
-		if (Number.isFinite(start) && Number.isFinite(end) && end >= start && end - start < 16) {
-			for (let n = start; n <= end; n++) nums.add(n);
-			return nums;
-		}
+/** 各小節在第幾遍演奏；不在跳房內的小節為 `null`。 */
+function passesByMeasure(globalMeasures: GlobalMeasure[]): Array<Set<number> | null> {
+	const result = globalMeasures.map((): Set<number> | null => null);
+	for (const { volta, start, end } of voltaSpans(globalMeasures)) {
+		const passes = voltaPasses(volta);
+		if (passes.length > 0) result.fill(new Set(passes), start, end + 1);
 	}
-	const matches = volta.match(/\d+/g);
-	if (!matches || matches.length === 0) return null;
-	for (const m of matches) {
-		const val = Number(m);
-		if (Number.isFinite(val) && val > 0) nums.add(val);
-	}
-	return nums.size > 0 ? nums : null;
+	return result;
 }
 
 interface MeasurePass {
@@ -76,10 +66,15 @@ interface MeasurePass {
 	quarterSec: number;
 }
 
-function maxVoltaForRepeatEnd(globalMeasures: GlobalMeasure[], anchorIdx: number, endIdx: number): number {
+function maxVoltaForRepeatEnd(
+	globalMeasures: GlobalMeasure[],
+	measurePasses: Array<Set<number> | null>,
+	anchorIdx: number,
+	endIdx: number,
+): number {
 	let maxPass = 2;
 	for (let k = anchorIdx; k < globalMeasures.length; k++) {
-		const passes = parseVoltaPasses(globalMeasures[k]!.volta);
+		const passes = measurePasses[k];
 		if (passes) {
 			for (const p of passes) {
 				if (p > maxPass) maxPass = p;
@@ -98,6 +93,7 @@ function maxVoltaForRepeatEnd(globalMeasures: GlobalMeasure[], anchorIdx: number
 function expandMeasurePasses(globalMeasures: GlobalMeasure[], startMeasureNo?: number): MeasurePass[] {
 	if (globalMeasures.length === 0) return [];
 	const allPasses: MeasurePass[] = [];
+	const measurePasses = passesByMeasure(globalMeasures);
 	const repeatTriggers = new Map<number, number>();
 	const passCountByAnchor = new Map<number, number>();
 
@@ -120,7 +116,7 @@ function expandMeasurePasses(globalMeasures: GlobalMeasure[], startMeasureNo?: n
 		const quarterSec = 60 / currentQuarterBpm;
 
 		const currentPass = passCountByAnchor.get(repeatAnchorIdx) ?? 1;
-		const allowedVoltas = parseVoltaPasses(gm.volta);
+		const allowedVoltas = measurePasses[idx];
 		if (allowedVoltas && !allowedVoltas.has(currentPass)) {
 			idx += 1;
 			continue;
@@ -138,7 +134,7 @@ function expandMeasurePasses(globalMeasures: GlobalMeasure[], startMeasureNo?: n
 
 		if (gm.barRight === 'repeatEnd') {
 			const usedRepeats = repeatTriggers.get(idx) ?? 0;
-			const maxPass = maxVoltaForRepeatEnd(globalMeasures, repeatAnchorIdx, idx);
+			const maxPass = maxVoltaForRepeatEnd(globalMeasures, measurePasses, repeatAnchorIdx, idx);
 			if (usedRepeats < maxPass - 1) {
 				repeatTriggers.set(idx, usedRepeats + 1);
 				passCountByAnchor.set(repeatAnchorIdx, currentPass + 1);
