@@ -641,3 +641,99 @@ describe('連音數字', () => {
 		}
 	});
 });
+
+describe('曲中的速度變更', () => {
+	/** 第 2 小節變更速度的專案，每行兩小節。 */
+	function tempoProject(beat = '4', first: Partial<NoteEvent> = {}): JianpuProject {
+		const project = makeProject();
+		const template = project.parts[0]!;
+		const events = (): NoteEvent[] => [note('D', '4', first), note('E', '4'), note('G', '4'), note('A', '4')];
+		project.global.measures = [1, 2, 3].map((no) => ({
+			...project.global.measures[0]!,
+			no,
+			tempo: no === 1 ? { beat: '4', bpm: 100 } : no === 2 ? { beat, bpm: 63 } : null,
+		}));
+		project.parts = [{ ...template, measures: [1, 2, 3].map((no) => measure(no, [events()])) }];
+		return project;
+	}
+	const render = (project: JianpuProject): string => renderPartPagesSvg(project, 0).join('');
+	const yOf = (svg: string, text: RegExp): number =>
+		Number(new RegExp(`y="([^"]+)"[^>]*>${text.source}<`).exec(svg)![1]);
+	const TEMPO = /♩ = 63/;
+
+	it('標在小節左上方並可點選編輯，頁首的速度不重複', () => {
+		const svg = render(tempoProject());
+		expect(svg.match(/= 63</g)).toHaveLength(1);
+		expect(svg.match(/♩ = 100</g)).toHaveLength(1);
+		const x = Number(/<text x="([^"]+)"[^>]*>♩ = 63</.exec(svg)![1]);
+		const boxX = Number(/data-measure-no="2"[^>]*>\s*<rect x="([^"]+)"/.exec(svg)![1]);
+		expect(x).toBeCloseTo(boxX + 2, 0);
+		expect(svg).toMatch(/data-select-type="meta"[^>]*data-measure-no="2"/);
+	});
+
+	it('換頁後第一小節的速度只在頁首標示', () => {
+		const project = tempoProject();
+		project.parts[0]!.measures[1]!.pageBreak = true;
+		const pages = renderPartPagesSvg(project, 0);
+		expect(pages).toHaveLength(2);
+		expect(pages.join('').match(/= 63</g)).toHaveLength(1);
+	});
+
+	it('總譜只在最上方的分部標一次', () => {
+		const project = tempoProject();
+		project.parts = [project.parts[0]!, { ...project.parts[0]!, id: 'k2', name: '第二分部' }];
+		const svg = renderScorePagesSvg(project).join('');
+		expect(svg.match(/= 63</g)).toHaveLength(1);
+	});
+
+	it.each([
+		['4.', '♩. = 63'],
+		['8', '♪ = 63'],
+		['quarter', '♩ = 63'],
+	])('拍子單位 %s 寫成 %s', (beat, text) => {
+		expect(render(tempoProject(beat))).toContain(`>${text}<`);
+	});
+
+	it('二分與十六分音符的拍子單位畫出音符圖形', () => {
+		for (const beat of ['2', '16.']) {
+			const svg = render(tempoProject(beat));
+			expect(svg).not.toContain('♩ = 63');
+			expect(svg).toContain(`class="tempo-note" data-beat="${beat.replace('.', '')}"`);
+			expect(svg).toMatch(beat === '2' ? /> = 63</ : />\. = 63</);
+		}
+	});
+
+	it('頁首的速度也依拍子單位標示', () => {
+		const project = tempoProject();
+		project.global.measures[0]!.tempo = { beat: '4.', bpm: 72 };
+		expect(render(project)).toContain('>♩. = 72<');
+	});
+
+	it('與換調、段落標題、跳房、和弦名稱和指法重疊時往上讓開', () => {
+		const project = tempoProject('4', { chordName: 'Am7', techniques: ['輪指'] });
+		Object.assign(project.global.measures[1]!, { section: '二、慢板', volta: '1', key: 2 });
+		project.global.measures[2]!.key = 2;
+		const svg = render(project);
+		const [section, tempo, key, volta, chord] = [/二、慢板/, TEMPO, /1 = D/, /1\./, /Am7/].map((t) =>
+			yOf(svg, t),
+		);
+		expect(tempo! - section!).toBeGreaterThan(9);
+		expect(key! - tempo!).toBeGreaterThan(9);
+		expect(volta! - key!).toBeGreaterThan(9);
+		expect(chord! - volta!).toBeGreaterThan(0);
+	});
+
+	it('數小節休止在速度變更處斷開，並標出新的速度', () => {
+		const project = tempoProject();
+		project.global.measures = [1, 2, 3, 4, 5].map((no) => ({
+			...project.global.measures[0]!,
+			no,
+			tempo: no === 1 ? { beat: '4', bpm: 100 } : no === 4 ? { beat: '4', bpm: 63 } : null,
+		}));
+		project.parts[0]!.measures = [
+			measure(1, [[note('D', '4'), note('E', '4'), note('G', '4'), note('A', '4')]]),
+			{ ...measure(2, []), multiRest: 4 },
+		];
+		expect(render(project).match(/♩ = 63</g)).toHaveLength(1);
+	});
+});

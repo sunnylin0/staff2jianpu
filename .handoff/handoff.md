@@ -55,7 +55,7 @@
 - [x] [04](../.scratch/volta-lyric-and-display-fixes/issues/04-abc-lyric-text-and-verses.md)：ABC 歌詞的特殊文字與段號。
 - [x] [05](../.scratch/volta-lyric-and-display-fixes/issues/05-playback-tie-across-empty-measure.md)：播放時連結線不跨過空小節。
 - [x] [06](../.scratch/volta-lyric-and-display-fixes/issues/06-staff-grace-chords.md)：五線譜畫出整個倚音和弦。
-- [ ] [07](../.scratch/volta-lyric-and-display-fixes/issues/07-show-tempo-changes.md)：譜面顯示曲中的速度變更。
+- [x] [07](../.scratch/volta-lyric-and-display-fixes/issues/07-show-tempo-changes.md)：譜面顯示曲中的速度變更。
 
 ## 1. 先讀這些
 

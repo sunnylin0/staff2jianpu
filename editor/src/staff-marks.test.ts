@@ -149,6 +149,17 @@ describe('Ticket 11 五線譜的附屬記號', () => {
 		expect([count('accidentals.sharp'), count('accidentals.flat')]).toEqual([1, 1]);
 	});
 
+	it('曲中的速度變更標在譜線上方', async () => {
+		const project = staffProject([[[note('C')]], [[note('C', {}, 6)]]]);
+		project.global.measures[1]!.tempo = { beat: '4.', bpm: 63 };
+		await loadStaffBuilder();
+		for (const svg of [renderPartPagesSvg(project, 0).join(''), renderScorePagesSvg(project).join('')]) {
+			expect(svg.split('>♩. = 63<')).toHaveLength(2);
+			const hits = [...svg.matchAll(/class="staff-hit"[^>]* y="([^"]+)"/g)].map((m) => Number(m[1]));
+			expect(textAt(svg, '♩. = 63').y).toBeLessThan(Math.min(...hits));
+		}
+	});
+
 	it('三連音中間的倚音不影響連音括弧', async () => {
 		const tuplet = { actual: 3, normal: 2, id: 't' };
 		const third = (step: Step) => note(step, { duration: '8', tuplet });

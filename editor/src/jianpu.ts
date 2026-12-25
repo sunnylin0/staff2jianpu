@@ -39,6 +39,7 @@ import { partViewIndices, partViewName } from './grand-staff';
 import { isMultiRest, measureColumns, restLength } from './multi-rest';
 import { layoutStaffHits, type StaffHit } from './elements/staff-hits';
 import { placeStaffMarks, type PlacedStaffMarks, type StaffMarkInput } from './elements/staff-marks';
+import { renderTempoMark, tempoMarkWidth } from './elements/tempo-mark';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
 import {
 	layoutMeasureWidths,
@@ -124,6 +125,8 @@ interface MeasureSlot {
 	/** `weight` 中屬於小節首尾標示（拍號、反覆記號）的部分。 */
 	headerWeight: number;
 	keyChangeLabel: string | null;
+	/** 曲中的速度變更；第一小節與總譜最上方以外的分部為 `null`。 */
+	tempoChange: GlobalMeasure['tempo'];
 	inlineTimeChange: boolean;
 	midLineRepeatStart: boolean;
 	/** 小節開頭調號與拍號變更占用的寬度；只用於不在行首的五線譜小節。 */
@@ -163,7 +166,8 @@ function spacingStyles(st: ResolvedStyles, rows: ReadonlyArray<StaffContext | nu
 /** 預設音符字級下的固定尺寸，換算成目前字級。 */
 const scaled = (value: number, noteScale: number): number => Number((value * noteScale).toFixed(2));
 
-const keyChangeSize = (noteScale: number): number => scaled(9.5, noteScale);
+/** 小節左上方換調與速度標示的字級。 */
+const changeMarkSize = (noteScale: number): number => scaled(9.5, noteScale);
 /** 跳房線高於音符頂端的距離。 */
 const voltaRise = (noteScale: number): number => 14 * noteScale;
 /** 數字左緣到中心的距離，相對於音符字級。 */
@@ -316,6 +320,7 @@ function createMeasureSlot(
 			? `1 = ${keySignatureLabel(effectiveKey)}`
 			: null;
 	const inlineTimeChange = !staff && tracker.prevTs !== null && tsLabel !== tracker.prevTs;
+	const tempoChange = tracker.prevTs === null ? null : globalMeasure.tempo;
 	tracker.prevKey = effectiveKey;
 	tracker.prevTs = tsLabel;
 
@@ -358,6 +363,7 @@ function createMeasureSlot(
 		lyricWeight,
 		headerWeight,
 		keyChangeLabel,
+		tempoChange,
 		inlineTimeChange,
 		midLineRepeatStart: false,
 		signatureWidth: 0,
@@ -442,15 +448,21 @@ function buildExpandedScoreSlots(
 	return slots;
 }
 
-/** 轉調標示在行上方需要的高度，含為跳房線、指法與弧線讓開的空間。 */
-function keyChangeHeight(slot: MeasureSlot, noteScale: number): number {
-	if (!slot.keyChangeLabel) return 0;
+/** 換調與速度標示疊起來的高度，不含讓開其他記號的空間。 */
+function changeMarkStack(slot: MeasureSlot, noteScale: number): number {
+	const count = (slot.keyChangeLabel ? 1 : 0) + (slot.tempoChange ? 1 : 0);
+	return count * (changeMarkSize(noteScale) + 2.5);
+}
+
+/** 換調與速度標示在行上方需要的高度，含為跳房線、指法與弧線讓開的空間。 */
+function changeMarkHeight(slot: MeasureSlot, noteScale: number): number {
+	const stack = changeMarkStack(slot, noteScale);
+	if (stack === 0) return 0;
 	const events = slot.partMeasure.voices[0]?.events ?? [];
 	const maxTechniques = Math.max(0, ...events.map((e) => e.techniques.length));
 	const hasArc = events.some((e) => e.tieStart || e.slurStart.length > 0 || e.slurEnd.length > 0);
 	return (
-		keyChangeSize(noteScale) +
-		2.5 +
+		stack +
 		(slot.globalMeasure.volta ? 9 * noteScale : 0) +
 		maxTechniques * 10 * noteScale +
 		(hasArc ? ARC_RISE : 0)
@@ -535,7 +547,7 @@ function computeLineLayoutMetrics(
 		? 0
 		: Math.max(0, ...allEvents.flatMap((e) => e.lyrics.map((ly) => ly.verse)));
 
-	const keyChangeSpace = Math.max(0, ...lineSlots.map((s) => keyChangeHeight(s, noteScale)));
+	const changeMarkSpace = Math.max(0, ...lineSlots.map((s) => changeMarkHeight(s, noteScale)));
 	const techniqueSpace = Math.max(
 		0,
 		...lineSlots.map((s, i) => techniqueStackHeight(s, geometry.unit * geometry.narrowing[i]!, fontSize)),
@@ -543,7 +555,7 @@ function computeLineLayoutMetrics(
 
 	const topSpace =
 		20 * noteScale +
-		keyChangeSpace +
+		changeMarkSpace +
 		techniqueSpace +
 		chordNameHeight(lineSlots, styles.chordName.size, noteScale) +
 		(maxChord - 1) * (chordSize * 1.08 + 4) +
@@ -715,6 +727,7 @@ function layoutStaffLine(
 		styles.measureNo.size +
 		(hasSection ? styles.section.size + 6 : 0) +
 		(hasVolta ? 14 * noteScale : 0) +
+		Math.max(0, ...slots.map((s) => changeMarkStack(s, noteScale))) +
 		staffChordNameHeight(slots, styles.chordName.size, noteScale) +
 		staff.above +
 		staff.staffHeight;
@@ -2406,30 +2419,40 @@ function renderVolta(ctx: RenderMeasureSlotContext, topMarks: readonly TopMark[]
 	return y;
 }
 
-/** 在小節左上方標示轉調；標示範圍內有較高的記號時往上讓開。 */
-function renderKeyChange(
+/** 在小節左上方標示換調與速度變更，速度在換調上方；標示範圍內有較高的記號時往上讓開。 */
+function renderChangeMarks(
 	ctx: RenderMeasureSlotContext,
 	measureNo: number,
 	topMarks: readonly TopMark[],
 	voltaY: number | null,
 ): void {
-	const { slot, part, partIndex, measureX0, barTop, st, lyCfg, isLineStart, selected, els } = ctx;
+	const { slot, part, partIndex, measureX0, barTop, st, lyCfg, isLineStart, lineIdx, selected, els } = ctx;
 	const label = slot.keyChangeLabel;
-	if (!label) return;
+	// 每頁第一小節的速度已標示在頁首
+	const tempo = isLineStart && lineIdx === 0 ? null : slot.tempoChange;
+	if (!label && !tempo) return;
 	let x = measureX0 + 2;
 	if (isLineStart && lyCfg.measureNoPosition === 'lineStart') {
 		// 行首小節號以左側小節線為中心，標示從它的右邊開始
 		x = Math.max(x, measureX0 - 4 + estimateTextWidth(`(${measureNo})`, st.measureNo.size) / 2 + 4);
 	}
 	const noteScale = st.note.size / DEFAULT_NOTE_SIZE;
-	const size = keyChangeSize(noteScale);
-	const right = x + estimateTextWidth(label, size) + 3 * noteScale;
-	const y = Math.min(
-		barTop - 6,
-		(voltaY ?? Infinity) - 3,
-		...topMarks.filter((mark) => mark.left < right).map((mark) => mark.topY - 3),
-	);
-	const text = `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111">${escapeXml(label)}</text>`;
+	const size = changeMarkSize(noteScale);
+	const yAbove = (width: number): number =>
+		Math.min(
+			barTop - 6,
+			(voltaY ?? Infinity) - 3,
+			...topMarks.filter((mark) => mark.left < x + width + 3 * noteScale).map((mark) => mark.topY - 3),
+		);
+	const keyY = label ? yAbove(estimateTextWidth(label, size)) : Infinity;
+	if (tempo) {
+		const tempoY = Math.min(yAbove(tempoMarkWidth(tempo, size)), keyY - size - 2.5);
+		const textAttrs = `font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111"`;
+		const mark = renderTempoMark(tempo, x, tempoY, { textAttrs, size, color: '#111' });
+		els.push(wrapMetaSvg(mark, partIndex, 'tempo', selected, measureNo));
+	}
+	if (!label) return;
+	const text = `<text x="${x.toFixed(1)}" y="${keyY.toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111">${escapeXml(label)}</text>`;
 	const canDeleteSeg = measureNo > 1 && part.jianpuKey.some((s) => s.from === measureNo);
 	els.push(
 		canDeleteSeg ? wrapSelectableGroup(text, { kind: 'key', partIdx: partIndex, measureNo }, selected) : text,
@@ -2678,7 +2701,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		const chordNames = renderChordNames(topCtx, measureNo, chordNameY, eventCenterXByIdx);
 		const marks = [...topMarks, ...chordNames];
 		const voltaY = renderVolta(topCtx, marks);
-		renderKeyChange(topCtx, measureNo, marks, voltaY);
+		renderChangeMarks(topCtx, measureNo, marks, voltaY);
 		els[topIdx] = topEls.join('');
 	});
 	renderMeasureAnnotationsAndLyrics(ctx, measureNo, maxSlotBottomY, eventCenterXByIdx);
@@ -2847,7 +2870,11 @@ function renderPageHeader(params: {
 			const prefixWidth = infoPrefix ? estimateTextWidth(infoPrefix, st.info.size) + st.info.size * 0.8 : 0;
 			els.push(
 				wrapMetaSvg(
-					`<text x="${(marginLeft + prefixWidth).toFixed(1)}" y="${infoY}" ${styleAttrs(st.info)}>♩ = ${firstMeasure.tempo.bpm}</text>`,
+					renderTempoMark(firstMeasure.tempo, marginLeft + prefixWidth, infoY, {
+						textAttrs: styleAttrs(st.info),
+						size: st.info.size,
+						color: svgColor(st.info.color),
+					}),
 					partIndexForMeta,
 					'tempo',
 					selected,
@@ -3357,7 +3384,11 @@ function collectMeasureMetrics(
 					(hasLeadingRepeat ? repeatStartWidth : 0) +
 					measureEndWidth(first, headerUnit) +
 					minContentWidth(slots, scale),
-				...slots.map((s) => estimateTextWidth(s.keyChangeLabel ?? '', keyChangeSize(noteScale)) + 4),
+				...slots.map((s) => {
+					const size = changeMarkSize(noteScale);
+					const tempoWidth = s.tempoChange ? tempoMarkWidth(s.tempoChange, size) : 0;
+					return Math.max(estimateTextWidth(s.keyChangeLabel ?? '', size), tempoWidth) + 4;
+				}),
 			),
 			dashExtra: dashClearExtra(slots, scale),
 			markUnits:
@@ -3841,7 +3872,11 @@ function renderSystemPagesSvg(
 	config: SystemPagesConfig,
 	options: RenderScoreOptions | undefined,
 ): string[] {
-	const { rows: expandedByPart, staffStartX, labelSize, partLabel, defaultFooter } = config;
+	const { staffStartX, labelSize, partLabel, defaultFooter } = config;
+	// 速度為所有分部共用，只在最上方的分部標示
+	const expandedByPart = config.rows.map((entry, rowIdx) =>
+		rowIdx === 0 ? entry : { ...entry, slots: entry.slots.map((slot) => ({ ...slot, tempoChange: null })) },
+	);
 	const { widthFactors, lineStarts } = config;
 	const selected = options?.selected ?? null;
 	const invalidMeasuresByPart = options?.invalidMeasuresByPart;
