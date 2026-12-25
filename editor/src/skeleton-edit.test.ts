@@ -3,7 +3,7 @@ import { abcToProject } from './abc-import';
 import { EditorHistory } from './editor';
 import { mergeIncomingPartsIntoProject } from './multipart';
 import { deleteMeasureCommand, insertMeasureCommand } from './skeleton-edit';
-import type { JianpuProject } from './types';
+import type { JianpuKeySegment, JianpuProject } from './types';
 
 const HEAD = 'X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=100\nK:C\n';
 const load = (body: string): Promise<JianpuProject> => abcToProject(`${HEAD}${body}\n`);
@@ -115,6 +115,55 @@ describe('刪除有標記的小節', () => {
 			barRight: 'final',
 		});
 		expect(history.undo(project)).toEqual(before);
+	});
+});
+
+describe('刪除簡譜調號起點的小節', () => {
+	const FIXED: JianpuKeySegment = { from: 3, mode: 'fixed', key: 2 };
+	const withKeys = async (extra: JianpuKeySegment[] = [FIXED]): Promise<JianpuProject> => {
+		const project = await load('C4 | D4 | E4 | F4 | G4 |]');
+		project.parts[0]!.jianpuKey.push(...extra);
+		return project;
+	};
+	const segs = (project: JianpuProject): JianpuKeySegment[] => project.parts[0]!.jianpuKey;
+
+	it('固定調改從下一小節開始，並能復原與重做', async () => {
+		const project = await withKeys();
+		const history = new EditorHistory();
+		history.record(project);
+		deleteMeasureCommand(project, 3);
+		const expected = [{ from: 1, mode: 'follow' }, FIXED];
+		expect(segs(project)).toEqual(expected);
+		const undone = history.undo(project)!;
+		expect(undone.global.measures).toHaveLength(5);
+		expect(segs(undone)).toEqual(expected);
+		const redone = history.redo(undone)!;
+		expect(redone.global.measures).toHaveLength(4);
+		expect(segs(redone)).toEqual(expected);
+	});
+
+	it('下一小節有自己的設定時以它為準', async () => {
+		const project = await withKeys([FIXED, { from: 4, mode: 'follow' }]);
+		deleteMeasureCommand(project, 3);
+		expect(segs(project)).toEqual([
+			{ from: 1, mode: 'follow' },
+			{ from: 3, mode: 'follow' },
+		]);
+	});
+
+	it('刪除最後一小節時，設定隨小節刪除', async () => {
+		const project = await withKeys([{ ...FIXED, from: 5 }]);
+		deleteMeasureCommand(project, 5);
+		expect(segs(project)).toEqual([{ from: 1, mode: 'follow' }]);
+	});
+
+	it('刪除其他小節時只跟著小節號移動', async () => {
+		const project = await withKeys();
+		deleteMeasureCommand(project, 1);
+		expect(segs(project)).toEqual([
+			{ from: 1, mode: 'follow' },
+			{ ...FIXED, from: 2 },
+		]);
 	});
 });
 

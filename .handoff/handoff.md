@@ -72,8 +72,8 @@ ticket 沒寫的線索：
 - [x] [06](../.scratch/branch-review-fixes/issues/06-encore-pdf-section-title-measure.md)：Encore PDF 的段落標題放在正確的小節。
 - [x] [07](../.scratch/branch-review-fixes/issues/07-staff-chord-second-alignment.md)：符桿朝下的和弦對齊拍點。
 - [x] [08](../.scratch/branch-review-fixes/issues/08-paste-adjacent-tuplets.md)：以音符貼上時相鄰的三連音維持各自一組。
-- [ ] [09](../.scratch/branch-review-fixes/issues/09-grand-staff-width-on-delete.md)：刪除大譜表休止的第一小節時保留寬度。
-- [ ] [10](../.scratch/branch-review-fixes/issues/10-delete-fixed-key-start.md)：刪除固定調起點的小節後固定調仍在。
+- [x] [09](../.scratch/branch-review-fixes/issues/09-grand-staff-width-on-delete.md)：刪除大譜表休止的第一小節時保留寬度。
+- [x] [10](../.scratch/branch-review-fixes/issues/10-delete-fixed-key-start.md)：刪除固定調起點的小節後固定調仍在。
 
 線索：06 的 `encore-pdf.ts` `collectNonMusicLines` 用了整列的 `lineBbox`，應改用非音樂字元本身的範圍；07 在 `elements/staff-builder.ts` 以 `heads[0]` 定位；08 在 `measure-clipboard.ts` 的 `renewIds`，MusicXML 匯入的連音編號每小節重來；09、10 在 `skeleton-edit.ts`。
 

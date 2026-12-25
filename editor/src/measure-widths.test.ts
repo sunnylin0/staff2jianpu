@@ -307,6 +307,21 @@ describe('Ticket 18 小節寬度的還原與沿用', () => {
 		expect(part.measureWidths).toEqual({ 2: 1.5 });
 	});
 
+	it.each([
+		['上行', 0],
+		['下行', 1],
+	])('大譜表的休止開頭在%s時，刪除第一小節也沿用寬度', (_, restPart) => {
+		const project = sample();
+		expect(groupGrandStaffCommand(project, 0)).toBe(true);
+		for (const part of project.parts.slice(0, 2)) {
+			for (const measure of part.measures.slice(4, 7)) measure.voices = [{ events: [] }];
+		}
+		project.parts[restPart]!.measures[4]!.multiRest = 3;
+		project.parts[0]!.measureWidths = { 5: 1.5 };
+		deleteMeasureCommand(project, 5);
+		expect(project.parts.slice(0, 2).map((part) => part.measureWidths)).toEqual([{ 5: 1.5 }, undefined]);
+	});
+
 	it('右鍵可還原此小節，不影響其他檢視；可復原', () => {
 		const ws = open(widened());
 		expect(menuAt(ws, 1)).toEqual({ one: false, all: true });
