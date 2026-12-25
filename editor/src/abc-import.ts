@@ -1,5 +1,6 @@
 import { normalizeChordName } from './chord-name';
 import { groupImportedStaves } from './grand-staff';
+import { restLength } from './multi-rest';
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
 import { STEPS, keyAlter, wholeFractionToDuration } from './theory';
 import type {
@@ -516,7 +517,7 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 	for (const pt of partsTimelines) {
 		for (const vMeasures of pt.voices) {
 			let expanded = 0;
-			for (const m of vMeasures) expanded += m.multiRest && m.multiRest > 1 ? m.multiRest : 1;
+			for (const m of vMeasures) expanded += restLength(m);
 			if (expanded > measureCount) measureCount = expanded;
 		}
 	}
@@ -529,7 +530,7 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 
 	let mCursor = 0;
 	for (const m of refPrimary) {
-		const span = m.multiRest && m.multiRest > 1 ? m.multiRest : 1;
+		const span = restLength(m);
 		if (m.key !== undefined) curKey = m.key;
 		if (m.time !== undefined) curTime = m.time;
 		for (let offset = 0; offset < span; offset++) {
@@ -567,7 +568,7 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 			const vMeasures = pt.voices[vIdx]!;
 			let no = 1;
 			for (const m of vMeasures) {
-				const span = m.multiRest && m.multiRest > 1 ? m.multiRest : 1;
+				const span = restLength(m);
 				let pm = measureByNo.get(no);
 				if (!pm) {
 					pm = {

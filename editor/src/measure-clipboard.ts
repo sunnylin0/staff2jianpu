@@ -1,5 +1,6 @@
 /** 小節內容的複製、清空與貼上；拍號、小節線、換行與小節寬度不屬於內容。規則見規格 0004 第 4、5 節。 */
 import { extendLineStarts } from './line-starts';
+import { restSpans } from './multi-rest';
 import { fillRestSpans } from './skeleton-align';
 import { appendMeasures } from './skeleton-edit';
 import { breakTiesInto, pairSlurs } from './slur-ids';
@@ -30,13 +31,6 @@ export const emptyContent = (multiRest: number | null = null): MeasureContent =>
 
 const eventsOf = (measures: readonly MeasureContent[]): NoteEvent[] =>
 	measures.flatMap((m) => m.voices.flatMap((v) => v.events));
-
-/** 每段數小節休止的起點與結尾（不含）。 */
-function restSpans(measures: readonly MeasureContent[]): Array<{ start: number; end: number }> {
-	return measures.flatMap(({ multiRest }, start) =>
-		multiRest && multiRest > 1 ? [{ start, end: start + multiRest }] : [],
-	);
-}
 
 /** 覆蓋 `from` 到 `to`（含）之前，把重疊的數小節休止拆開，前後剩下的各自合併。 */
 export function splitRestsAround(part: Part, from: number, to: number): void {

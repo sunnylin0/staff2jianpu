@@ -1,4 +1,5 @@
 /** 以音符貼上：依目標拍號把複製的音符重新分配到各小節。規則見規格 0004 第 5.3 節。 */
+import { isMultiRest, restLength } from './multi-rest';
 import { createRestEvent } from './project-builder';
 import { BEAT_EPSILON, eventQuarterBeats, notateBeats, type NotatedPiece } from './theory';
 import type { GlobalMeasure, NoteEvent } from './types';
@@ -53,7 +54,7 @@ function readVoice(
 	part.forEach((measure, i) => {
 		const length = lengths[i]!;
 		const end = measureStart + length;
-		if (measure.multiRest && measure.multiRest > 1) restUntil = i + measure.multiRest;
+		if (isMultiRest(measure)) restUntil = i + restLength(measure);
 		const inRest = i < restUntil;
 		// 數小節休止由補上的休止重新分配，才能維持合併
 		const events = inRest ? [] : (measure.voices[voiceIdx]?.events ?? []);

@@ -1,3 +1,4 @@
+import { isMultiRest } from './multi-rest';
 import { eventQuarterBeats, tempoBeatQuarters } from './theory';
 import type { CanonicalPitch, GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 
@@ -302,7 +303,7 @@ export function buildPlaybackTimeline(
 
 		for (const pass of passes) {
 			const pm = byNo.get(pass.gm.no);
-			if (!pm || (pm.multiRest && pm.multiRest > 1) || pm.voices.length === 0) {
+			if (!pm || isMultiRest(pm) || pm.voices.length === 0) {
 				pendingTies.clear();
 				continue;
 			}

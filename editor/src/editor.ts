@@ -13,6 +13,7 @@ import {
 } from './measure-widths';
 import type { LineStarts } from './line-starts';
 import { splitRestsAround } from './measure-clipboard';
+import { isMultiRest, restLength } from './multi-rest';
 import { removeSlurs } from './slur-ids';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
@@ -245,8 +246,8 @@ export function validatePartBeats(globalMeasures: GlobalMeasure[], part: Part): 
 	let restUntilNo = 0;
 	for (const gm of globalMeasures) {
 		const pm = byNo.get(gm.no);
-		if (pm?.multiRest && pm.multiRest > 1) restUntilNo = gm.no + pm.multiRest;
-		if (!pm || (pm.multiRest && pm.multiRest > 1)) continue;
+		if (isMultiRest(pm)) restUntilNo = gm.no + restLength(pm);
+		if (!pm || isMultiRest(pm)) continue;
 		// 數小節休止中間的小節已合併顯示，沒有音符是正常的
 		if (gm.no < restUntilNo && pm.voices.every((v) => v.events.length === 0)) continue;
 		const expectedBeats = (gm.time[0] * 4) / gm.time[1];
@@ -319,7 +320,7 @@ export function moveNoteSelection(
 
 	for (let step = mIdx + dir; step >= 0 && step < part.measures.length; step += dir) {
 		const nextPm = part.measures[step]!;
-		if (nextPm.multiRest && nextPm.multiRest > 1) continue;
+		if (isMultiRest(nextPm)) continue;
 		const vIdx = nextPm.voices[sel.voiceIdx] ? sel.voiceIdx : 0;
 		const targetVoice = nextPm.voices[vIdx];
 		if (!targetVoice) continue;
@@ -896,7 +897,7 @@ export function nextLyricNoteCursor(
 
 	for (let step = mIdx + dir; step >= 0 && step < part.measures.length; step += dir) {
 		const pm = part.measures[step]!;
-		if (pm.multiRest && pm.multiRest > 1) continue;
+		if (isMultiRest(pm)) continue;
 		const vIdx = pm.voices[sel.voiceIdx] ? sel.voiceIdx : 0;
 		const evs = pm.voices[vIdx]?.events ?? [];
 		const start = dir > 0 ? 0 : evs.length - 1;

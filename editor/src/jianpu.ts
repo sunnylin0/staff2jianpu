@@ -35,7 +35,8 @@ import {
 	type PlacedStaffArc,
 	type StaffArc,
 } from './elements/staff-arcs';
-import { partViewIndices, partViewName, shareMeasures } from './grand-staff';
+import { partViewIndices, partViewName } from './grand-staff';
+import { isMultiRest, measureColumns, restLength } from './multi-rest';
 import { layoutStaffHits, type StaffHit } from './elements/staff-hits';
 import { placeStaffMarks, type PlacedStaffMarks, type StaffMarkInput } from './elements/staff-marks';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
@@ -319,19 +320,18 @@ function createMeasureSlot(
 	tracker.prevTs = tsLabel;
 
 	const keyScaleAlter = keyAlter(effectiveKey);
-	const jianpuElements =
-		partMeasure.multiRest && partMeasure.multiRest > 1
-			? [[new JianpuElement({ kind: 'multi', onset: 0, weight: 64, multiRest: partMeasure.multiRest })]]
-			: (partMeasure.voices.length > 0 ? partMeasure.voices : [{ events: [] }]).map((v, vIdx) =>
-					buildJianpuElements(
-						v.events,
-						effectiveKey,
-						part,
-						keyScaleAlter,
-						sizes,
-						vIdx === 0 && !suppressLyrics,
-					),
-				);
+	const jianpuElements = isMultiRest(partMeasure)
+		? [[new JianpuElement({ kind: 'multi', onset: 0, weight: 64, multiRest: restLength(partMeasure) })]]
+		: (partMeasure.voices.length > 0 ? partMeasure.voices : [{ events: [] }]).map((v, vIdx) =>
+				buildJianpuElements(
+					v.events,
+					effectiveKey,
+					part,
+					keyScaleAlter,
+					sizes,
+					vIdx === 0 && !suppressLyrics,
+				),
+			);
 	const staffContent = staff ? createStaffContent(globalMeasure, partMeasure, staff, tracker) : null;
 	const voiceElements = staffContent
 		? jianpuElements.map((elements, v) =>
@@ -372,10 +372,10 @@ function createStaffContent(
 	{ builder, clef, scale }: StaffContext,
 	tracker: SlotTrackerState,
 ): { measure: StaffMeasure; signatureWidth: number; boxes: StaffBox[][] } {
-	const isMultiRest = Boolean(partMeasure.multiRest && partMeasure.multiRest > 1);
+	const isBlank = isMultiRest(partMeasure);
 	const measure: StaffMeasure = {
-		voices: isMultiRest || partMeasure.voices.length === 0 ? [[]] : partMeasure.voices.map((v) => v.events),
-		isBlank: isMultiRest,
+		voices: isBlank || partMeasure.voices.length === 0 ? [[]] : partMeasure.voices.map((v) => v.events),
+		isBlank,
 		key,
 		time,
 		clef,
@@ -406,7 +406,7 @@ function buildVisibleSlots(
 			texts: [],
 		};
 		slots.push(createMeasureSlot(globalMeasure, partMeasure, part, tracker, sizes, false, staff));
-		i += partMeasure.multiRest && partMeasure.multiRest > 1 ? partMeasure.multiRest : 1;
+		i += restLength(partMeasure);
 	}
 	return slots;
 }
@@ -427,9 +427,7 @@ function buildExpandedScoreSlots(
 
 	for (const globalMeasure of globalMeasures) {
 		const rawPm = byNo.get(globalMeasure.no);
-		if (rawPm?.multiRest && rawPm.multiRest > 1) {
-			activeMultiSpan = rawPm.multiRest;
-		}
+		if (isMultiRest(rawPm)) activeMultiSpan = restLength(rawPm);
 		let effectivePm: PartMeasure;
 		if (activeMultiSpan > 0) {
 			effectivePm = {
@@ -1480,10 +1478,7 @@ function renderMeasureNumberSvg(params: {
 	if (!slot) return '';
 
 	const anchorMeasureNo = slot.globalMeasure.no;
-	const multiSpan =
-		position === 'lineEnd' && slot.partMeasure.multiRest && slot.partMeasure.multiRest > 1
-			? slot.partMeasure.multiRest - 1
-			: 0;
+	const multiSpan = position === 'lineEnd' ? restLength(slot.partMeasure) - 1 : 0;
 	const displayNo = anchorMeasureNo + multiSpan;
 	const enclosure = layout.measureNoEnclosure;
 	const label = enclosure === 'paren' ? `(${displayNo})` : String(displayNo);
@@ -2619,7 +2614,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		lineIdx,
 		partIdx: partIndex,
 		firstNo: measureNo,
-		lastNo: measureNo + Math.max(1, slot.partMeasure.multiRest ?? 1) - 1,
+		lastNo: measureNo + restLength(slot.partMeasure) - 1,
 		x: measureX0,
 		width: measureWidth,
 		top: hitTop,
@@ -2682,8 +2677,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 	if (ctx.staff) {
 		for (const [idx, x] of staffEventCenters(slot)) eventCenterXByIdx.set(idx, x);
 		els.push(renderStaffMarks(ctx, ctx.staff.marks.get(measureNo) ?? []));
-		const { multiRest } = slot.partMeasure;
-		if (multiRest && multiRest > 1) els.push(renderStaffMultiRest(ctx, multiRest));
+		if (isMultiRest(slot.partMeasure)) els.push(renderStaffMultiRest(ctx, restLength(slot.partMeasure)));
 		topMarks.push({ left: measureX0, topY: barTop - ctx.staff.above });
 		maxSlotBottomY = barBottom + ctx.staff.below;
 	}
@@ -3204,11 +3198,7 @@ export function renderPartPagesSvg(
 		const firstSlot = lines[0]?.slots[0];
 		const lastLine = lines[lines.length - 1];
 		const lastSlot = lastLine?.slots[lastLine.slots.length - 1];
-		const restSpan =
-			lastSlot?.partMeasure.multiRest && lastSlot.partMeasure.multiRest > 1
-				? lastSlot.partMeasure.multiRest - 1
-				: 0;
-		const lastEndNo = (lastSlot?.globalMeasure.no ?? 1) + restSpan;
+		const lastEndNo = (lastSlot?.globalMeasure.no ?? 1) + restLength(lastSlot?.partMeasure) - 1;
 		const jianpuKey = firstSlot
 			? resolveJianpuKey(part, firstSlot.globalMeasure.no, firstSlot.globalMeasure.key)
 			: 0;
@@ -3371,7 +3361,7 @@ function collectMeasureMetrics(
 		const signatureExtra = (unit: number): number => extraSignatureWidth(slots, signatureWidth, unit);
 		return {
 			firstNo: no,
-			lastNo: no + Math.max(1, first.partMeasure.multiRest ?? 1) - 1,
+			lastNo: no + restLength(first.partMeasure) - 1,
 			weight,
 			rhythmWeight,
 			lyricWeight,
@@ -3810,7 +3800,7 @@ function renderGrandStaffPagesSvg(
 	const shell = createPageRenderShell(project);
 	const { st, marginLeft } = shell;
 	const parts = partIndices.map((idx) => project.parts[idx]!);
-	const shared = shareMeasures(project.global.measures, parts);
+	const shared = measureColumns(project.global.measures, parts);
 	const rows: ExpandedScorePart[] = parts.map((part, rowIdx) => {
 		const partIndex = partIndices[rowIdx]!;
 		const staff = isStaffPart(project, partIndex) ? createStaffContext(part, st) : null;
@@ -3917,8 +3907,7 @@ function renderSystemPagesSvg(
 		const { slots } = expandedByPart[0]!;
 		const firstMeasure = slots[firstIdx]?.globalMeasure;
 		const lastSlot = slots[lastIdx];
-		const lastMeasureNo =
-			(lastSlot?.globalMeasure.no ?? 1) + Math.max(1, lastSlot?.partMeasure.multiRest ?? 1) - 1;
+		const lastMeasureNo = (lastSlot?.globalMeasure.no ?? 1) + restLength(lastSlot?.partMeasure) - 1;
 		const topEntry = expandedByPart[0]!;
 		const keyForInfo = keyPart
 			? firstMeasure

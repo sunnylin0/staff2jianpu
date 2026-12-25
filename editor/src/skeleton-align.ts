@@ -1,4 +1,5 @@
 /** 讓分部的小節與全曲小節骨架一一對應：第 n 筆就是第 n 小節，數小節休止蓋住的小節也保存。 */
+import { isMultiRest, restLength } from './multi-rest';
 import { createEmptyMeasure, createRestEvent } from './project-builder';
 import { BEAT_EPSILON, eventQuarterBeats, notateBeats } from './theory';
 import type { GlobalMeasure, NoteEvent, Part, PartMeasure } from './types';
@@ -19,8 +20,8 @@ function fullMeasureRests({ time }: GlobalMeasure): NoteEvent[] {
 export function fillRestSpans(part: Part, measures: readonly GlobalMeasure[]): void {
 	for (let start = 0; start < part.measures.length; start += 1) {
 		const head = part.measures[start]!;
-		if (!head.multiRest || head.multiRest <= 1) continue;
-		const covered = part.measures.slice(start, start + head.multiRest);
+		if (!isMultiRest(head)) continue;
+		const covered = part.measures.slice(start, start + restLength(head));
 		const hasNotes = covered.some((m) => m.voices.some((v) => !v.events.every(isRest)));
 		head.multiRest = hasNotes || covered.length < 2 ? null : covered.length;
 		covered.forEach((measure, i) => {

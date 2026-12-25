@@ -1,12 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { setPartNotationCommand, setPitchDegreeCommand, type EditorSelection } from './editor';
 import { mergeEmbeddedProjects, sliceProjectForParts } from './embedded-project';
-import {
-	groupGrandStaffCommand,
-	partViewIndices,
-	shareMeasures,
-	ungroupGrandStaffCommand,
-} from './grand-staff';
+import { groupGrandStaffCommand, partViewIndices, ungroupGrandStaffCommand } from './grand-staff';
+import { measureColumns } from './multi-rest';
 import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import { deletePart, mergeIncomingPartsIntoProject, reorderPart } from './multipart';
 import { buildJianpuProject, createNoteEvent, createPart, createRestEvent } from './project-builder';
@@ -180,7 +176,7 @@ describe('大譜表的分組', () => {
 describe('共同的數小節休止', () => {
 	const layout = (rows: Row[]): string[] => {
 		const { global, parts } = project(rows);
-		return shareMeasures(global.measures, parts).map(({ globalMeasure, measures }) => {
+		return measureColumns(global.measures, parts).map(({ globalMeasure, measures }) => {
 			expect(new Set(measures.map((m) => m.multiRest)).size).toBe(1);
 			return `${globalMeasure.no}x${measures[0]!.multiRest ?? 1}`;
 		});
@@ -235,7 +231,7 @@ describe('共同的數小節休止', () => {
 		};
 		expect(setPitchDegreeCommand(proj, sel, 1)).toBe(true);
 		expect(proj.parts[0]!.measures.map((m) => m.multiRest)).toEqual([2, null, null, 2, null]);
-		const [upper] = shareMeasures(proj.global.measures, proj.parts)
+		const [upper] = measureColumns(proj.global.measures, proj.parts)
 			.map((m) => m.measures[0]!)
 			.filter((m) => m.no === 3);
 		expect(upper!.voices[0]!.events).toHaveLength(1);

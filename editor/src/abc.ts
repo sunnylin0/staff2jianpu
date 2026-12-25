@@ -1,4 +1,5 @@
 import { resolveLayout } from './styles';
+import { isMultiRest, restLength } from './multi-rest';
 import { STEPS, keyAlter, resolveClef } from './theory';
 import type {
 	CanonicalPitch,
@@ -223,7 +224,7 @@ function buildMeasureSlots(globalMeasures: GlobalMeasure[], part: Part): Measure
 			dynamics: [],
 			texts: [],
 		};
-		const span = pm.multiRest && pm.multiRest > 1 ? pm.multiRest : 1;
+		const span = restLength(pm);
 		const endGm = span > 1 ? globalMeasures[Math.min(globalMeasures.length - 1, i + span - 1)] : undefined;
 		const effectiveGm: GlobalMeasure =
 			endGm && endGm.barRight !== 'normal' ? { ...gm, barRight: endGm.barRight } : gm;
@@ -397,8 +398,8 @@ function renderVoiceChunk(
 			lineStr += ' ';
 		}
 
-		if (pm.multiRest && pm.multiRest > 1) {
-			lineStr += `Z${pm.multiRest}`;
+		if (isMultiRest(pm)) {
+			lineStr += `Z${restLength(pm)}`;
 		} else {
 			lineStr += emitMeasureEvents(
 				pm.voices[voiceIdx]?.events ?? [],

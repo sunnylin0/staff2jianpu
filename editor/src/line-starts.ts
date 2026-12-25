@@ -1,6 +1,7 @@
 /** 逐行小節數：在行與行之間移動小節，並以每行第一小節的小節號保存。 */
 
-import { partViewIndices, shareMeasures } from './grand-staff';
+import { partViewIndices } from './grand-staff';
+import { measureColumns, restLength } from './multi-rest';
 import type { JianpuProject, Part } from './types';
 
 /** 由前到後每一行第一小節的小節號；沒有調整過時為 `undefined`。 */
@@ -124,13 +125,13 @@ function appendToLines(
 /** 分譜中各欄的第一個小節號；合併顯示的數小節休止為一欄。 */
 function partColumns(project: JianpuProject, parts: readonly Part[]): number[] {
 	const { measures } = project.global;
-	if (parts.length > 1) return shareMeasures(measures, parts).map(({ globalMeasure }) => globalMeasure.no);
-	const spans = new Map(parts[0]!.measures.map((m) => [m.no, m.multiRest ?? 1]));
+	if (parts.length > 1) return measureColumns(measures, parts).map(({ globalMeasure }) => globalMeasure.no);
+	const spans = new Map(parts[0]!.measures.map((m) => [m.no, restLength(m)]));
 	const columns: number[] = [];
 	for (let i = 0; i < measures.length;) {
 		const { no } = measures[i]!;
 		columns.push(no);
-		i += Math.max(1, spans.get(no) ?? 1);
+		i += spans.get(no) ?? 1;
 	}
 	return columns;
 }

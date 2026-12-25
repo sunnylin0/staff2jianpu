@@ -1,6 +1,6 @@
-/** 大譜表：兩個相鄰分部的分組規則，以及分譜兩行共用的小節與休止。 */
+/** 大譜表：兩個相鄰分部的分組規則，以及分譜的檢視範圍。 */
 import { resolveClef } from './theory';
-import type { GlobalMeasure, JianpuProject, NoteEvent, Part, PartMeasure } from './types';
+import type { JianpuProject, Part } from './types';
 
 /** 分譜一起顯示的分部索引，由上到下；沒有成組時只有該分部。 */
 export function partViewIndices(project: JianpuProject, partIdx: number): number[] {
@@ -82,79 +82,4 @@ export function ungroupGrandStaffCommand(project: JianpuProject, partIdx: number
 		if (part.grandStaffId === id) delete part.grandStaffId;
 	}
 	return true;
-}
-
-const isPlainRest = (event: NoteEvent): boolean =>
-	event.type === 'rest' && !event.chordName && event.lyrics.length === 0 && event.articulations.length === 0;
-
-/** 小節沒有任何需要顯示的內容。 */
-const isSilent = (measure: PartMeasure): boolean =>
-	measure.voices.every((voice) => voice.events.every(isPlainRest)) &&
-	measure.dynamics.length === 0 &&
-	measure.texts.length === 0;
-
-interface RestCoverage {
-	measure: PartMeasure;
-	/** 位於數小節休止的範圍內。 */
-	covered: boolean;
-	starts: boolean;
-	ends: boolean;
-}
-
-function emptyMeasure(no: number): PartMeasure {
-	return { no, multiRest: null, voices: [{ events: [] }], dynamics: [], texts: [] };
-}
-
-function restCoverage(globalMeasures: readonly GlobalMeasure[], part: Part): RestCoverage[] {
-	const byNo = new Map(part.measures.map((m) => [m.no, m]));
-	let remaining = 0;
-	return globalMeasures.map(({ no }) => {
-		const measure = byNo.get(no) ?? emptyMeasure(no);
-		const starts = (measure.multiRest ?? 1) > 1;
-		if (starts) remaining = measure.multiRest!;
-		const covered = remaining > 0;
-		if (covered) remaining -= 1;
-		return { measure, covered, starts, ends: covered && remaining === 0 };
-	});
-}
-
-/** 分譜的一欄：一個小節，或所有分部共同的數小節休止。 */
-export interface SharedMeasure {
-	globalMeasure: GlobalMeasure;
-	/** 各分部的小節，順序與傳入的分部相同。 */
-	measures: PartMeasure[];
-}
-
-/**
- * 對齊兩個分部的小節。只有兩行都休止時才保留數小節休止，其餘逐小節展開。
- *
- * 休止長度不同時，在任一行開始或結束休止的地方分段；手動換行與換頁處也分段。
- */
-export function shareMeasures(
-	globalMeasures: readonly GlobalMeasure[],
-	parts: readonly Part[],
-): SharedMeasure[] {
-	const rows = parts.map((part) => restCoverage(globalMeasures, part));
-	const at = (i: number): RestCoverage[] => rows.map((row) => row[i]!);
-	const canMerge = (i: number): boolean =>
-		at(i).some((c) => c.covered) && at(i).every((c) => c.covered || isSilent(c.measure));
-	const breaksBefore = (i: number): boolean =>
-		at(i).some((c) => c.starts || c.measure.manualBreak === true || c.measure.pageBreak === true) ||
-		at(i - 1).some((c) => c.ends);
-
-	const out: SharedMeasure[] = [];
-	for (let i = 0; i < globalMeasures.length;) {
-		let end = i + 1;
-		if (canMerge(i)) while (end < globalMeasures.length && canMerge(end) && !breaksBefore(end)) end += 1;
-		const span = end - i;
-		out.push({
-			globalMeasure: globalMeasures[i]!,
-			measures: at(i).map(({ measure, covered }) => {
-				if (span > 1) return { ...measure, multiRest: span };
-				return covered ? { ...measure, multiRest: null, voices: [{ events: [] }] } : measure;
-			}),
-		});
-		i = end;
-	}
-	return out;
 }

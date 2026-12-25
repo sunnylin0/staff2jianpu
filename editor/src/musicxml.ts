@@ -8,6 +8,7 @@ import {
 } from './chord-name';
 import { unzipSync } from 'fflate';
 import { groupImportedStaves } from './grand-staff';
+import { isMultiRest, restLength } from './multi-rest';
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
 import { eventDurationTicks, resolveClef, wholeFractionToDuration } from './theory';
 import { childText, decodeXmlBytes, escapeXml, findChild, findChildren, parseXml, type XmlNode } from './xml';
@@ -719,7 +720,7 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 			for (let mIdx = 0; mIdx < totalMeasures; mIdx += 1) {
 				const gm = globalMeasures[mIdx]!;
 				const m = pp.measures[mIdx];
-				const span = m?.multiRest && m.multiRest > 1 ? m.multiRest : 1;
+				const span = restLength(m);
 				const vMap = m?.eventsByStaff.get(staffNum);
 				const voices = orderedVoiceIds.map((vid) => ({
 					events: vMap?.get(vid) ?? [],
@@ -1009,7 +1010,7 @@ export function projectToMusicXml(project: JianpuProject): string {
 
 			const keyChanged = prevKey === null || gm.key !== prevKey;
 			const timeChanged = prevTime === null || gm.time[0] !== prevTime[0] || gm.time[1] !== prevTime[1];
-			const startMultiRest = pm?.multiRest && pm.multiRest > 1 ? pm.multiRest : 0;
+			const startMultiRest = isMultiRest(pm) ? restLength(pm) : 0;
 			if (startMultiRest > 0) multiRestRemaining = startMultiRest;
 
 			if (mIdx === 0 || keyChanged || timeChanged || startMultiRest > 0) {

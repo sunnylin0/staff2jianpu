@@ -1,6 +1,7 @@
 /** 全曲小節骨架的增刪：所有分部同步，並重編以小節號記錄的資料。 */
 import { renumberLineStarts, type LineStarts } from './line-starts';
 import { renumberFactors, setPartWidths, setScoreWidths } from './measure-widths';
+import { restSpans } from './multi-rest';
 import { createEmptyMeasure } from './project-builder';
 import { fillRestSpans } from './skeleton-align';
 import { breakTiesInto, removeSlurs } from './slur-ids';
@@ -92,13 +93,8 @@ export function insertMeasureCommand(project: JianpuProject, afterMeasureNo: num
 	project.global.measures.splice(insertIdx, 0, blankMeasure(insertIdx + 1, refGm));
 	moveFinalBar(project.global.measures, oldLast);
 	for (const part of project.parts) {
-		for (let k = 0; k < Math.min(insertIdx, part.measures.length); k += 1) {
-			const mr = part.measures[k]!.multiRest;
-			if (mr && mr > 1 && k + mr > insertIdx) {
-				part.measures[k]!.multiRest = mr + 1;
-				break;
-			}
-		}
+		const rest = restSpans(part.measures).find(({ start, end }) => start < insertIdx && end > insertIdx);
+		if (rest) part.measures[rest.start]!.multiRest = rest.end - rest.start + 1;
 		breakTiesInto(part, insertIdx);
 		part.measures.splice(insertIdx, 0, createEmptyMeasure(insertIdx + 1));
 	}
@@ -146,22 +142,14 @@ export function deleteMeasureCommand(project: JianpuProject, measureNo: number):
 		}
 
 		// 若為連續休止起點或區間內刪除，調整或順移 multiRest
-		if (removedPm.multiRest && removedPm.multiRest > 1 && rmIdx + 1 < part.measures.length) {
-			const nextSpan = removedPm.multiRest - 1;
-			part.measures[rmIdx + 1]!.multiRest = nextSpan > 1 ? nextSpan : null;
+		const rest = restSpans(part.measures).find(({ start, end }) => start <= rmIdx && end > rmIdx);
+		const remaining = rest && rest.end - rest.start > 2 ? rest.end - rest.start - 1 : null;
+		if (rest?.start === rmIdx && rmIdx + 1 < part.measures.length) {
+			part.measures[rmIdx + 1]!.multiRest = remaining;
 			// 剩下的休止仍是同一欄，寬度跟著移到下一小節
 			const factor = part.measureWidths?.[measureNo];
 			if (factor !== undefined) part.measureWidths = { ...part.measureWidths, [measureNo + 1]: factor };
-		} else {
-			for (let k = 0; k < rmIdx; k += 1) {
-				const mr = part.measures[k]!.multiRest;
-				if (mr && mr > 1 && k + mr > rmIdx) {
-					const nextSpan = mr - 1;
-					part.measures[k]!.multiRest = nextSpan > 1 ? nextSpan : null;
-					break;
-				}
-			}
-		}
+		} else if (rest) part.measures[rest.start]!.multiRest = remaining;
 
 		if (measureNo === 1) {
 			const m1Seg = part.jianpuKey.find((s) => s.from === 1);
@@ -205,11 +193,8 @@ export function appendMeasures(project: JianpuProject, count: number): void {
 	);
 	for (const part of project.parts) {
 		// 曲尾是數小節休止時，補上的小節接著休止
-		const tail = part.measures.findIndex(
-			({ multiRest }, start) =>
-				multiRest && multiRest > 1 && start < oldLength && start + multiRest >= oldLength,
-		);
-		if (tail >= 0) part.measures[tail]!.multiRest = measures.length - tail;
+		const tail = restSpans(part.measures).find(({ start, end }) => start < oldLength && end >= oldLength);
+		if (tail) part.measures[tail.start]!.multiRest = measures.length - tail.start;
 		for (const { no } of measures.slice(part.measures.length)) part.measures.push(createEmptyMeasure(no));
 	}
 }
