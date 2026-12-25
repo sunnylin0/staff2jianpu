@@ -23,9 +23,9 @@ const META_FIELDS = new Set<MetaField>([
 	'tempo',
 ]);
 
-/** 將文字轉為安全可嵌入 XML 屬性值之跳脫字串。 */
-export function escapeXmlAttr(text: string): string {
-	return text
+/** 將文字轉為安全可嵌入 XML 屬性值之跳脫字串；專案檔的數字欄位實際上可能是文字，也要經過這裡。 */
+export function escapeXmlAttr(text: string | number): string {
+	return String(text)
 		.replaceAll('&', '&amp;')
 		.replaceAll('<', '&lt;')
 		.replaceAll('>', '&gt;')
@@ -137,32 +137,33 @@ export function isSelectionActive(
 /** 將 `EditorSelection` 編碼為 SVG `<g class="selectable">` 之 `data-*` 屬性字串。 */
 export function encodeSelectionAttrs(target: EditorSelection, options?: SelectionEncodeOptions): string {
 	const prefix = options?.includePartAttr ? `data-part-idx="${target.partIdx}" ` : '';
+	const measureNo = 'measureNo' in target ? escapeXmlAttr(target.measureNo ?? '') : '';
 	switch (target.kind) {
 		case 'pitch':
-			return `${prefix}data-select-type="pitch" data-measure-no="${target.measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-pitch-idx="${target.pitchIdx}"`;
+			return `${prefix}data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-pitch-idx="${target.pitchIdx}"`;
 		case 'key':
-			return `${prefix}data-select-type="key" data-measure-no="${target.measureNo}"`;
+			return `${prefix}data-select-type="key" data-measure-no="${measureNo}"`;
 		case 'technique':
-			return `${prefix}data-select-type="technique" data-measure-no="${target.measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-index="${target.index}"`;
+			return `${prefix}data-select-type="technique" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-index="${target.index}"`;
 		case 'articulation':
-			return `${prefix}data-select-type="articulation" data-measure-no="${target.measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-attr="${escapeXmlAttr(target.attr)}"`;
+			return `${prefix}data-select-type="articulation" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-attr="${escapeXmlAttr(target.attr)}"`;
 		case 'tie':
 		case 'chordName':
-			return `${prefix}data-select-type="${target.kind}" data-measure-no="${target.measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}"`;
+			return `${prefix}data-select-type="${target.kind}" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}"`;
 		case 'slur':
 			return `${prefix}data-select-type="slur" data-slur-id="${escapeXmlAttr(target.slurId)}"`;
 		case 'barline':
-			return `${prefix}data-select-type="barline" data-measure-no="${target.measureNo}" data-barline-side="${target.side}"`;
+			return `${prefix}data-select-type="barline" data-measure-no="${measureNo}" data-barline-side="${target.side}"`;
 		case 'measureNo':
-			return `${prefix}data-select-type="measureNo" data-measure-no="${target.measureNo}"`;
+			return `${prefix}data-select-type="measureNo" data-measure-no="${measureNo}"`;
 		case 'lyric':
-			return `${prefix}data-select-type="lyric" data-measure-no="${target.measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-verse="${target.verse}"`;
+			return `${prefix}data-select-type="lyric" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-verse="${escapeXmlAttr(target.verse)}"`;
 		case 'meta': {
-			const mAttr = target.measureNo !== undefined ? ` data-measure-no="${target.measureNo}"` : '';
+			const mAttr = target.measureNo !== undefined ? ` data-measure-no="${measureNo}"` : '';
 			return `${prefix}data-select-type="meta" data-meta-field="${target.field}"${mAttr}`;
 		}
 		case 'text':
-			return `${prefix}data-select-type="text" data-measure-no="${target.measureNo}" data-text-source="${target.source}" data-index="${target.index}"`;
+			return `${prefix}data-select-type="text" data-measure-no="${measureNo}" data-text-source="${target.source}" data-index="${target.index}"`;
 	}
 }
 

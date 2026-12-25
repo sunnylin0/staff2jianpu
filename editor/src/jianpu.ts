@@ -1693,13 +1693,13 @@ function renderMeasureSlotHeader(ctx: RenderMeasureSlotContext, measureNo: numbe
 	if (slot.inlineTimeChange) {
 		const tsX = measureX0 + contentOffset;
 		els.push(
-			`<text x="${(tsX + 3.5 * noteScale).toFixed(1)}" y="${(baselineY - 5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(7.5, noteScale)}" font-weight="700" fill="#111">${slot.globalMeasure.time[0]}</text>`,
+			`<text x="${(tsX + 3.5 * noteScale).toFixed(1)}" y="${(baselineY - 5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(7.5, noteScale)}" font-weight="700" fill="#111">${escapeXml(slot.globalMeasure.time[0])}</text>`,
 		);
 		els.push(
 			`<line x1="${tsX.toFixed(1)}" y1="${(baselineY - 3.5 * noteScale).toFixed(1)}" x2="${(tsX + 7 * noteScale).toFixed(1)}" y2="${(baselineY - 3.5 * noteScale).toFixed(1)}" stroke="#111" stroke-width="0.6" />`,
 		);
 		els.push(
-			`<text x="${(tsX + 3.5 * noteScale).toFixed(1)}" y="${(baselineY + 4 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(7.5, noteScale)}" font-weight="700" fill="#111">${slot.globalMeasure.time[1]}</text>`,
+			`<text x="${(tsX + 3.5 * noteScale).toFixed(1)}" y="${(baselineY + 4 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(7.5, noteScale)}" font-weight="700" fill="#111">${escapeXml(slot.globalMeasure.time[1])}</text>`,
 		);
 	}
 }
@@ -1833,7 +1833,7 @@ function renderVoiceUnderlinesAndTuplets(params: {
 			`<path d="M ${tx0.toFixed(1)} ${(ty - 3 * noteScale).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5 * noteScale).toFixed(1)} M ${(midX + 5 * noteScale).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3 * noteScale).toFixed(1)}" fill="none" stroke="${noteColor}" stroke-width="0.7" />`,
 		);
 		els.push(
-			`<text x="${midX.toFixed(1)}" y="${(ty + 2.5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="${scaled(8.5, noteScale)}" font-style="italic" font-weight="700" fill="${noteColor}">${first.tupletActual}</text>`,
+			`<text x="${midX.toFixed(1)}" y="${(ty + 2.5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="${scaled(8.5, noteScale)}" font-style="italic" font-weight="700" fill="${noteColor}">${escapeXml(first.tupletActual)}</text>`,
 		);
 		voiceBottomY = ty + 5 * noteScale;
 		tupletIdx = endIdx + 1;
@@ -2035,7 +2035,7 @@ function renderMeasureVoiceRow(params: {
 				`<line x1="${barRightX.toFixed(1)}" y1="${(rowBaselineY - 9 * noteScale).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(rowBaselineY + noteScale).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
 			);
 			els.push(
-				`<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(10, noteScale)}" font-weight="700" fill="${noteColor}">${element.multiRest}</text>`,
+				`<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(10, noteScale)}" font-weight="700" fill="${noteColor}">${escapeXml(element.multiRest ?? '')}</text>`,
 			);
 		} else if (element.kind === 'grace' && element.event) {
 			if (
@@ -2472,7 +2472,7 @@ function renderStaffMultiRest(ctx: RenderMeasureSlotContext, count: number): str
 		`<rect x="${left.toFixed(1)}" y="${(midY - 2 * noteScale).toFixed(1)}" width="${width.toFixed(1)}" height="${scaled(4, noteScale)}" fill="#111" />` +
 		cap(left) +
 		cap(left + width) +
-		`<text x="${(left + width / 2).toFixed(1)}" y="${(barTop - 4 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(10, noteScale)}" font-weight="700" fill="#111">${count}</text>`
+		`<text x="${(left + width / 2).toFixed(1)}" y="${(barTop - 4 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(10, noteScale)}" font-weight="700" fill="#111">${escapeXml(count)}</text>`
 	);
 }
 
@@ -2635,7 +2635,9 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 	const rectFillAttr = isInvalid
 		? 'fill="rgba(209, 36, 47, 0.08)" stroke="#d1242f" stroke-width="0.9" stroke-dasharray="3 2"'
 		: 'fill="transparent"';
-	els.push(`<g class="measure-group${isInvalid ? ' measure-invalid' : ''}" data-measure-no="${measureNo}">`);
+	els.push(
+		`<g class="measure-group${isInvalid ? ' measure-invalid' : ''}" data-measure-no="${escapeXml(measureNo)}">`,
+	);
 	const hitRectIdx = els.length;
 	els.push(
 		`<rect x="${measureX0.toFixed(1)}" y="${hitTop.toFixed(1)}" width="${measureWidth.toFixed(1)}" height="${hitHeight.toFixed(1)}" ${rectFillAttr} />`,
@@ -2883,7 +2885,7 @@ function renderPageHeader(params: {
 			);
 		}
 		els.push(
-			`<text x="${pageWidth - marginRight}" y="${infoY}" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. ${firstMeasure.no} – ${lastMeasureNo}</text>`,
+			`<text x="${pageWidth - marginRight}" y="${infoY}" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. ${escapeXml(firstMeasure.no)} – ${escapeXml(lastMeasureNo)}</text>`,
 		);
 	}
 }
@@ -3648,7 +3650,7 @@ function renderGrandStaffFrames(
 					? renderRepeatStartConnector(barX + 1, top, bottom)
 					: '';
 				const bar = renderBarlineConnector(barX, top, bottom, globalMeasure.barRight);
-				return `<g class="grand-staff-bar" data-bar-no="${globalMeasure.no}">${bar}${next}</g>`;
+				return `<g class="grand-staff-bar" data-bar-no="${escapeXml(globalMeasure.no)}">${bar}${next}</g>`;
 			});
 			const first = slots[0];
 			const startBar = first?.midLineRepeatStart

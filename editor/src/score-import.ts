@@ -5,6 +5,7 @@ import { normalizeLineStarts } from './line-starts';
 import { normalizeFactors } from './measure-widths';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import { runMupdfEmbeddedPdfImport, runMupdfPdfImport } from './mupdf-worker-client';
+import { checkProjectValues } from './project-check';
 import { DEFAULT_PROJECT_LAYOUT } from './project-builder';
 import { separateSlurIds } from './slur-ids';
 import type { Clef, JianpuProject, Notation, ProjectLayout } from './types';
@@ -91,6 +92,8 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 			throw new Error(`無效的專案檔：第 ${i + 1} 個分部缺少 measures 陣列`);
 		}
 	}
+
+	checkProjectValues(parsed);
 
 	const rawLayout = parsed['layout'];
 	const normalizedLayout: ProjectLayout = isRecord(rawLayout)
