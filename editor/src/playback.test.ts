@@ -413,3 +413,35 @@ describe('多小節跳房的播放順序', () => {
 		expect(buildPlaybackTimeline(project, { startMeasureNo: 3 }).measurePassOrder).toEqual([3, 1, 4, 5]);
 	});
 });
+
+describe('連結線與空小節', () => {
+	const sounds = async (body: string, change: (project: JianpuProject) => void): Promise<number[][]> => {
+		const project = await abcToProject(`X:1\nT:t\nM:4/4\nL:1/1\nQ:1/4=60\nK:C\n${body}\n`);
+		change(project);
+		return buildPlaybackTimeline(project).sounds.map((s) => [s.midi, s.startSec, s.durationSec]);
+	};
+
+	it('隔著空小節的同音高的音重新發聲', async () => {
+		const actual = await sounds('C- | D | C |]', (project) => {
+			project.parts[0]!.measures[1]!.voices[0]!.events = [];
+		});
+		expect(actual).toEqual([
+			[60, 0, 4],
+			[60, 8, 4],
+		]);
+	});
+
+	it('只有一個聲部是空的時，不影響另一個聲部的連結線', async () => {
+		const actual = await sounds(
+			'%%score (1 2)\nV:1\nV:2\n[V:1] c- | c- | c |]\n[V:2] C- | D | C |]',
+			(project) => {
+				project.parts[0]!.measures[1]!.voices[1]!.events = [];
+			},
+		);
+		expect(actual).toEqual([
+			[72, 0, 12],
+			[60, 0, 4],
+			[60, 8, 4],
+		]);
+	});
+});

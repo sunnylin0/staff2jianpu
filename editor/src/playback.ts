@@ -296,6 +296,8 @@ export function buildPlaybackTimeline(
 				const events = pm.voices[voiceIdx]!.events;
 				const scheduled = scheduleVoiceEventsInMeasure(events, pass.startSec, pass.quarterSec);
 				const tiePrefix = `${partIdx}:${voiceIdx}:`;
+				// 沒有內容的小節等於休止，連結線到此中斷
+				if (events.length === 0) clearVoicePendingTies(pendingTies, tiePrefix);
 
 				for (const item of scheduled) {
 					const { ev, startSec, durationSec, eventIdx } = item;
