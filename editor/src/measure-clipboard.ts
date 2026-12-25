@@ -163,15 +163,45 @@ export function clearMeasuresCommand(
 	return changed;
 }
 
-/** 從指定小節起可以貼上的小節數；超過曲尾的部分不貼。 */
-export function pastableCount(project: JianpuProject, clip: MeasureClip, fromNo: number): number {
-	return Math.min(
-		clip.parts[0]?.length ?? 0,
-		project.global.measures.length - indexOfMeasure(project, fromNo),
-	);
+/** 從指定小節起貼上時，曲尾還缺少的小節數。 */
+export function missingMeasures(project: JianpuProject, clip: MeasureClip, fromNo: number): number {
+	const needed = indexOfMeasure(project, fromNo) + (clip.parts[0]?.length ?? 0);
+	return Math.max(0, needed - project.global.measures.length);
 }
 
-/** 以小節貼上：從指定小節起逐小節取代內容；`partIdxs` 依順序對應複製的分部。 */
+/** 在曲尾補空白小節，沿用最後一小節的拍號與調號；終止線移到新的曲尾。 */
+function appendMeasures(project: JianpuProject, count: number): void {
+	const { measures } = project.global;
+	const last = measures[measures.length - 1];
+	if (!last || count <= 0) return;
+	const lastIdx = measures.length - 1;
+	for (let i = 1; i <= count; i += 1) {
+		measures.push({
+			no: last.no + i,
+			time: [...last.time],
+			key: last.key,
+			tempo: null,
+			barLeft: 'normal',
+			barRight: 'normal',
+			volta: null,
+			section: null,
+		});
+	}
+	if (last.barRight === 'final') {
+		last.barRight = 'normal';
+		measures[measures.length - 1]!.barRight = 'final';
+	}
+	for (const part of project.parts) {
+		// 曲尾是數小節休止時，補上的小節接著休止
+		const tail = restSpans(part.measures).find(({ start, end }) => start <= lastIdx && end > lastIdx);
+		if (tail) part.measures[tail.start]!.multiRest = measures.length - tail.start;
+		for (const { no } of measures.slice(part.measures.length)) {
+			part.measures.push({ no, ...emptyContent() });
+		}
+	}
+}
+
+/** 以小節貼上：從指定小節起逐小節取代內容，曲尾放不下時補小節；`partIdxs` 依順序對應複製的分部。 */
 export function pasteMeasuresCommand(
 	project: JianpuProject,
 	clip: MeasureClip,
@@ -179,8 +209,9 @@ export function pasteMeasuresCommand(
 	fromNo: number,
 ): boolean {
 	const from = indexOfMeasure(project, fromNo);
-	const count = pastableCount(project, clip, fromNo);
+	const count = clip.parts[0]?.length ?? 0;
 	if (from < 0 || count <= 0 || partIdxs.length !== clip.parts.length) return false;
+	appendMeasures(project, missingMeasures(project, clip, fromNo));
 	partIdxs.forEach((partIdx, i) => {
 		const part = project.parts[partIdx]!;
 		const contents = extractMeasures(clip.parts[i]!, 0, count);

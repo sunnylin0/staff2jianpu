@@ -63,7 +63,7 @@ import { moveLineStarts } from './line-starts';
 import {
 	clearMeasuresCommand,
 	copyMeasures,
-	pastableCount,
+	missingMeasures,
 	pasteMeasuresCommand,
 	type MeasureClip,
 } from './measure-clipboard';
@@ -822,17 +822,16 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			showStatus(`複製了 ${copied} 個分部，但選取了 ${partIdxs.length} 個分部，數量相同才能貼上`);
 			return false;
 		}
-		const total = clip.parts[0]!.length;
-		const count = pastableCount(project, clip, sel.fromNo);
 		const target = {
 			...sel,
 			partIdxs,
-			toNo: sel.fromNo + count - 1,
+			toNo: sel.fromNo + clip.parts[0]!.length - 1,
 			anchorNo: sel.fromNo,
 			focusNo: sel.fromNo,
 		};
-		const cropped = count < total ? `；曲尾放不下，只貼上 ${total} 小節中的前 ${count} 小節` : '';
-		return mutateMeasures(target, `已貼到${describeMeasures(target)}${cropped}`, (proj) =>
+		const added = missingMeasures(project, clip, sel.fromNo);
+		const extended = added > 0 ? `；曲尾已補 ${added} 小節` : '';
+		return mutateMeasures(target, `已貼到${describeMeasures(target)}${extended}`, (proj) =>
 			pasteMeasuresCommand(proj, clip, partIdxs, sel.fromNo),
 		);
 	}

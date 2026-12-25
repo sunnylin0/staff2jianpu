@@ -816,6 +816,24 @@ async function main() {
 				);
 			}
 
+			// 貼到曲尾：自動補小節，一次復原
+			const lastMeasureNo = () =>
+				client.eval(
+					"Math.max(...[...document.querySelectorAll('#canvas .measure-group')].map((el) => Number(el.dataset.measureNo)))",
+				);
+			const endBefore = await lastMeasureNo();
+			await clickSpot(1, 1);
+			await clickSpot(1, 3, { shift: true });
+			await pressCtrl('c');
+			await clickSpot(1, endBefore);
+			await pressCtrl('v');
+			const endAfter = await lastMeasureNo();
+			await client.eval("document.getElementById('undo-btn').click()");
+			const endRestored = await lastMeasureNo();
+			if (endAfter !== endBefore + 2 || endRestored !== endBefore) {
+				throw new Error(`貼到曲尾補小節異常：${JSON.stringify({ endBefore, endAfter, endRestored })}`);
+			}
+
 			// Ctrl+←／→ 調整每行小節數，排出 5、4、5，再以右鍵選單還原
 			const lineCounts = () =>
 				client.eval(

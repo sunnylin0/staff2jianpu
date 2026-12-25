@@ -218,18 +218,6 @@ describe('分部的對應', () => {
 		select(fresh, 0, 1);
 		expect(ctrl(fresh, 'v').mutated).toBe(false);
 	});
-
-	it('曲尾放不下時只貼放得下的部分並提示', () => {
-		const ws = open();
-		select(ws, 0, 1, 4);
-		ctrl(ws, 'c');
-		select(ws, 0, 11);
-		ctrl(ws, 'v');
-		expect(tones(ws, 0).endsWith('B3 C3 D3 C3 D3')).toBe(false);
-		expect(tones(ws, 0).endsWith('E3 C3 D3')).toBe(true);
-		expect(proj(ws).global.measures).toHaveLength(12);
-		expect(ws.getSnapshot().statusMessage).toContain('只貼上 4 小節中的前 2 小節');
-	});
 });
 
 describe('連結線、圓滑線與連音', () => {
@@ -307,16 +295,6 @@ describe('連結線、圓滑線與連音', () => {
 		expect([1, 2, 3, 4].map((no) => slurs(ws, no))).toEqual([['+s1'], ['-s1'], [], []]);
 		expect([8, 9].map((no) => slurs(ws, no).length)).toEqual([1, 1]);
 	});
-
-	it('曲尾截斷後不留下斷線', () => {
-		const ws = open(withLines(), 'part');
-		select(ws, 0, 2, 3);
-		ctrl(ws, 'c');
-		select(ws, 0, 12);
-		ctrl(ws, 'v');
-		expect(slurs(ws, 12)).toEqual([]);
-		expect(events(ws, 0, 12)[3]!.tieStart).toBe(false);
-	});
 });
 
 describe('數小節休止', () => {
@@ -355,6 +333,83 @@ describe('數小節休止', () => {
 		ws.pressKey('Delete');
 		expect(rests(ws, 0)).toEqual([[3, 4]]);
 		expect(events(ws, 0, 2)).toEqual([]);
+	});
+});
+
+describe('貼到曲尾自動補小節', () => {
+	it('沿用最後一小節的拍號與調號，終止線移到新的曲尾，其他分部補空白小節', () => {
+		const project = makeProject(3);
+		Object.assign(project.global.measures[11]!, {
+			time: [3, 4],
+			key: 2,
+			tempo: { beat: '4', bpm: 90 },
+			section: '尾聲',
+		});
+		const before = structuredClone(project);
+		const ws = open(project);
+		select(ws, 0, 1, 4);
+		ctrl(ws, 'c');
+		select(ws, 1, 11);
+		ctrl(ws, 'v');
+		const { measures } = proj(ws).global;
+		expect(measures).toHaveLength(14);
+		expect(measures.map((m) => m.no)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+		const added = { time: [3, 4], key: 2, tempo: null, section: null };
+		expect(measures[12]).toMatchObject({ ...added, barRight: 'normal' });
+		expect(measures[13]).toMatchObject({ ...added, barRight: 'final' });
+		expect(measures[11]).toMatchObject({ barRight: 'normal', section: '尾聲' });
+		expect(tones(ws, 1).split(' ').slice(10)).toEqual(['C3', 'D3', 'E3', 'F3']);
+		for (const partIdx of [0, 2]) {
+			expect(tones(ws, partIdx).split(' ').slice(12)).toEqual(['-', '-']);
+			expect(proj(ws).parts[partIdx]!.measures.map((m) => m.no)).toHaveLength(14);
+		}
+		expect(ws.getSnapshot().measureSelection).toMatchObject({ partIdxs: [1], fromNo: 11, toNo: 14 });
+		expect(ws.getSnapshot().statusMessage).toContain('曲尾已補 2 小節');
+		// 補小節與貼上一次復原
+		ws.undo();
+		expect(proj(ws)).toEqual(before);
+		expect(ws.getSnapshot().canUndo).toBe(false);
+	});
+
+	it('曲尾不是終止線時不變更小節線', () => {
+		const project = makeProject(1);
+		project.global.measures[11]!.barRight = 'repeatEnd';
+		const ws = open(project, 'part');
+		select(ws, 0, 1, 2);
+		ctrl(ws, 'c');
+		select(ws, 0, 12);
+		ctrl(ws, 'v');
+		expect(
+			proj(ws)
+				.global.measures.slice(11)
+				.map((m) => m.barRight),
+		).toEqual(['repeatEnd', 'normal']);
+	});
+
+	it('剛好放得下時不補小節', () => {
+		const ws = open();
+		select(ws, 0, 1, 2);
+		ctrl(ws, 'c');
+		select(ws, 0, 11);
+		ctrl(ws, 'v');
+		expect(proj(ws).global.measures).toHaveLength(12);
+		expect(proj(ws).global.measures[11]!.barRight).toBe('final');
+	});
+
+	it('曲尾是數小節休止時，貼上處拆開，其他分部接著休止', () => {
+		const project = makeProject(2);
+		setRest(project, 0, 8, 5);
+		setRest(project, 1, 10, 3);
+		const ws = open(project);
+		select(ws, 0, 1, 4);
+		ctrl(ws, 'c');
+		select(ws, 0, 11);
+		ctrl(ws, 'v');
+		expect(rests(ws, 0)).toEqual([[8, 3]]);
+		expect(tones(ws, 0).split(' ').slice(7)).toEqual(['-', '-', '-', 'C3', 'D3', 'E3', 'F3']);
+		expect(rests(ws, 1)).toEqual([[10, 5]]);
+		ws.setViewMode('part');
+		expect(ws.getSnapshot().measureBoxes.at(-1)).toMatchObject({ firstNo: 14, lastNo: 14 });
 	});
 });
 
