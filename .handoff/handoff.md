@@ -10,19 +10,19 @@
 
 ### A. ABC、MusicXML 匯出入錯誤
 
-完整說明見[格式對照表](../docs/format-support.md)的「已知問題」。建議先做前三項，它們匯回本編輯器就會出錯。
+完整說明見[格式對照表](../docs/format-support.md)的「已知問題」。2026-12-26 已全部實測重現，並拆成 9 張 ticket，互不阻擋，建議照編號做；驗收條件以 ticket 為準。
 
-- [ ] ABC 斷奏匯出成 `!staccato!`，匯回後消失；標準寫法是 `.C`。
-- [ ] ABC 附點速度匯出成 `Q:1/4.=72`，匯回變成 ♩=100；標準寫法是 `Q:3/8=72`。
-- [ ] ABC 單獨的 `Z` 匯入成空小節，應為整小節休止；`Z2` 以上正常。
-- [ ] ABC 倚音和弦寫成 `{df}`，匯回拆成兩個倚音；標準寫法是 `{[df]}`，但匯入時也會拆開，兩邊都要改。
-- [ ] ABC 同小節不同八度的還原記號沒寫，例如 `^C2 c2`，其他軟體可能讀成升音。
-- [ ] ABC 某行只有第 2 段歌詞時，匯回變成第 1 段。（未重測）
-- [ ] ABC 雙小節線後接左反覆時寫成 `||:`，匯回後雙小節線消失。（未重測）
-- [ ] ABC 看不見的多小節休止 `X2` 匯入後時值錯亂。（未重測）
-- [ ] MusicXML 跨小節的連結線缺結束標記。
-- [ ] MusicXML 巢狀圓滑線的編號重複。
-- [ ] MusicXML 跳房缺結束標記。
+- [ ] [01](../.scratch/abc-musicxml-round-trip-fixes/issues/01-abc-staccato-and-dotted-tempo.md)：ABC 斷奏與附點速度改用標準寫法。
+- [ ] [02](../.scratch/abc-musicxml-round-trip-fixes/issues/02-abc-whole-measure-rest-import.md)：ABC 的 `Z` 與 `X` 休止正確匯入。
+- [ ] [03](../.scratch/abc-musicxml-round-trip-fixes/issues/03-abc-double-bar-before-repeat.md)：ABC 雙小節線後接左反覆時保留雙小節線。
+- [ ] [04](../.scratch/abc-musicxml-round-trip-fixes/issues/04-abc-second-verse-only-lyrics.md)：ABC 只有第 2 段歌詞時保留段號。
+- [ ] [05](../.scratch/abc-musicxml-round-trip-fixes/issues/05-abc-accidentals-across-octaves.md)：ABC 同小節不同八度補上升降或還原記號。
+- [ ] [06](../.scratch/abc-musicxml-round-trip-fixes/issues/06-abc-grace-chords.md)：ABC 倚音和弦匯出再匯回仍是和弦。
+- [ ] [07](../.scratch/abc-musicxml-round-trip-fixes/issues/07-musicxml-cross-measure-ties.md)：MusicXML 跨小節的連結線補上結束標記。
+- [ ] [08](../.scratch/abc-musicxml-round-trip-fixes/issues/08-musicxml-nested-slur-numbers.md)：MusicXML 巢狀圓滑線使用不同編號。
+- [ ] [09](../.scratch/abc-musicxml-round-trip-fixes/issues/09-musicxml-volta-endings.md)：MusicXML 跳房補上結束標記。
+
+未列入的項目：ABC 歌詞延長線 `_` 與休止符上的歌詞，匯回後會消失。
 
 ### B. 架構檢視的候選
 
