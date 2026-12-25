@@ -7,7 +7,7 @@ import { isFullMeasureRest, type StaffMeasure } from './staff-elements';
 
 const TICKS_PER_QUARTER = 192;
 /** 小節線由本專案繪製，這裡只用來分隔小節。 */
-export const HIDDEN_BAR = '[|]';
+const HIDDEN_BAR = '[|]';
 
 const isBeamable = (ev: NoteEvent): boolean =>
 	ev.type !== 'rest' && ev.pitches.length > 0 && !['1', '2', '4'].includes(ev.duration);

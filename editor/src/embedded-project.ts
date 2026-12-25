@@ -6,7 +6,7 @@ import { parseSvgXml, type SvgNode } from './svg-xml';
 import type { JianpuProject, Part } from './types';
 
 export const EMBEDDED_PDF_FILENAME = 'project.jianpu.json';
-export const JIANPU_XML_NS = 'https://staff2jianpu.local/ns';
+const JIANPU_XML_NS = 'https://staff2jianpu.local/ns';
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true });
@@ -68,7 +68,7 @@ export function sliceProjectForParts(project: JianpuProject, partIndices: number
 }
 
 /** 將 `JianpuProject` JSON 編碼為標準 SVG `<metadata>` 區塊（zlib 壓縮 + Base64）。 */
-export function encodeProjectToSvgMetadataXml(projectJson: string): string {
+function encodeProjectToSvgMetadataXml(projectJson: string): string {
 	const compressed = zlibSync(textEncoder.encode(projectJson));
 	const b64 = bytesToBase64(compressed);
 	return `<metadata><jianpu:project xmlns:jianpu="${JIANPU_XML_NS}" format="jianpu-project" encoding="deflate+base64" version="1">${b64}</jianpu:project></metadata>`;

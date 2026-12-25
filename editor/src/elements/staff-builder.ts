@@ -337,7 +337,7 @@ function applySoloStems(voice: ParsedElement[], soloMeasures: readonly boolean[]
 }
 
 /** 音符或休止符的範圍，座標為 abcjs 原尺寸。 */
-export interface StaffNoteExtent {
+interface StaffNoteExtent {
 	left: number;
 	right: number;
 	top: number;

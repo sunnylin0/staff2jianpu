@@ -133,7 +133,7 @@ export function parseSvgColor(raw: string | undefined): ColorPaint | null {
 	return null;
 }
 
-export function concatAffine(a: Affine2D, b: Affine2D): Affine2D {
+function concatAffine(a: Affine2D, b: Affine2D): Affine2D {
 	return [
 		a[0] * b[0] + a[2] * b[1],
 		a[1] * b[0] + a[3] * b[1],

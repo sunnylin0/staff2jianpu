@@ -12,6 +12,7 @@ import { isMultiRest, measureColumns, restLength } from './multi-rest';
 import { buildJianpuProject, createNoteEvent, createPart, createRestEvent } from './project-builder';
 import { pairSlurs } from './slur-ids';
 import {
+	measureQuarterBeats,
 	BEAT_EPSILON,
 	eventDurationTicks,
 	eventQuarterBeats,
@@ -1200,7 +1201,7 @@ export function projectToMusicXml(project: JianpuProject): string {
 		let nextBeat = 0;
 		const writtenMeasures = gms.map(({ no, time }) => {
 			const startBeat = nextBeat;
-			nextBeat += (time[0] * 4) / time[1];
+			nextBeat += measureQuarterBeats({ time });
 			return { startBeat, voices: restNos.has(no) ? [] : (pmByNo.get(no)?.voices ?? []) };
 		});
 		const voiceTies = Array.from({ length: voiceCount }, (_, vIdx) =>
@@ -1266,8 +1267,8 @@ export function projectToMusicXml(project: JianpuProject): string {
 			}
 
 			const voices = pm?.voices ?? [];
-			if (multiRestRemaining > 0) {
-				const barTicks = Math.round(((gm.time[0] * 4) / gm.time[1]) * EXPORT_DIVISIONS);
+			if (multiRestRemaining > 0 || voices.every((v) => v.events.length === 0)) {
+				const barTicks = Math.round(measureQuarterBeats(gm) * EXPORT_DIVISIONS);
 				lines.push(
 					'      <note>',
 					'        <rest measure="yes"/>',
@@ -1275,16 +1276,7 @@ export function projectToMusicXml(project: JianpuProject): string {
 					'        <voice>1</voice>',
 					'      </note>',
 				);
-				multiRestRemaining -= 1;
-			} else if (voices.length === 0 || voices.every((v) => v.events.length === 0)) {
-				const barTicks = Math.round(((gm.time[0] * 4) / gm.time[1]) * EXPORT_DIVISIONS);
-				lines.push(
-					'      <note>',
-					'        <rest measure="yes"/>',
-					`        <duration>${barTicks}</duration>`,
-					'        <voice>1</voice>',
-					'      </note>',
-				);
+				if (multiRestRemaining > 0) multiRestRemaining -= 1;
 			} else {
 				for (let vIdx = 0; vIdx < voices.length; vIdx++) {
 					const events = voices[vIdx]!.events;

@@ -4,7 +4,7 @@ import { restSpans, splitRestsAround } from './multi-rest';
 import { fillRestSpans } from './skeleton-align';
 import { appendMeasures } from './skeleton-edit';
 import { breakTiesInto, pairSlurs } from './slur-ids';
-import { eventQuarterBeats } from './theory';
+import { measureQuarterBeats, eventQuarterBeats } from './theory';
 import type { JianpuProject, NoteEvent, Part, PartMeasure } from './types';
 
 export type MeasureContent = Pick<PartMeasure, 'multiRest' | 'voices' | 'dynamics' | 'texts'>;
@@ -169,7 +169,7 @@ export function copyMeasures(project: JianpuProject, { partIdxs, fromNo, toNo }:
 	const count = indexOfMeasure(project, toNo) - from + 1;
 	return {
 		parts: partIdxs.map((idx) => extractMeasures(project.parts[idx]!.measures, from, count)),
-		beats: project.global.measures.slice(from, from + count).map(({ time }) => (time[0] * 4) / time[1]),
+		beats: project.global.measures.slice(from, from + count).map(measureQuarterBeats),
 	};
 }
 

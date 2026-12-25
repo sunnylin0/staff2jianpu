@@ -42,6 +42,10 @@ export function tempoBeatQuarters(beat: string): number {
 	return DURATION_QUARTER_BEATS[base] * (2 - 0.5 ** dots);
 }
 
+/** 一小節依拍號應有的四分音符拍數。 */
+export const measureQuarterBeats = ({ time }: { time: readonly [number, number] }): number =>
+	(time[0] * 4) / time[1];
+
 /** 計算單一音符或休止事件換算成四分音符的拍數（含附點與連音比例）。 */
 export function eventQuarterBeats(
 	ev: Pick<NoteEvent, 'duration' | 'dots' | 'tuplet' | 'grace'>,

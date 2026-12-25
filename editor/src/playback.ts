@@ -1,5 +1,5 @@
 import { isMultiRest } from './multi-rest';
-import { eventQuarterBeats, pitchToMidi, tempoBeatQuarters } from './theory';
+import { measureQuarterBeats, eventQuarterBeats, pitchToMidi, tempoBeatQuarters } from './theory';
 import type { GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 import { voltaPasses, voltaSpans } from './volta';
 
@@ -122,7 +122,7 @@ function expandMeasurePasses(globalMeasures: GlobalMeasure[], startMeasureNo?: n
 			continue;
 		}
 
-		const measureQuarters = (gm.time[0] * 4) / gm.time[1];
+		const measureQuarters = measureQuarterBeats(gm);
 		const durationSec = measureQuarters * quarterSec;
 		allPasses.push({
 			gm,

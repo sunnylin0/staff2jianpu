@@ -4,7 +4,7 @@ import { estimateTextWidth } from './text-metrics';
 type SvgAttrs = Record<string, string | number | undefined>;
 
 /** 不依賴 DOM 的 SVG 節點，只提供 abcjs 繪圖程式會呼叫的 DOM 方法。 */
-export class PaperNode {
+class PaperNode {
 	readonly children: PaperNode[] = [];
 	textContent = '';
 	private readonly attrs = new Map<string, string>();

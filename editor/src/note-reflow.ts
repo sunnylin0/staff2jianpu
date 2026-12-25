@@ -1,11 +1,15 @@
 /** 以音符貼上：依目標拍號把複製的音符重新分配到各小節。規則見規格 0004 第 5.3 節。 */
 import { isMultiRest, restLength } from './multi-rest';
 import { createRestEvent } from './project-builder';
-import { BEAT_EPSILON, eventQuarterBeats, notateBeats, type NotatedPiece } from './theory';
+import {
+	measureQuarterBeats,
+	BEAT_EPSILON,
+	eventQuarterBeats,
+	notateBeats,
+	type NotatedPiece,
+} from './theory';
 import type { GlobalMeasure, NoteEvent } from './types';
 import { emptyContent, type MeasureClip, type MeasureContent } from './measure-clipboard';
-
-const beatsPerMeasure = ({ time }: Pick<GlobalMeasure, 'time'>): number => (time[0] * 4) / time[1];
 
 /** 一起移動的音符：單一音符、休止，或一整組連音；前後可帶倚音。 */
 interface Unit {
@@ -133,7 +137,7 @@ function splitEvent(ev: NoteEvent, piece: NotatedPiece, isFirst: boolean, isLast
  * 後面的音仍在原本的拍點，因此各聲部與分部保持對齊。
  */
 export function reflowClip(clip: MeasureClip, targets: readonly GlobalMeasure[]): MeasureClip {
-	const capacity = (i: number): number => beatsPerMeasure(targets[Math.min(i, targets.length - 1)]!);
+	const capacity = (i: number): number => measureQuarterBeats(targets[Math.min(i, targets.length - 1)]!);
 	const lengths = sourceLengths(clip);
 	if (lengths.every((length, i) => Math.abs(length - capacity(i)) <= BEAT_EPSILON)) return clip;
 

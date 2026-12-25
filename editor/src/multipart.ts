@@ -1,3 +1,4 @@
+import { setOptional } from './optional-field';
 import { nextGrandStaffId, normalizeGrandStaves, partViewIndices, usedGrandStaffIds } from './grand-staff';
 import { extendLineStarts } from './line-starts';
 import { createEmptyMeasure, createPart, ensureUniquePartId, slugPartId } from './project-builder';
@@ -58,27 +59,17 @@ export function reorderPart(project: JianpuProject, fromIdx: number, toIdx: numb
 		// 分譜共用的寬度倍率與逐行小節數存在第一個分部，對調後仍留在上面
 		const [upper, lower] = [project.parts[fromIdx]!, project.parts[toIdx]!];
 		const [upperWidths, lowerWidths] = [upper.measureWidths, lower.measureWidths];
-		setMeasureWidths(upper, lowerWidths);
-		setMeasureWidths(lower, upperWidths);
+		setOptional(upper, 'measureWidths', lowerWidths);
+		setOptional(lower, 'measureWidths', upperWidths);
 		const [upperStarts, lowerStarts] = [upper.lineStarts, lower.lineStarts];
-		setLineStarts(upper, lowerStarts);
-		setLineStarts(lower, upperStarts);
+		setOptional(upper, 'lineStarts', lowerStarts);
+		setOptional(lower, 'lineStarts', upperStarts);
 	} else {
 		units.splice(toUnit, 0, ...units.splice(fromUnit, 1));
 	}
 	const { parts } = project;
 	project.parts = units.flat().map((idx) => parts[idx]!);
 	return true;
-}
-
-function setLineStarts(part: Part, starts: Part['lineStarts']): void {
-	if (starts) part.lineStarts = starts;
-	else delete part.lineStarts;
-}
-
-function setMeasureWidths(part: Part, widths: Part['measureWidths']): void {
-	if (widths) part.measureWidths = widths;
-	else delete part.measureWidths;
 }
 
 /** 刪除指定分部，至少保留最後一個分部；屬於大譜表時另一個分部改為獨立。若無法刪除則回傳 `false`。 */

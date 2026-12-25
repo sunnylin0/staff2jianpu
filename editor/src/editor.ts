@@ -1,3 +1,4 @@
+import { setOptional } from './optional-field';
 import { normalizeChordName } from './chord-name';
 import { measureBeats } from './jianpu';
 import { partViewColumns, partViewIndices } from './grand-staff';
@@ -5,8 +6,6 @@ import {
 	clampBarlineShift,
 	mergeFactors,
 	resetFactors,
-	setPartWidths,
-	setScoreWidths,
 	shiftedFactors,
 	type InnerBarline,
 	type MeasureWidthFactors,
@@ -18,6 +17,7 @@ import { createNoteEvent, createRestEvent } from './project-builder';
 import { refillRests } from './skeleton-align';
 import { clampFinite, resolveLayout } from './styles';
 import {
+	measureQuarterBeats,
 	STEPS,
 	jianpuToCanonicalPitch,
 	keyAlter,
@@ -217,7 +217,7 @@ function cleanupOrphanedSlursAndTuplets(
 }
 
 /** 格式化拍數差異文字（例如「多 ½ 拍」、「少 1 拍」）。 */
-export function formatBeatDiffLabel(diffBeats: number): string {
+function formatBeatDiffLabel(diffBeats: number): string {
 	const prefix = diffBeats > 0 ? '多' : '少';
 	const abs = Math.abs(diffBeats);
 	const whole = Math.floor(abs + 1e-4);
@@ -250,7 +250,7 @@ export function validatePartBeats(globalMeasures: GlobalMeasure[], part: Part): 
 		if (!pm || isMultiRest(pm)) continue;
 		// 數小節休止中間的小節已合併顯示，沒有音符是正常的
 		if (gm.no < restUntilNo && pm.voices.every((v) => v.events.length === 0)) continue;
-		const expectedBeats = (gm.time[0] * 4) / gm.time[1];
+		const expectedBeats = measureQuarterBeats(gm);
 		const voices = pm.voices.length > 0 ? pm.voices : [{ events: [] }];
 		let worstDiff = 0;
 		let worstActual = expectedBeats;
@@ -1099,11 +1099,13 @@ function widthTarget(
 	if (scope === 'score') {
 		return {
 			factors: project.layout.scoreMeasureWidths,
-			write: (factors) => setScoreWidths(project, factors),
+			write: (factors) => setOptional(project.layout, 'scoreMeasureWidths', factors),
 		};
 	}
 	const part = project.parts[partViewIndices(project, scope.partIdx)[0]!];
-	return part ? { factors: part.measureWidths, write: (factors) => setPartWidths(part, factors) } : null;
+	return part
+		? { factors: part.measureWidths, write: (factors) => setOptional(part, 'measureWidths', factors) }
+		: null;
 }
 
 /** 指定小節（未指定時為任一小節）的寬度是否調整過。 */
@@ -1154,20 +1156,14 @@ function lineStartsTarget(
 		const { layout } = project;
 		return {
 			starts: layout.scoreLineStarts,
-			write: (starts) => {
-				if (starts) layout.scoreLineStarts = starts;
-				else delete layout.scoreLineStarts;
-			},
+			write: (starts) => setOptional(layout, 'scoreLineStarts', starts),
 		};
 	}
 	const part = project.parts[partViewIndices(project, scope.partIdx)[0]!];
 	if (!part) return null;
 	return {
 		starts: part.lineStarts,
-		write: (starts) => {
-			if (starts) part.lineStarts = starts;
-			else delete part.lineStarts;
-		},
+		write: (starts) => setOptional(part, 'lineStarts', starts),
 	};
 }
 

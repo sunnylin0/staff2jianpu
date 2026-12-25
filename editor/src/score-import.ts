@@ -1,3 +1,4 @@
+import { setOptional } from './optional-field';
 import { normalizeGrandStaves } from './grand-staff';
 import { extractProjectsFromZipBytes, parseEmbeddedProjectFromSvg } from './embedded-project';
 import { parseEncToProject } from './enc';
@@ -104,23 +105,16 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 			}
 		: { ...DEFAULT_PROJECT_LAYOUT };
 
-	const scoreWidths = normalizeFactors(normalizedLayout.scoreMeasureWidths);
-	if (scoreWidths) normalizedLayout.scoreMeasureWidths = scoreWidths;
-	else delete normalizedLayout.scoreMeasureWidths;
-	const scoreLineStarts = normalizeLineStarts(normalizedLayout.scoreLineStarts);
-	if (scoreLineStarts) normalizedLayout.scoreLineStarts = scoreLineStarts;
-	else delete normalizedLayout.scoreLineStarts;
+	const { scoreMeasureWidths, scoreLineStarts } = normalizedLayout;
+	setOptional(normalizedLayout, 'scoreMeasureWidths', normalizeFactors(scoreMeasureWidths));
+	setOptional(normalizedLayout, 'scoreLineStarts', normalizeLineStarts(scoreLineStarts));
 
 	const project = parsed as unknown as JianpuProject;
 	for (const part of project.parts) {
 		if (part.notation !== undefined && !NOTATIONS.has(part.notation)) delete part.notation;
 		if (part.clef !== undefined && !CLEFS.has(part.clef)) delete part.clef;
-		const widths = normalizeFactors(part.measureWidths);
-		if (widths) part.measureWidths = widths;
-		else delete part.measureWidths;
-		const lineStarts = normalizeLineStarts(part.lineStarts);
-		if (lineStarts) part.lineStarts = lineStarts;
-		else delete part.lineStarts;
+		setOptional(part, 'measureWidths', normalizeFactors(part.measureWidths));
+		setOptional(part, 'lineStarts', normalizeLineStarts(part.lineStarts));
 		revealCoveredMarks(part);
 		separateSlurIds(part);
 	}

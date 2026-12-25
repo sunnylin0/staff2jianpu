@@ -1,5 +1,5 @@
 /** 五線譜的拍點元素與共用資料；不依賴 abcjs，可由主程式直接引用。 */
-import { eventQuarterBeats } from '../theory';
+import { measureQuarterBeats, eventQuarterBeats } from '../theory';
 import type { Clef, NoteEvent } from '../types';
 import type { ElementPart } from './beat-element';
 import { JianpuElement } from './jianpu-builder';
@@ -37,7 +37,7 @@ export function isFullMeasureRest(events: readonly NoteEvent[], time: readonly [
 	return (
 		visible.length === 1 &&
 		(only.type === 'rest' || only.pitches.length === 0) &&
-		eventQuarterBeats(only) >= (time[0] * 4) / time[1]
+		eventQuarterBeats(only) >= measureQuarterBeats({ time })
 	);
 }
 

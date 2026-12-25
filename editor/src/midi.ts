@@ -1,5 +1,12 @@
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
-import { STEPS, STEP_SEMITONES, eventDurationTicks, keyAlter, tempoBeatQuarters } from './theory';
+import {
+	measureQuarterBeats,
+	STEPS,
+	STEP_SEMITONES,
+	eventDurationTicks,
+	keyAlter,
+	tempoBeatQuarters,
+} from './theory';
 import type {
 	CanonicalPitch,
 	DurationValue,
@@ -209,7 +216,7 @@ export function projectToMidiBytes(project: JianpuProject): Uint8Array {
 			}
 		}
 
-		const barTicks = Math.round(((gm.time[0] * 4) / (gm.time[1] || 4)) * EXPORT_PPQ);
+		const barTicks = Math.round(measureQuarterBeats(gm) * EXPORT_PPQ);
 		tickCursor += barTicks;
 	}
 
@@ -725,7 +732,7 @@ export function midiBytesToProject(
 			}
 		}
 
-		const barTicks = Math.max(1, Math.round(((activeTime[0] * 4) / activeTime[1]) * parsed.ppq));
+		const barTicks = Math.max(1, Math.round(measureQuarterBeats({ time: activeTime }) * parsed.ppq));
 		const barEnd = tickCursor + barTicks;
 
 		let measureTempo: { beat: string; bpm: number } | null = null;

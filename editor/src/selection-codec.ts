@@ -135,7 +135,7 @@ export function isSelectionActive(
 }
 
 /** 將 `EditorSelection` 編碼為 SVG `<g class="selectable">` 之 `data-*` 屬性字串。 */
-export function encodeSelectionAttrs(target: EditorSelection, options?: SelectionEncodeOptions): string {
+function encodeSelectionAttrs(target: EditorSelection, options?: SelectionEncodeOptions): string {
 	const prefix = options?.includePartAttr ? `data-part-idx="${target.partIdx}" ` : '';
 	const measureNo = 'measureNo' in target ? escapeXmlAttr(target.measureNo ?? '') : '';
 	switch (target.kind) {

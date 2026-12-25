@@ -333,12 +333,12 @@ export interface PaperDimensions {
 }
 
 /** 正規化紙張規格為 `'A4'` 或 `'A3'`。 */
-export function normalizePaperSize(paper?: string): PaperSize {
+function normalizePaperSize(paper?: string): PaperSize {
 	return typeof paper === 'string' && paper.trim().toUpperCase() === 'A3' ? 'A3' : 'A4';
 }
 
 /** 正規化頁面方向為 `'portrait'`（直式）或 `'landscape'`（橫式）。 */
-export function normalizePaperOrientation(orientation?: string): PaperOrientation {
+function normalizePaperOrientation(orientation?: string): PaperOrientation {
 	return typeof orientation === 'string' && orientation.trim().toLowerCase() === 'landscape'
 		? 'landscape'
 		: 'portrait';

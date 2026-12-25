@@ -1,7 +1,8 @@
 /** 全曲小節骨架的增刪：所有分部同步，並重編以小節號記錄的資料。 */
+import { setOptional } from './optional-field';
 import { partViewIndices } from './grand-staff';
 import { renumberLineStarts, type LineStarts } from './line-starts';
-import { renumberFactors, setPartWidths, setScoreWidths } from './measure-widths';
+import { renumberFactors } from './measure-widths';
 import { isMultiRest, isSilent, restSpans } from './multi-rest';
 import { createEmptyMeasure } from './project-builder';
 import { fillRestSpans } from './skeleton-align';
@@ -83,13 +84,15 @@ function renumberMeasuresAndShiftRefs(
 		nextSegs.sort((a, b) => a.from - b.from);
 		part.jianpuKey = nextSegs;
 	}
-	setScoreWidths(project, renumberFactors(project.layout.scoreMeasureWidths, shiftFrom));
-	for (const part of project.parts) setPartWidths(part, renumberFactors(part.measureWidths, shiftFrom));
 	const { layout, global } = project;
+	setOptional(layout, 'scoreMeasureWidths', renumberFactors(layout.scoreMeasureWidths, shiftFrom));
+	for (const part of project.parts) {
+		setOptional(part, 'measureWidths', renumberFactors(part.measureWidths, shiftFrom));
+	}
 	const moveStarts = (starts: LineStarts | undefined): LineStarts | undefined =>
 		renumberLineStarts(starts, shiftFrom, global.measures.length);
-	if (layout.scoreLineStarts) layout.scoreLineStarts = moveStarts(layout.scoreLineStarts);
-	for (const part of project.parts) if (part.lineStarts) part.lineStarts = moveStarts(part.lineStarts);
+	setOptional(layout, 'scoreLineStarts', moveStarts(layout.scoreLineStarts));
+	for (const part of project.parts) setOptional(part, 'lineStarts', moveStarts(part.lineStarts));
 
 	const nextTexts: JianpuProject['texts'] = [];
 	for (const t of project.texts ?? []) {
