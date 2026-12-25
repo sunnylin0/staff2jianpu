@@ -1,3 +1,4 @@
+import { separateVoiceField } from './abc';
 import { normalizeChordName } from './chord-name';
 import { groupImportedStaves } from './grand-staff';
 import { restLength } from './multi-rest';
@@ -122,11 +123,15 @@ function abcClefToClef(type: string): Clef | undefined {
 	return /^(alto|tenor)/.test(type) ? 'alto' : undefined;
 }
 
-function stripJianpuDirectives(abcText: string): string {
+/** 移除只給簡譜外掛的指令，並避開 abcjs 解析會出錯的寫法。 */
+function prepareAbcText(abcText: string): string {
 	return abcText
 		.replace(/\r\n?/g, '\n')
 		.replace(/^\s*%%jianpu\b[^\n]*(?:\n|$)/gim, '')
-		.trim();
+		.trim()
+		.split('\n')
+		.map(separateVoiceField)
+		.join('\n');
 }
 
 /**
@@ -691,7 +696,7 @@ function collectStaves(tune: ParsedTune, abcText: string): StaffBucket[] {
  * 匯入前會自動略過 `%%jianpu` 等顯示指令，並還原原譜音高、多聲部／多分部結構與歌詞。
  */
 export async function abcToProject(abcText: string, sourceName = 'import.abc'): Promise<JianpuProject> {
-	const cleaned = normalizeLyricLines(stripJianpuDirectives(abcText));
+	const cleaned = normalizeLyricLines(prepareAbcText(abcText));
 	const abcjs = await importAbcjs();
 	const tunes = abcjs.parseOnly(cleaned) as unknown as ParsedTune[];
 	const tune = tunes[0];

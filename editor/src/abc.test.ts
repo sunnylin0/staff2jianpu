@@ -1071,3 +1071,46 @@ describe('ABC 歌詞的特殊文字與段號', () => {
 		expect(lyrics(await load(body))).toEqual(expected);
 	});
 });
+
+describe('多聲部樂譜的換調', () => {
+	const HEAD = 'X:1\nM:4/4\nL:1/8\n%%score (P1v1 P1v2)\nK:C\nV:P1v1\nV:P1v2\n';
+	const fPitches = (project: JianpuProject): number[][] =>
+		project.parts[0]!.measures.map((m) =>
+			m.voices.flatMap((v) => v.events.flatMap((ev) => ev.pitches.map((p) => p.alter))),
+		);
+
+	it.each([
+		['只有調號', '[K:F] ', 'B8'],
+		['先換拍號', '[M:3/4][K:F] ', 'B6'],
+		['後換拍號', '[K:F][M:3/4] ', 'B6'],
+		['先換速度', '[Q:1/4=90][K:F] ', 'B8'],
+	])('以前匯出的檔案可以匯入：%s', async (_, change, notes) => {
+		const project = await abcToProject(
+			`${HEAD}[V:P1v1] B8 |\n[V:P1v2] B,8 |\n[V:P1v1] ${change}${notes} |]\n[V:P1v2] ${change}${notes.replace('B', 'B,')} |]\n`,
+		);
+		expect(project.global.measures.map((m) => m.key)).toEqual([0, -1]);
+		expect(project.parts).toHaveLength(1);
+		expect(project.parts[0]!.measures.map((m) => m.voices.length)).toEqual([2, 2]);
+		expect(fPitches(project)).toEqual([
+			[0, 0],
+			[-1, -1],
+		]);
+	});
+
+	it.each([1, 2, 3])('每行 %i 小節時匯出再匯回，調號、音高與聲部不變', async (barsPerLine) => {
+		const line = (id: string, note: string): string =>
+			`[V:${id}] ${note}8 | ${note}8 | [K:F] ${note}8 | [K:D] ${note}8 |]\n`;
+		const project = await abcToProject(
+			`${HEAD.replace('(P1v1 P1v2)', '(P1v1 P1v2 P1v3)')}V:P1v3\n${line('P1v1', 'f')}${line('P1v2', 'F')}${line('P1v3', 'B,')}`,
+		);
+		project.layout.barsPerLine = barsPerLine;
+		const abc = projectToFullAbc(project);
+		const back = await abcToProject(abc);
+		expect(back.global.measures.map((m) => m.key)).toEqual([0, 0, -1, 2]);
+		expect(back.parts.map((p) => p.measures.map((m) => m.voices))).toEqual(
+			project.parts.map((p) => p.measures.map((m) => m.voices)),
+		);
+		// 其他以 abcjs 解析的軟體也讀得進來
+		expect(() => abcjs.parseOnly(abc)).not.toThrow();
+	});
+});

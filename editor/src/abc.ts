@@ -203,6 +203,15 @@ function formatEventToken(ev: NoteEvent, measureAlters: Map<string, number>, key
 	return `${decPrefix}[${chordNotes}]${durSuffix}${tie}`;
 }
 
+/**
+ * 一行音樂開頭就換調時，把行內的 `[V:聲部]` 改成單獨一行的 `V:聲部`；兩種都是標準寫法。
+ *
+ * 同一行譜表的第二個以後聲部若寫在行內，abcjs 會因聲部還沒有內容而解析失敗。
+ */
+export function separateVoiceField(line: string): string {
+	return line.replace(/^\s*\[V:([^\]]+)\]\s*(?=(?:\[[A-JL-Z]:[^\]]*\]\s*)*\[K:)/, 'V:$1\n');
+}
+
 interface MeasureSlot {
 	gm: GlobalMeasure;
 	pm: PartMeasure;
@@ -405,7 +414,7 @@ function renderVoiceChunk(
 		if (!isLineEnd) lineStr += ' ';
 	}
 
-	const lines = [lineStr];
+	const lines = [voiceIdx > 0 ? separateVoiceField(lineStr) : lineStr];
 	if (versesInChunk.size > 0 && lyricColumns.length > 0) {
 		// ABC 依 `w:` 的順序決定段號，因此缺少的前幾段也要輸出一行 `*`
 		const lastVerse = Math.max(...versesInChunk);
