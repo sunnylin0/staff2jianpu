@@ -433,8 +433,27 @@ async function main() {
 				hasNaN: /NaN|undefined|Infinity/.test(svg.outerHTML),
 			};
 		})()`);
-		if (!(staffPart.error <= 0.1) || staffPart.clef !== 'treble' || staffPart.clefHidden || staffPart.hasNaN) {
+		if (
+			!(staffPart.error <= 0.1) ||
+			staffPart.clef !== 'treble' ||
+			staffPart.clefHidden ||
+			staffPart.hasNaN
+		) {
 			throw new Error(`五線譜分譜繪製異常：${JSON.stringify(staffPart)}`);
+		}
+		// 五線譜大小可單獨調整，且只開放大小欄位；譜表要跟著放大
+		const staffHeight = () =>
+			client.eval("document.querySelector('#canvas .staff-line').getBoundingClientRect().height");
+		const heightBefore = await staffHeight();
+		await changeSelect('style-category-select', 'staff');
+		await changeSelect('style-size-num', '18');
+		const heightAfter = await staffHeight();
+		const fontDisabled = await client.eval("document.getElementById('style-font-select').disabled");
+		// 樣式調整不列入復原紀錄，改回原本的大小
+		await changeSelect('style-size-num', '12.5');
+		await changeSelect('style-category-select', 'note');
+		if (!(heightAfter > heightBefore * 1.2) || !fontDisabled || (await staffHeight()) !== heightBefore) {
+			throw new Error(`五線譜大小設定異常：${heightBefore} → ${heightAfter}、字型停用 ${fontDisabled}`);
 		}
 		const notationState = () =>
 			client.eval(

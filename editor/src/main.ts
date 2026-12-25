@@ -46,6 +46,7 @@ import {
 	syncSelectionHighlight,
 } from './selection-codec';
 import {
+	isSizeOnlyCategory,
 	STYLE_CATEGORIES,
 	applyStyleTemplate,
 	clampFinite,
@@ -702,6 +703,8 @@ function syncStyleControls(): void {
 	styleColorInput.value = /^#[0-9a-fA-F]{6}$/.test(st.color) ? st.color : '#111111';
 	styleBoldChk.checked = st.bold;
 	styleItalicChk.checked = st.italic;
+	const sizeOnly = isSizeOnlyCategory(key);
+	for (const el of [styleFontSelect, styleColorInput, styleBoldChk, styleItalicChk]) el.disabled = sizeOnly;
 }
 
 function syncSingleTextSelect(): void {

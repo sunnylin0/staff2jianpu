@@ -8,6 +8,8 @@ import Parse, { type ParsedElement } from 'abcjs/src/parse/abc_parse.js';
 import AbstractEngraver, {
 	type AbcAbsoluteElement,
 	type AbcStaffGroup,
+	type AbcTriplet,
+	type AbcVoiceElement,
 } from 'abcjs/src/write/creation/abstract-engraver.js';
 import Selectables from 'abcjs/src/write/draw/selectables.js';
 import drawStaffGroup from 'abcjs/src/write/draw/staff-group.js';
@@ -124,7 +126,9 @@ function engrave(
 	const getFontAndAttr = new GetFontAndAttr(tune.formatting, classes);
 	const renderer = createHeadlessRenderer(paper, classes, getFontAndAttr, width);
 
-	const engraver = new AbstractEngraver(new GetTextSize(getFontAndAttr, paper), 0, {});
+	const engraver = new AbstractEngraver(new GetTextSize(getFontAndAttr, paper), 0, {
+		graceSlurs: true,
+	});
 	// 未設定符桿高度時，三連音與譜表高度會變成 NaN
 	engraver.setStemHeight(renderer.spacing.stemHeight);
 	const meter = tune.getMeterFraction();
@@ -148,12 +152,86 @@ function applySoloStems(voice: ParsedElement[], soloMeasures: readonly boolean[]
 	}
 }
 
+/** 音符或休止符的範圍，座標為 abcjs 原尺寸。 */
+export interface StaffNoteExtent {
+	left: number;
+	right: number;
+	top: number;
+	bottom: number;
+	/** 音符頭以外的符桿區段；沒有符桿時為 `null`。 */
+	stem: { x: number; top: number; bottom: number } | null;
+}
+
+/** 連音數字的高度與左右寬度，單位分別為音級與像素。 */
+const TUPLET_TEXT = { above: 1, below: 3, half: 5 };
+
+/** 連音數字或括弧涵蓋的範圍；高度為音級。 */
+function tripletSpan(triplet: AbcTriplet): { left: number; right: number; high: number; low: number } {
+	const { anchor1, anchor2, hasBeam, startNote, endNote, xTextPos, yTextPos } = triplet;
+	const text = { high: yTextPos + TUPLET_TEXT.above, low: yTextPos - TUPLET_TEXT.below };
+	if (hasBeam || startNote === undefined || endNote === undefined) {
+		return { left: xTextPos - TUPLET_TEXT.half, right: xTextPos + TUPLET_TEXT.half, ...text };
+	}
+	return {
+		left: anchor1.x,
+		right: anchor2.x + anchor2.w,
+		high: Math.max(startNote, endNote, text.high),
+		low: Math.min(startNote, endNote, text.low),
+	};
+}
+
+/** 主音的符桿扣除音符頭後的區段；倚音的符桿在主音左側，不列入。 */
+function stemSpan(el: AbcAbsoluteElement): { x: number; high: number; low: number } | null {
+	const stem = el.children.find((c) => c.type === 'stem' && c.dx > -1 && c.pitch2 !== undefined);
+	if (!stem || el.type !== 'note') return null;
+	const pitches = el.heads.map((head) => head.pitch);
+	const ends = [stem.pitch, stem.pitch2!];
+	const above = Math.max(...ends) - Math.max(...pitches);
+	const below = Math.min(...pitches) - Math.min(...ends);
+	return above > below
+		? { x: stem.x, high: Math.max(...ends), low: Math.max(...pitches) + 1 }
+		: { x: stem.x, high: Math.min(...pitches) - 1, low: Math.min(...ends) };
+}
+
+/** 列出一個聲部各音符與休止符的範圍，連音數字與括弧算進所涵蓋的音符。 */
+function noteExtents(voice: AbcVoiceElement, yOf: (pitch: number) => number): StaffNoteExtent[] {
+	const triplets = voice.otherchildren
+		.filter((c): c is AbcTriplet => c !== 'bar' && c.type === 'TripletElem')
+		.map(tripletSpan);
+	return voice.children
+		.filter((el) => el.type === 'note' || el.type === 'rest')
+		.map((el) => {
+			const head = el.heads[0];
+			const x = head ? head.x - head.dx : 0;
+			const left = x + el.extraw;
+			const right = x + el.w;
+			const spans = triplets.filter((t) => t.left < right && t.right > left);
+			const stem = stemSpan(el);
+			return {
+				left,
+				right,
+				top: yOf(Math.max(el.top ?? 0, ...spans.map((t) => t.high))),
+				bottom: yOf(Math.min(el.bottom ?? 0, ...spans.map((t) => t.low))),
+				stem: stem && { x: stem.x, top: yOf(stem.high), bottom: yOf(stem.low) },
+			};
+		});
+}
+
+interface DrawnStaff {
+	content: string;
+	height: number;
+	topLineY: number;
+	bottomLineY: number;
+	/** 各聲部依序的音符與休止符範圍，含沒有內容時看不見的休止符。 */
+	noteExtents: StaffNoteExtent[][];
+}
+
 /** 定位、計算符槓與高度後繪製；回傳的圖形座標由 (0, 0) 開始。 */
 function drawEngraved(
 	{ paper, classes, renderer, staffGroup }: ReturnType<typeof engrave>,
 	width: number,
 	place: (slots: StaffSlot[]) => number[],
-): { content: string; height: number; topLineY: number; bottomLineY: number } {
+): DrawnStaff {
 	applyPositions(staffGroup, place);
 	staffGroup.startx = 0;
 	staffGroup.setWidth(width);
@@ -170,6 +248,10 @@ function drawEngraved(
 		// 第五線剛好在 y = 0 時，abcjs 記錄的 topLine 會誤為第四線
 		topLineY: bottomLine - 8 * spacing.STEP,
 		bottomLineY: bottomLine,
+		// 第一線為第 2 音級
+		noteExtents: staffGroup.voices.map((voice) =>
+			noteExtents(voice, (pitch) => bottomLine - (pitch - 2) * spacing.STEP),
+		),
 	};
 }
 
@@ -265,19 +347,19 @@ export interface PlacedStaffMeasure extends StaffMeasure {
 }
 
 /** 編輯時只有少數行改變，其餘沿用先前的圖形。 */
-const lineCache = new Map<string, ReturnType<typeof drawEngraved>>();
+const lineCache = new Map<string, DrawnStaff>();
 const LINE_CACHE_LIMIT = 1000;
 
 /**
  * 繪製一行五線譜，音符位置由呼叫端指定；小節線須由呼叫端另外繪製。
  *
- * @returns 圖形內容，以及第一線與第五線的高度
+ * @returns 圖形內容、第一線與第五線的高度，以及各音符的範圍
  */
 export function drawStaffLine(
 	measures: readonly PlacedStaffMeasure[],
 	width: number,
 	showTime: boolean,
-): { content: string; height: number; topLineY: number; bottomLineY: number } {
+): DrawnStaff {
 	const soloMeasures = measures.map((m) => m.voices.slice(1).every((events) => events.length === 0));
 	const abc = staffLineToAbc(measures);
 	const positions = measures.map((m) => [m.signatureX, m.barX, m.noteXs]);

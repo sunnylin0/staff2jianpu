@@ -1,7 +1,7 @@
-/** 將五線譜小節轉成交給 abcjs 的單行 ABC；只含音高、時值、符槓與連音，其他記號由本專案繪製。 */
+/** 將五線譜小節轉成交給 abcjs 的單行 ABC；只含音高、時值、符槓、連音與倚音，其他記號由本專案繪製。 */
 import { abcKeyName, buildTupletPrefix, durationToAbcSuffix, formatAbcPitch } from '../abc';
 import { eventQuarterBeats, keyAlter } from '../theory';
-import type { NoteEvent } from '../types';
+import type { CanonicalPitch, NoteEvent } from '../types';
 import { sameBeamGroup, ticksPerBeat, type BeamMeta } from './beaming';
 import { isFullMeasureRest, type StaffMeasure } from './staff-elements';
 
@@ -18,9 +18,24 @@ function fullMeasureRest(symbol: 'z' | 'x', [beats, beatType]: readonly [number,
 	return `${symbol}${eighths > 8 && Number.isInteger(eighths) ? eighths : 8}`;
 }
 
-/** 單一聲部一小節的 ABC；倚音不輸出。 */
+/** 依序列出主音，並附上緊接在前面的倚音；和弦倚音與簡譜相同，只取第一個音。 */
+function groupGraces(events: readonly NoteEvent[]): Array<{ ev: NoteEvent; graces: CanonicalPitch[] }> {
+	let graces: CanonicalPitch[] = [];
+	return events.flatMap((ev) => {
+		if (ev.grace) {
+			graces.push(...ev.pitches.slice(0, 1));
+			return [];
+		}
+		const group = { ev, graces };
+		graces = [];
+		return [group];
+	});
+}
+
+/** 單一聲部一小節的 ABC。 */
 function voiceMeasureToAbc(measure: StaffMeasure, voiceIdx: number): string {
-	const events = (measure.voices[voiceIdx] ?? []).filter((ev) => !ev.grace);
+	const groups = groupGraces(measure.voices[voiceIdx] ?? []);
+	const events = groups.map((group) => group.ev);
 	if (events.length === 0) {
 		return fullMeasureRest(voiceIdx === 0 && !measure.isBlank ? 'z' : 'x', measure.time);
 	}
@@ -46,12 +61,14 @@ function voiceMeasureToAbc(measure: StaffMeasure, voiceIdx: number): string {
 		prev = { ev, meta };
 
 		const length = durationToAbcSuffix(ev.duration, ev.dots);
+		const graces = groups[i]!.graces.map((p) => formatAbcPitch(p, measureAlters, keyAlters)).join('');
+		const gracePrefix = graces ? `{${graces}}` : '';
 		let body = 'z';
 		if (ev.type !== 'rest' && ev.pitches.length > 0) {
 			const pitches = ev.pitches.map((p) => formatAbcPitch(p, measureAlters, keyAlters)).join('');
 			body = ev.pitches.length > 1 ? `[${pitches}]` : pitches;
 		}
-		out += `${joined ? '' : ' '}${tuplet.prefix}${body}${length}`;
+		out += `${joined ? '' : ' '}${tuplet.prefix}${gracePrefix}${body}${length}`;
 	});
 	return out.trim();
 }

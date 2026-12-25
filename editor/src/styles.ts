@@ -82,6 +82,11 @@ export const STYLE_CATEGORIES: ReadonlyArray<StyleCategoryDef> = [
 		defaults: { size: 12.5, font: DEFAULT_NUM, color: '#111111', bold: true, italic: false },
 	},
 	{
+		key: 'staff',
+		label: '五線譜大小',
+		defaults: { size: 12.5, font: DEFAULT_NUM, color: '#111111', bold: false, italic: false },
+	},
+	{
 		key: 'measureNo',
 		label: '小節號',
 		legacySizeKey: 'measureNoSize',
@@ -161,6 +166,17 @@ export const STYLE_CATEGORIES: ReadonlyArray<StyleCategoryDef> = [
 	},
 ];
 
+/** 沒有明確指定大小時，大小跟著音符字級的類別。 */
+const NOTE_LINKED_KEYS: ReadonlySet<StyleCategoryKey> = new Set([
+	'accidental',
+	'chord',
+	'staff',
+	'articulation',
+]);
+
+/** 只有大小可以調整的類別。 */
+export const isSizeOnlyCategory = (key: StyleCategoryKey): boolean => key === 'staff';
+
 export type ResolvedStyles = Record<StyleCategoryKey, ElementStyle>;
 
 export interface ResolvedLayout {
@@ -207,11 +223,11 @@ export function resolveStyles(rawStyles?: Record<string, number | Partial<Elemen
 				: undefined;
 		const obj = isStyleObject(src[cat.key]) ? (src[cat.key] as Partial<ElementStyle>) : undefined;
 
-		// Accidental, chord & articulation scale proportionally with noteSize unless explicitly overridden.
+		// 沒有明確指定大小時，依比例跟著音符字級
 		const linkedDefaultSize =
 			cat.key === 'accidental'
 				? Number(((DEFAULT_ACCIDENTAL_SIZE / DEFAULT_NOTE_SIZE) * noteSize).toFixed(2))
-				: cat.key === 'chord' || cat.key === 'articulation'
+				: NOTE_LINKED_KEYS.has(cat.key)
 					? noteSize
 					: cat.defaults.size;
 		const resolvedFont =
@@ -237,10 +253,7 @@ export function setCategoryStyle(
 	const prevObj = isStyleObject(project.styles[key])
 		? (project.styles[key] as Partial<ElementStyle>)
 		: undefined;
-	const keepLinkedSize =
-		(key === 'accidental' || key === 'chord' || key === 'articulation') &&
-		patch.size === undefined &&
-		prevObj?.size === undefined;
+	const keepLinkedSize = NOTE_LINKED_KEYS.has(key) && patch.size === undefined && prevObj?.size === undefined;
 
 	const current = resolveStyles(project.styles)[key];
 	const next: ElementStyle = {

@@ -7,7 +7,7 @@ import { JianpuElement } from './jianpu-builder';
 /** 預設音符字級下，五線譜相對於 abcjs 原尺寸的倍率。 */
 export const STAFF_BASE_SCALE = 0.72;
 
-/** 音符頭左右各留的空隙；間距計算允許數字的字寬略為重疊，音符頭則不行。 */
+/** 音符頭左右各留的空隙，隨五線譜大小縮放；間距計算允許數字的字寬略為重疊，音符頭則不行。 */
 const HEAD_PADDING = 1.2;
 
 /** 一個五線譜小節的內容，與版面無關。 */
@@ -45,7 +45,7 @@ export function isFullMeasureRest(events: readonly NoteEvent[], time: readonly [
 export const isStaffGlyph = (el: JianpuElement): boolean => el.kind === 'note' || el.kind === 'rest0';
 
 function boxParts(box: StaffBox, scale: number): ElementPart[] {
-	const half = box.halfHead * scale + HEAD_PADDING;
+	const half = box.halfHead * scale + (HEAD_PADDING * scale) / STAFF_BASE_SCALE;
 	const parts: ElementPart[] = [
 		{ kind: 'notehead', dx: -half, width: half * 2, widthMode: 'both', layer: 'note' },
 	];
@@ -62,7 +62,8 @@ function boxParts(box: StaffBox, scale: number): ElementPart[] {
 
 /**
  * 將簡譜元素改成五線譜的占寬。拍點與時值權重不變，兩種記譜方式因此使用相同的節奏間距；
- * 長音與長休止只在起拍有圖形，後面各拍留白。倚音目前不顯示。
+ * 長音與長休止只在起拍有圖形，後面各拍留白。歌詞與指法沿用簡譜的占寬。
+ * 倚音由 abcjs 畫在主音左側，已含在主音的左寬內，因此不另建拍點。
  *
  * @param boxes 該聲部依序的音符與休止符占寬
  */
@@ -87,7 +88,7 @@ export function toStaffElements(
 				kind: el.kind,
 				onset,
 				weight,
-				parts: boxParts(box, scale),
+				parts: [...boxParts(box, scale), ...el.parts.filter((part) => part.layer !== 'note')],
 				event,
 				eventIndex,
 			}),

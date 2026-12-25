@@ -104,6 +104,7 @@ export type StyleCategoryKey =
 	| 'note'
 	| 'accidental'
 	| 'chord'
+	| 'staff'
 	| 'measureNo'
 	| 'title'
 	| 'subtitle'

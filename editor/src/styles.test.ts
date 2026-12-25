@@ -110,11 +110,12 @@ function makeSampleProject(measureCount = 16): JianpuProject {
 }
 
 describe('Ticket 03 styles and layout domain', () => {
-	it('supports all 16 element categories with backward-compatible size keys', () => {
+	it('supports all 18 element categories with backward-compatible size keys', () => {
 		expect(STYLE_CATEGORIES.map((c) => c.key)).toEqual([
 			'note',
 			'accidental',
 			'chord',
+			'staff',
 			'measureNo',
 			'title',
 			'subtitle',

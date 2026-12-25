@@ -4,7 +4,7 @@
 
 ## 1. 資料主權與狀態分離
 - **原譜資料與編輯覆寫分離**：切換或取消使用者設定（如 `manualBreak`）時，不可覆寫原譜解析標記（如 `sysBreak`）。
-- **派生樣式比例連動**：`accidental`、`chord`、`articulation` 預設依比例跟隨 `note.size`；僅在使用者明確修改該類 `size` 時脫鉤（改顏色／字型／粗斜體須維持 `keepLinkedSize`）。
+- **派生樣式比例連動**：`accidental`、`chord`、`staff`、`articulation` 預設依比例跟隨 `note.size`；僅在使用者明確修改該類 `size` 時脫鉤（改顏色／字型／粗斜體須維持 `keepLinkedSize`）。
 - **數值 `0` 保留與有限檢查**：表單與版面數值一律透過 `parseFiniteInput`／`clampFinite` 解析，禁止以 `val || default` 導致 `0` 被靜默覆寫或讓 `NaN` 寫入 JSON。
 
 ## 2. 簡譜排版（彈簧與剛體模型）

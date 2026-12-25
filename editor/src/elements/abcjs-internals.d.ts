@@ -29,9 +29,31 @@ declare module 'abcjs/src/write/creation/abstract-engraver.js' {
 	export interface AbcRelativeElement {
 		dx: number;
 		w: number;
+		x: number;
+		type: string;
+		pitch: number;
+		/** 符桿另一端的音級；其他圖形沒有。 */
+		pitch2?: number;
+	}
+	/** 連音數字與括弧；高度以音級表示，排版後才有值。 */
+	export interface AbcTriplet {
+		type: 'TripletElem';
+		anchor1: AbcRelativeElement;
+		anchor2: AbcRelativeElement;
+		hasBeam: boolean;
+		/** 括弧在上方；連在同一組符槓時沒有值。 */
+		up?: boolean;
+		startNote?: number;
+		endNote?: number;
+		xTextPos: number;
+		yTextPos: number;
 	}
 	export interface AbcAbsoluteElement {
 		type: string;
+		/** 所有圖形的最高與最低音級，含符桿與倚音。 */
+		top?: number;
+		bottom?: number;
+		children: AbcRelativeElement[];
 		w: number;
 		extraw: number;
 		heads: AbcRelativeElement[];
@@ -39,6 +61,7 @@ declare module 'abcjs/src/write/creation/abstract-engraver.js' {
 	}
 	export interface AbcVoiceElement {
 		children: AbcAbsoluteElement[];
+		otherchildren: Array<AbcTriplet | { type: string } | 'bar'>;
 	}
 	export interface AbcStaffGroup {
 		startx: number;
