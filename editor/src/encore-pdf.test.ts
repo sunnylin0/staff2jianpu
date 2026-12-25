@@ -4,8 +4,10 @@ import {
 	normalizeMusicCode,
 	parseEncorePdfExtractToProject,
 	type PdfDocumentExtract,
+	type PdfDrawingExtract,
+	type PdfPageExtract,
 } from './encore-pdf';
-import { parseEncorePdfBytesWithMupdf } from './encore-pdf-mupdf';
+import { extractPdfDocumentWithMupdf, parseEncorePdfBytesWithMupdf } from './encore-pdf-mupdf';
 
 interface NodeFsSubset {
 	existsSync(path: string | URL): boolean;
@@ -201,5 +203,56 @@ describe('parseEncorePdfBytesWithMupdf integration', () => {
 		expect(vocalM13.voices[0]!.events.map((e) => e.lyrics[0]?.text)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
 		const bassM1 = proj.parts[2]!.measures[0]!;
 		expect(bassM1.voices[0]!.events[0]!.pitches[0]!.octave).toBe(3);
+	});
+});
+
+describe('Encore PDF 的跳房括弧', () => {
+	/** 琵琶譜第 4 頁有第 126 小節的第 1 個、第 127 小節的第 2 個跳房；改動括弧後列出讀到的跳房。 */
+	const voltasAfter = async (
+		change: (page: PdfPageExtract, first: PdfDrawingExtract, second: PdfDrawingExtract) => void,
+	): Promise<string[] | null> => {
+		const fs = await getNodeFs();
+		const url = new URL('../../musicnote/12.繁花琵琶.pdf', import.meta.url);
+		if (!fs.existsSync(url)) return null;
+		const doc = extractPdfDocumentWithMupdf(fs.readFileSync(url));
+		const page = doc.pages[3]!;
+		const [first, second] = page.drawings.filter((d) => ['ll', 'lll'].includes(d.kind) && d.width > 0.3);
+		change(page, first!, second!);
+		return parseEncorePdfExtractToProject(doc)
+			.global.measures.filter((gm) => gm.volta && gm.no < 200)
+			.map((gm) => `${gm.no}:${gm.volta}`);
+	};
+	const expectVoltas = (actual: string[] | null, expected: string[]): void => {
+		if (actual) expect(actual).toEqual(expected);
+	};
+	const removeLabels = (page: PdfPageExtract, bracket: PdfDrawingExtract): void => {
+		page.chars = page.chars.filter(
+			(ch) => !/\d/.test(ch.c) || Math.abs(ch.y - bracket.rect[3]) >= 6 || ch.x < 195 || ch.x > 447,
+		);
+	};
+
+	it('涵蓋多小節時只記在開始的小節', async () => {
+		const actual = await voltasAfter((_, first, second) => {
+			first.rect[0] = 55;
+			second.rect[2] = 560;
+		});
+		expectVoltas(actual, ['125:1', '127:2']);
+	});
+
+	it('讀不到編號時，依括弧而不是依小節補上編號', async () => {
+		const actual = await voltasAfter((page, first) => {
+			first.rect[0] = 55;
+			removeLabels(page, first);
+		});
+		expectVoltas(actual, ['125:1', '127:2']);
+	});
+
+	it('跨到下一行時不會多算一個', async () => {
+		const actual = await voltasAfter((page, _, second) => {
+			second.rect[2] = 560;
+			const [, top, , bottom] = second.rect;
+			page.drawings.push({ ...second, kind: 'll', rect: [50, top + 67, 180, bottom + 67] });
+		});
+		expectVoltas(actual, ['126:1', '127:2']);
 	});
 });

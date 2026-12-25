@@ -485,9 +485,10 @@ def parse_staff(st, staves, A, T, S, beams, pi, role, part_name, key_by, ts_by, 
             r = s['rect']
             # 編號（1. 2.）：括弧下緣附近的數字；讀不到時之後由 finish_parts 依序補上
             lab = [t for t in T if t['font'] != MUSIC and t['ch'].isdigit() and abs(t['y'] - r.y1) < 4 and r.x0 - 2 < t['x'] < r.x1]
-            for m in sys_ms:
-                if r.x0 - 15 < m['x0'] < r.x1 - 10:
-                    m['volta'] = (lab[0]['ch'] if lab else '?')
+            covered = [m for m in sys_ms if r.x0 - 15 < m['x0'] < r.x1 - 10]
+            for i, m in enumerate(covered):
+                m['volta'] = (lab[0]['ch'] if lab else '?')
+                m['volta_continued'] = i > 0  # 與前一小節在同一條括弧下
     key_by[role] = key
     ts_by[role] = timesig
 
@@ -622,6 +623,7 @@ def copy_voltas(measures, pi, sg):
                 src = next((t for t in top if abs(t['x0'] - m['x0']) < 2), None)
                 if src is not None and src.get('volta'):
                     m['volta'] = src['volta']
+                    m['volta_continued'] = src.get('volta_continued', False)
 
 
 def _is_ignored_score_text(txt, meta):
@@ -765,10 +767,19 @@ def finish_parts(measures):
         ms = [m for m in measures if m['part'] == part]
         # 讀不到編號的反覆跳房：同一組內接續前一個編號（1 → 2），新的一組從 1 開始
         last = None
+        prev = None
         for m in ms:
+            before, prev = prev, m
             v = m.get('volta')
             if v is None:
                 last = None
+                continue
+            # 括弧跨行時，下一行的括弧沒有編號，而且前一小節沒有右反覆
+            wraps = (v == '?' and last is not None and before is not None
+                     and (before['page'], before['sys']) != (m['page'], m['sys'])
+                     and before['right'] != 'repeat_end')
+            if m.get('volta_continued') or wraps:
+                del m['volta']
                 continue
             if v == '?':
                 m['volta'] = str(int(last) + 1) if last and last.isdigit() else '1'

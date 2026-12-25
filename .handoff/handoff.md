@@ -50,7 +50,7 @@
 做待辦 A 時發現的原有問題，2026-12-26 除 02（依程式判讀）與 06、07（依程式確認）外都已實測重現。建議先做 01，因為播放順序是錯的；驗收條件以 ticket 為準。
 
 - [x] [01](../.scratch/volta-lyric-and-display-fixes/issues/01-playback-multi-measure-volta.md)：播放時多小節跳房的順序正確。
-- [ ] [02](../.scratch/volta-lyric-and-display-fixes/issues/02-encore-pdf-multi-measure-volta.md)：Encore PDF 的多小節跳房只算一個（等 01 完成）。
+- [x] [02](../.scratch/volta-lyric-and-display-fixes/issues/02-encore-pdf-multi-measure-volta.md)：Encore PDF 的多小節跳房只算一個（等 01 完成）。
 - [ ] [03](../.scratch/volta-lyric-and-display-fixes/issues/03-musicxml-volta-number-and-rest.md)：MusicXML 跳房編號與休止中的結束位置。
 - [ ] [04](../.scratch/volta-lyric-and-display-fixes/issues/04-abc-lyric-text-and-verses.md)：ABC 歌詞的特殊文字與段號。
 - [ ] [05](../.scratch/volta-lyric-and-display-fixes/issues/05-playback-tie-across-empty-measure.md)：播放時連結線不跨過空小節。

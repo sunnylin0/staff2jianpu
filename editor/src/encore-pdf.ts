@@ -279,6 +279,8 @@ interface RawMeasure {
 	right: string;
 	multirest?: number;
 	volta?: string;
+	/** 與前一小節在同一條跳房括弧下。 */
+	voltaContinued?: boolean;
 	no?: number;
 	events: RawNoteEvent[];
 	marks: RawMark[];
@@ -1115,11 +1117,12 @@ function parseStaff(
 				(t) =>
 					t.font !== MUSIC && isDigitChar(t.ch) && Math.abs(t.y - r[3]) < 4 && r[0] - 2 < t.x && t.x < r[2],
 			);
-			for (const m of sysMs) {
-				if (r[0] - 15 < m.x0 && m.x0 < r[2] - 10) {
+			sysMs
+				.filter((m) => r[0] - 15 < m.x0 && m.x0 < r[2] - 10)
+				.forEach((m, i) => {
 					m.volta = lab.length > 0 ? lab[0]!.ch : '?';
-				}
-			}
+					m.voltaContinued = i > 0;
+				});
 		}
 	}
 
@@ -1184,7 +1187,10 @@ function copyVoltas(measures: RawMeasure[], pi: number, sg: StaffInfo[]): void {
 		for (const m of measures) {
 			if (m.page === pi + 1 && m.sys === st.B) {
 				const src = top.find((t) => Math.abs(t.x0 - m.x0) < 2);
-				if (src?.volta) m.volta = src.volta;
+				if (src?.volta) {
+					m.volta = src.volta;
+					m.voltaContinued = src.voltaContinued ?? false;
+				}
 			}
 		}
 	}
@@ -1378,17 +1384,28 @@ function finishParts(measures: RawMeasure[]): void {
 	for (const part of partNames) {
 		const ms = measures.filter((m) => m.part === part);
 		let last: string | null = null;
-		for (const m of ms) {
-			const v = m.volta;
-			if (!v) {
+		ms.forEach((m, i) => {
+			if (!m.volta) {
 				last = null;
-				continue;
+				return;
 			}
-			if (v === '?') {
+			const previous = ms[i - 1];
+			// 括弧跨行時，下一行的括弧沒有編號，而且前一小節沒有右反覆
+			const wraps =
+				m.volta === '?' &&
+				last !== null &&
+				previous !== undefined &&
+				(previous.page !== m.page || previous.sys !== m.sys) &&
+				previous.right !== 'repeat_end';
+			if (m.voltaContinued || wraps) {
+				delete m.volta;
+				return;
+			}
+			if (m.volta === '?') {
 				m.volta = last && isAllDigits(last) ? String(Number.parseInt(last, 10) + 1) : '1';
 			}
-			last = m.volta ?? null;
-		}
+			last = m.volta;
+		});
 		let no = 1;
 		for (const m of ms) {
 			m.no = no;

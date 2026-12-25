@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from staff2jianpu.parse import check, parse, split_parts
+from staff2jianpu.parse import check, finish_parts, parse, split_parts
 from staff2jianpu.render import jianpu, key_alter, render
 
 MUSICNOTE_DIR = Path(__file__).resolve().parent.parent / 'musicnote'
@@ -237,3 +237,20 @@ def test_render_pdf_accidental_clearance(tmp_path):
     prev_one = min(ones, key=lambda w: w[0])
     first_sharp = min(sharps, key=lambda w: w[0])
     assert first_sharp[0] - prev_one[2] >= 3.0
+
+
+def test_volta_bracket_is_marked_once():
+    """一條跳房括弧只記在開始的小節；跨行時不多算，讀不到編號時依括弧補號"""
+    def measure(volta=None, continued=False, line=0, right='bar'):
+        m = {'part': 'p', 'page': 1, 'sys': line, 'right': right}
+        if volta:
+            m.update(volta=volta, volta_continued=continued)
+        return m
+
+    measures = [
+        measure(), measure('?'), measure('?', True, right='repeat_end'),
+        measure('?', line=1), measure('?', True, line=1),
+        measure('?', line=2), measure(line=2),
+    ]
+    finish_parts(measures)
+    assert [m.get('volta') for m in measures] == [None, '1', None, '2', None, None, None]
