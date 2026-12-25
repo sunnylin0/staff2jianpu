@@ -385,30 +385,17 @@ function createStaffContent(
 	return { measure, signatureWidth: signatureWidth * scale, boxes };
 }
 
+/** 建立單一分部分譜的小節列表，數小節休止合併為一欄。 */
 function buildVisibleSlots(
 	globalMeasures: GlobalMeasure[],
 	part: Part,
 	sizes: JianpuSizes,
 	staff: StaffContext | null,
 ): MeasureSlot[] {
-	const byNo = new Map<number, PartMeasure>();
-	for (const m of part.measures) byNo.set(m.no, m);
-
-	const slots: MeasureSlot[] = [];
 	const tracker: SlotTrackerState = { prevKey: null, prevTs: null, prevStaff: null };
-	for (let i = 0; i < globalMeasures.length;) {
-		const globalMeasure = globalMeasures[i]!;
-		const partMeasure = byNo.get(globalMeasure.no) ?? {
-			no: globalMeasure.no,
-			multiRest: null,
-			voices: [{ events: [] }],
-			dynamics: [],
-			texts: [],
-		};
-		slots.push(createMeasureSlot(globalMeasure, partMeasure, part, tracker, sizes, false, staff));
-		i += restLength(partMeasure);
-	}
-	return slots;
+	return measureColumns(globalMeasures, [part]).map(({ globalMeasure, measures }) =>
+		createMeasureSlot(globalMeasure, measures[0]!, part, tracker, sizes, false, staff),
+	);
 }
 
 /** 建立總譜專用展開小節列表：將各分部之 `multiRest` 自動展開為逐小節全休止，使縱向小節一對一對齊。 */

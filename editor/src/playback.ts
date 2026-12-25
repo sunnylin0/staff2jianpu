@@ -303,10 +303,11 @@ export function buildPlaybackTimeline(
 
 		for (const pass of passes) {
 			const pm = byNo.get(pass.gm.no);
-			if (!pm || isMultiRest(pm) || pm.voices.length === 0) {
+			if (!pm || pm.voices.length === 0) {
 				pendingTies.clear();
 				continue;
 			}
+			if (isMultiRest(pm)) pendingTies.clear();
 			clearHigherVoicePendingTies(pendingTies, partIdx, pm.voices.length);
 
 			for (let voiceIdx = 0; voiceIdx < pm.voices.length; voiceIdx++) {

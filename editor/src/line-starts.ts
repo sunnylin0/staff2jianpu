@@ -1,7 +1,6 @@
 /** 逐行小節數：在行與行之間移動小節，並以每行第一小節的小節號保存。 */
 
-import { partViewIndices } from './grand-staff';
-import { measureColumns, restLength } from './multi-rest';
+import { partViewColumns, partViewIndices } from './grand-staff';
 import type { JianpuProject, Part } from './types';
 
 /** 由前到後每一行第一小節的小節號；沒有調整過時為 `undefined`。 */
@@ -122,20 +121,6 @@ function appendToLines(
 	return next;
 }
 
-/** 分譜中各欄的第一個小節號；合併顯示的數小節休止為一欄。 */
-function partColumns(project: JianpuProject, parts: readonly Part[]): number[] {
-	const { measures } = project.global;
-	if (parts.length > 1) return measureColumns(measures, parts).map(({ globalMeasure }) => globalMeasure.no);
-	const spans = new Map(parts[0]!.measures.map((m) => [m.no, restLength(m)]));
-	const columns: number[] = [];
-	for (let i = 0; i < measures.length;) {
-		const { no } = measures[i]!;
-		columns.push(no);
-		i += spans.get(no) ?? 1;
-	}
-	return columns;
-}
-
 /** 曲尾補小節後，將新的小節排入總譜與各分譜已調整過的行；`lastNo` 為原本的最後一小節。 */
 export function extendLineStarts(project: JianpuProject, lastNo: number): void {
 	const startsPageIn =
@@ -151,7 +136,7 @@ export function extendLineStarts(project: JianpuProject, lastNo: number): void {
 	project.parts.forEach((part, idx) => {
 		if (!part.lineStarts) return;
 		const parts = partViewIndices(project, idx).map((i) => project.parts[i]!);
-		const columns = partColumns(project, parts);
+		const columns = partViewColumns(project, idx).map(({ globalMeasure }) => globalMeasure.no);
 		part.lineStarts = appendToLines(part.lineStarts, columns, lastNo, startsPageIn(parts));
 	});
 }

@@ -1,6 +1,6 @@
 import { normalizeChordName } from './chord-name';
 import { measureBeats } from './jianpu';
-import { partViewIndices } from './grand-staff';
+import { partViewColumns, partViewIndices } from './grand-staff';
 import {
 	clampBarlineShift,
 	mergeFactors,
@@ -13,7 +13,7 @@ import {
 } from './measure-widths';
 import type { LineStarts } from './line-starts';
 import { splitRestsAround } from './measure-clipboard';
-import { isMultiRest, restLength } from './multi-rest';
+import { isMultiRest, restLength, restSpans } from './multi-rest';
 import { removeSlurs } from './slur-ids';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
@@ -275,12 +275,18 @@ export function validatePartBeats(globalMeasures: GlobalMeasure[], part: Part): 
 	return issues;
 }
 
-/** 以方向鍵在目前小節內移動選取音符；shiftExtend 為 true 時建立同小節多選範圍。 */
+/**
+ * 以方向鍵移動選取音符，跳過合併成數小節休止的小節。
+ *
+ * @param shiftExtend 為 true 時建立同小節多選範圍
+ * @param inScore 目前為總譜；總譜逐小節顯示休止，因此每一小節都停
+ */
 export function moveNoteSelection(
 	project: JianpuProject,
 	sel: EditorSelection,
 	dir: -1 | 1,
 	shiftExtend = false,
+	inScore = false,
 ): EditorSelection | null {
 	if (sel.kind !== 'pitch') return null;
 	const part = project.parts[sel.partIdx];
@@ -305,7 +311,10 @@ export function moveNoteSelection(
 
 	const mIdx = part.measures.findIndex((m) => m.no === sel.measureNo);
 	if (mIdx < 0) return null;
-	const curEvents = part.measures[mIdx]!.voices[sel.voiceIdx]?.events ?? [];
+	const rests = restSpans(part.measures);
+	/** 展開的休止不論存成幾個休止符，畫面上都只有一個。 */
+	const isCovered = (idx: number): boolean => rests.some(({ start, end }) => idx >= start && idx < end);
+	const curEvents = isCovered(mIdx) ? [] : (part.measures[mIdx]!.voices[sel.voiceIdx]?.events ?? []);
 	const targetIdx = sel.eventIdx + dir;
 	if (targetIdx >= 0 && targetIdx < curEvents.length) {
 		return {
@@ -318,9 +327,16 @@ export function moveNoteSelection(
 		};
 	}
 
+	const merged = new Set(
+		(inScore ? [] : partViewColumns(project, sel.partIdx)).flatMap(({ globalMeasure, measures }) =>
+			isMultiRest(measures[0])
+				? Array.from({ length: restLength(measures[0]) }, (_, i) => globalMeasure.no + i)
+				: [],
+		),
+	);
 	for (let step = mIdx + dir; step >= 0 && step < part.measures.length; step += dir) {
 		const nextPm = part.measures[step]!;
-		if (isMultiRest(nextPm)) continue;
+		if (merged.has(nextPm.no)) continue;
 		const vIdx = nextPm.voices[sel.voiceIdx] ? sel.voiceIdx : 0;
 		const targetVoice = nextPm.voices[vIdx];
 		if (!targetVoice) continue;
@@ -330,7 +346,7 @@ export function moveNoteSelection(
 			partIdx: sel.partIdx,
 			measureNo: nextPm.no,
 			voiceIdx: vIdx,
-			eventIdx: evs.length === 0 ? 0 : dir > 0 ? 0 : evs.length - 1,
+			eventIdx: dir > 0 || evs.length === 0 || isCovered(step) ? 0 : evs.length - 1,
 			pitchIdx: 0,
 		};
 	}

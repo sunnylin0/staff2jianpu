@@ -1,5 +1,5 @@
 import { resolveLayout } from './styles';
-import { isMultiRest, restLength } from './multi-rest';
+import { isMultiRest, measureColumns, restLength } from './multi-rest';
 import { STEPS, keyAlter, resolveClef } from './theory';
 import type {
 	CanonicalPitch,
@@ -213,25 +213,10 @@ interface VoiceRenderState {
 }
 
 function buildMeasureSlots(globalMeasures: GlobalMeasure[], part: Part): MeasureSlot[] {
-	const byNo = new Map<number, PartMeasure>(part.measures.map((pm) => [pm.no, pm]));
-	const slots: MeasureSlot[] = [];
-	for (let i = 0; i < globalMeasures.length;) {
-		const gm = globalMeasures[i]!;
-		const pm = byNo.get(gm.no) ?? {
-			no: gm.no,
-			multiRest: null,
-			voices: [{ events: [] }],
-			dynamics: [],
-			texts: [],
-		};
-		const span = restLength(pm);
-		const endGm = span > 1 ? globalMeasures[Math.min(globalMeasures.length - 1, i + span - 1)] : undefined;
-		const effectiveGm: GlobalMeasure =
-			endGm && endGm.barRight !== 'normal' ? { ...gm, barRight: endGm.barRight } : gm;
-		slots.push({ gm: effectiveGm, pm });
-		i += span;
-	}
-	return slots;
+	return measureColumns(globalMeasures, [part], false).map(({ globalMeasure, measures }) => ({
+		gm: globalMeasure,
+		pm: measures[0]!,
+	}));
 }
 
 function buildBaseHeaderLines(

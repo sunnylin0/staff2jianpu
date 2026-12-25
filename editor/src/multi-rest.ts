@@ -1,5 +1,6 @@
 /** 數小節休止：存檔中的休止蓋住哪些小節，以及分譜要顯示成哪些欄。 */
 import { createEmptyMeasure } from './project-builder';
+import { resolveJianpuKey } from './theory';
 import type { GlobalMeasure, NoteEvent, Part, PartMeasure } from './types';
 
 type RestHead = Pick<PartMeasure, 'multiRest'>;
@@ -54,29 +55,54 @@ function restCoverage(globalMeasures: readonly GlobalMeasure[], part: Part): Res
 	});
 }
 
+/** 兩小節之間有演奏者必須看到的標記，數小節休止不能跨過。 */
+const hasMarkBetween = (previous: GlobalMeasure, next: GlobalMeasure): boolean =>
+	previous.barRight !== 'normal' ||
+	next.barLeft !== 'normal' ||
+	next.key !== previous.key ||
+	next.time[0] !== previous.time[0] ||
+	next.time[1] !== previous.time[1] ||
+	next.tempo !== null ||
+	next.section !== null ||
+	next.volta !== null;
+
 /** 分譜的一欄：一個小節，或所有分部共同的數小節休止。 */
 export interface MeasureColumn {
+	/** 該欄的第一小節；右側小節線取自該欄的最後一小節。 */
 	globalMeasure: GlobalMeasure;
 	/** 各分部的小節，順序與傳入的分部相同。 */
 	measures: PartMeasure[];
 }
 
 /**
- * 對齊兩個分部的小節。只有兩行都休止時才保留數小節休止，其餘逐小節展開。
+ * 將一起顯示的分部排成欄。所有分部都休止時才保留數小節休止，其餘逐小節展開。
  *
- * 休止長度不同時，在任一行開始或結束休止的地方分段；手動換行與換頁處也分段。
+ * 休止長度不同時，在任一行開始或結束休止的地方分段；全曲標記改變處也分段，只影響顯示，不改存檔。
+ *
+ * @param forDisplay 手動換行、換頁與簡譜調性改變處也分段；匯出時不需要
  */
 export function measureColumns(
 	globalMeasures: readonly GlobalMeasure[],
 	parts: readonly Part[],
+	forDisplay = true,
 ): MeasureColumn[] {
 	const rows = parts.map((part) => restCoverage(globalMeasures, part));
 	const at = (i: number): RestCoverage[] => rows.map((row) => row[i]!);
 	const canMerge = (i: number): boolean =>
 		at(i).some((c) => c.covered) && at(i).every((c) => c.covered || isSilent(c.measure));
-	const breaksBefore = (i: number): boolean =>
-		at(i).some((c) => c.starts || c.measure.manualBreak === true || c.measure.pageBreak === true) ||
-		at(i - 1).some((c) => c.ends);
+	const jianpuKeyAt = (part: Part, { no, key }: GlobalMeasure): number => resolveJianpuKey(part, no, key);
+	const breaksDisplay = (previous: GlobalMeasure, next: GlobalMeasure, i: number): boolean =>
+		at(i).some((c) => c.measure.manualBreak === true || c.measure.pageBreak === true) ||
+		parts.some((part) => jianpuKeyAt(part, previous) !== jianpuKeyAt(part, next));
+	const breaksBefore = (i: number): boolean => {
+		const [previous, next] = [globalMeasures[i - 1]!, globalMeasures[i]!];
+		return (
+			at(i).some((c) => c.starts) ||
+			at(i - 1).some((c) => c.ends) ||
+			hasMarkBetween(previous, next) ||
+			(forDisplay && breaksDisplay(previous, next, i))
+		);
+	};
 
 	const out: MeasureColumn[] = [];
 	for (let i = 0; i < globalMeasures.length;) {
@@ -84,7 +110,10 @@ export function measureColumns(
 		if (canMerge(i)) while (end < globalMeasures.length && canMerge(end) && !breaksBefore(end)) end += 1;
 		const span = end - i;
 		out.push({
-			globalMeasure: globalMeasures[i]!,
+			globalMeasure:
+				span > 1
+					? { ...globalMeasures[i]!, barRight: globalMeasures[end - 1]!.barRight }
+					: globalMeasures[i]!,
 			measures: at(i).map(({ measure, covered }) => {
 				if (span > 1) return { ...measure, multiRest: span };
 				return covered ? { ...measure, multiRest: null, voices: [{ events: [] }] } : measure;

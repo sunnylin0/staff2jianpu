@@ -57,7 +57,8 @@ import {
 	renderScorePagesSvg,
 	type CrowdedLine,
 } from './jianpu';
-import { partViewIndices } from './grand-staff';
+import { partViewIndices, partViewColumns } from './grand-staff';
+import { restLength } from './multi-rest';
 import { moveLineStarts, toggleLineStart } from './line-starts';
 import { reflowClip } from './note-reflow';
 import {
@@ -1456,10 +1457,21 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		emit(['contextMenu']);
 	}
 
+	/** 小節所在欄的最後一小節；分譜中合併的數小節休止，右側小節線屬於最後一小節。 */
+	function columnEndNo(proj: JianpuProject, partIdx: number, measureNo: number): number {
+		if (viewMode === 'score') return measureNo;
+		const column = partViewColumns(proj, partIdx).find((c) => c.globalMeasure.no === measureNo);
+		return measureNo + restLength(column?.measures[0]) - 1;
+	}
+
 	function executeDeleteSelection(): boolean {
 		if (!selection || !project) return false;
 		const sel = selection;
-		const did = mutate((proj) => deleteSelectionCommand(proj, sel));
+		const target =
+			sel.kind === 'barline' && sel.side === 'right'
+				? { ...sel, measureNo: columnEndNo(project, sel.partIdx, sel.measureNo) }
+				: sel;
+		const did = mutate((proj) => deleteSelectionCommand(proj, target));
 		if (!did) return false;
 		selection = clampSelectionAfterDelete(project, sel);
 		recomputePagesAndIssues();
@@ -1610,7 +1622,9 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 					mutate((proj) =>
 						action.side === 'left'
 							? setMeasureSkeletonCommand(proj, mNo, { barLeft: action.kind })
-							: setMeasureSkeletonCommand(proj, mNo, { barRight: action.kind }),
+							: setMeasureSkeletonCommand(proj, columnEndNo(proj, contextPartIdx, mNo), {
+									barRight: action.kind,
+								}),
 					),
 				);
 			}
@@ -1763,7 +1777,13 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			return { handled: true, mutated: mutate((proj) => insertNoteAfterCommand(proj, sel)) };
 		}
 		if ((key === 'ArrowLeft' || key === 'ArrowRight') && !altKey) {
-			const next = moveNoteSelection(project, sel, key === 'ArrowLeft' ? -1 : 1, shiftKey);
+			const next = moveNoteSelection(
+				project,
+				sel,
+				key === 'ArrowLeft' ? -1 : 1,
+				shiftKey,
+				viewMode === 'score',
+			);
 			if (next) {
 				selection = next;
 				syncPlayStartFromSelection(next);

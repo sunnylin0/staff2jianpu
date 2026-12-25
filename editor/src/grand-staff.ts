@@ -1,4 +1,5 @@
 /** 大譜表：兩個相鄰分部的分組規則，以及分譜的檢視範圍。 */
+import { measureColumns, type MeasureColumn } from './multi-rest';
 import { resolveClef } from './theory';
 import type { JianpuProject, Part } from './types';
 
@@ -9,6 +10,13 @@ export function partViewIndices(project: JianpuProject, partIdx: number): number
 	const members = project.parts.flatMap((part, idx) => (part.grandStaffId === id ? [idx] : []));
 	return members.length === 2 && members[1] === members[0]! + 1 ? members : [partIdx];
 }
+
+/** 分譜顯示的各欄；合併的數小節休止為一欄。 */
+export const partViewColumns = (project: JianpuProject, partIdx: number): MeasureColumn[] =>
+	measureColumns(
+		project.global.measures,
+		partViewIndices(project, partIdx).map((idx) => project.parts[idx]!),
+	);
 
 /** 分譜的名稱；大譜表列出兩個分部，同名時只寫一次。 */
 export function partViewName(parts: readonly Part[]): string {
