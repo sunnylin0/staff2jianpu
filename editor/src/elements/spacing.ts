@@ -103,6 +103,9 @@ const SIDE_BEARING_OVERLAP = 1.5;
 /** 不同聲部相鄰拍點之間，每個四分音符的理想距離權重；取延長線的權重，不超過單一聲部自然的間距。 */
 const CROSS_VOICE_WEIGHT_PER_TICK = 14 / 192;
 
+/** 不同聲部相鄰拍點之間的最小距離（預設字級），再窄也看得出先後（紙上約 0.9 mm）。 */
+const CROSS_VOICE_MIN_GAP = 2.5;
+
 const ONSET_TOLERANCE = 0.01;
 
 /** 兩個拍點之間的距離限制：`max(fixed + weight × 單位寬, min)`。 */
@@ -203,6 +206,7 @@ function addCrossVoiceRules(
 	voices: ReadonlyArray<readonly BeatElement[]>,
 	columns: BeatColumn[],
 	columnOf: ReadonlyMap<BeatElement, number>,
+	{ noteScale }: SpacingScale,
 ): void {
 	// 同一聲部的前後音即使隔著前倚音，距離也已由該聲部決定
 	const linked = new Set<string>();
@@ -215,7 +219,12 @@ function addCrossVoiceRules(
 		if (column.elements[0]!.isLeading) return;
 		if (prev >= 0 && !linked.has(`${prev}-${i}`)) {
 			const ticks = column.onset - columns[prev]!.onset;
-			column.rules.push({ from: prev, fixed: 0, weight: ticks * CROSS_VOICE_WEIGHT_PER_TICK, min: 0 });
+			column.rules.push({
+				from: prev,
+				fixed: 0,
+				weight: ticks * CROSS_VOICE_WEIGHT_PER_TICK,
+				min: CROSS_VOICE_MIN_GAP * noteScale,
+			});
 		}
 		prev = i;
 	});
@@ -234,7 +243,7 @@ function createBeatSolver(
 	const columns = mergeColumns(voices);
 	const columnOf = new Map(columns.flatMap((column, i) => column.elements.map((el) => [el, i] as const)));
 	const endRules = voices.flatMap((voice) => addVoiceRules(voice, columns, columnOf, scale));
-	addCrossVoiceRules(voices, columns, columnOf);
+	addCrossVoiceRules(voices, columns, columnOf, scale);
 
 	const farthest = (rules: DistanceRule[], xs: number[], unit: number): number =>
 		Math.max(
