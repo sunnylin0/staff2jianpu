@@ -443,6 +443,14 @@ button:hover {
   filter: drop-shadow(0 0 3px rgba(9, 105, 218, 0.6));
 }
 
+.page-sheet svg .selectable.is-selected > .staff-hit {
+  fill: rgba(9, 105, 218, 0.28);
+}
+
+.page-sheet svg .selectable.is-playing > .staff-hit {
+  fill: rgba(217, 119, 6, 0.32);
+}
+
 .page-sheet svg .selectable.is-playing {
   outline: 2.5px solid #d97706;
   outline-offset: 2px;

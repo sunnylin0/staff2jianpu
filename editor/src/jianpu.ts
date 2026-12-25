@@ -35,6 +35,7 @@ import {
 	type PlacedStaffArc,
 	type StaffArc,
 } from './elements/staff-arcs';
+import { layoutStaffHits, type StaffHit } from './elements/staff-hits';
 import { placeStaffMarks, type PlacedStaffMarks, type StaffMarkInput } from './elements/staff-marks';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
 import {
@@ -43,6 +44,7 @@ import {
 	type MeasureLine,
 	type MeasureWidthFactors,
 } from './measure-widths';
+import { createRestEvent } from './project-builder';
 import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
 import {
 	DEFAULT_ACCIDENTAL_SIZE,
@@ -227,6 +229,8 @@ interface StaffLineGraphic {
 	marks: ReadonlyMap<number, PlacedStaffMarks[]>;
 	/** 連結線與圓滑線；高度相對於最下面一線。 */
 	arcs: PlacedStaffArc[];
+	/** 音符、休止符與倚音的點選範圍；高度相對於最下面一線。 */
+	hits: StaffHit[];
 }
 
 interface PlacedNoteMeta extends BeamMeta {
@@ -670,22 +674,31 @@ function layoutStaffLine(
 	const drawn = builder.drawStaffLine(placed, toLocal(cursorX), showTime);
 	const staffHeight = (drawn.bottomLineY - drawn.topLineY) * scale;
 	const line = { left: geometry.contentX, right: cursorX, staffHeight };
-	const { marks, arcs, extent } = layoutStaffMarks(slots, styles, line, context, placed, (voice, index) => {
-		const { left, right, top, bottom, stem, heads } = drawn.noteExtents[voice]![index]!;
-		const toY = (y: number): number => (y - drawn.bottomLineY) * scale;
-		return {
-			left: staffX + left * scale,
-			right: staffX + right * scale,
-			top: toY(top),
-			bottom: toY(bottom),
-			stem: stem && { x: staffX + stem.x * scale, top: toY(stem.top), bottom: toY(stem.bottom) },
-			heads: heads.map((h) => ({
+	const { marks, arcs, hits, extent } = layoutStaffMarks(
+		slots,
+		styles,
+		line,
+		context,
+		placed,
+		(voice, index) => {
+			const { left, right, top, bottom, stem, heads, graces } = drawn.noteExtents[voice]![index]!;
+			const toY = (y: number): number => (y - drawn.bottomLineY) * scale;
+			const toHead = (h: (typeof heads)[number]): typeof h => ({
 				left: staffX + h.left * scale,
 				right: staffX + h.right * scale,
 				y: toY(h.y),
-			})),
-		};
-	});
+			});
+			return {
+				left: staffX + left * scale,
+				right: staffX + right * scale,
+				top: toY(top),
+				bottom: toY(bottom),
+				stem: stem && { x: staffX + stem.x * scale, top: toY(stem.top), bottom: toY(stem.bottom) },
+				heads: heads.map(toHead),
+				graces: graces.map(toHead),
+			};
+		},
+	);
 	const staff: StaffLineGraphic = {
 		render: (bottomLineY) =>
 			`<g class="staff-line" transform="translate(${staffX.toFixed(2)} ${(bottomLineY - drawn.bottomLineY * scale).toFixed(2)}) scale(${scale.toFixed(4)})">${drawn.content}</g>`,
@@ -694,6 +707,7 @@ function layoutStaffLine(
 		below: Math.max((drawn.height - drawn.bottomLineY) * scale, extent?.bottom ?? 0),
 		marks,
 		arcs,
+		hits,
 	};
 
 	const textHeight = (sizes: number[], gap: number): number =>
@@ -758,9 +772,12 @@ function layoutStaffMarks(
 ): {
 	marks: Map<number, PlacedStaffMarks[]>;
 	arcs: PlacedStaffArc[];
+	hits: StaffHit[];
 	extent: { top: number; bottom: number } | null;
 } {
 	const notes: StaffMarkInput[] = [];
+	/** 沒有內容的小節，點選後可填入第一個音。 */
+	const emptyMeasures: StaffMarkInput[] = [];
 	/** 各聲部目前的音符索引；沒有內容的聲部仍占一個看不見的休止符。 */
 	const cursors: number[] = [];
 	const voiceCount = Math.max(1, ...slots.map((slot) => slot.staff!.measure.voices.length));
@@ -772,13 +789,21 @@ function layoutStaffMarks(
 			if (slot.staff!.measure.isBlank) continue;
 			const glyphs = (slot.voiceElements[v] ?? []).filter(isStaffGlyph).slice(0, count);
 			glyphs.forEach(({ event, eventIndex, x }, i) => {
-				if (!event || eventIndex === undefined) return;
+				if (eventIndex === undefined) return;
 				const box = boxOf(v, start + i);
+				const measureNo = slot.globalMeasure.no;
+				if (!event) {
+					if (v === 0) {
+						const placeholder = createRestEvent('1');
+						emptyMeasures.push({ event: placeholder, eventIndex, measureNo, voiceIndex: v, centerX: x, box });
+					}
+					return;
+				}
 				// 音符的左右寬可能不對稱，中心以拍點為準
 				const centerX = isFullMeasureRest(slot.staff!.measure.voices[v]!, slot.staff!.measure.time)
 					? (box.left + box.right) / 2
 					: x;
-				notes.push({ event, eventIndex, measureNo: slot.globalMeasure.no, voiceIndex: v, centerX, box });
+				notes.push({ event, eventIndex, measureNo, voiceIndex: v, centerX, box });
 			});
 		}
 	});
@@ -808,7 +833,13 @@ function layoutStaffMarks(
 		if (list) list.push(mark);
 		else byMeasure.set(mark.measureNo, [mark]);
 	}
-	return { marks: byMeasure, arcs: placedArcs, extent };
+	const voicesByNo = new Map(slots.map((slot) => [slot.globalMeasure.no, slot.partMeasure.voices]));
+	const hits = layoutStaffHits(
+		[...notes, ...emptyMeasures],
+		line.staffHeight / 4,
+		(measureNo, voiceIndex) => voicesByNo.get(measureNo)?.[voiceIndex]?.events ?? [],
+	);
+	return { marks: byMeasure, arcs: placedArcs, hits, extent };
 }
 
 /** 一個小節（總譜為所有分部合併後）的斷行依據。 */
@@ -2385,6 +2416,31 @@ function renderStaffMultiRest(ctx: RenderMeasureSlotContext, count: number): str
 	);
 }
 
+/** 繪製一行可點選的音符範圍；圖形由 abcjs 繪製，這裡只疊上透明矩形。須在弧線之後繪製，音符才不會被弧線的感應範圍蓋住。 */
+function renderStaffHits(
+	{ hits }: StaffLineGraphic,
+	baselineY: number,
+	partIdx: number,
+	selected: EditorSelection | null,
+): string {
+	return hits
+		.map(({ left, right, top, bottom, measureNo, voiceIndex, eventIndex, pitchIndex }) =>
+			wrapSelectableGroup(
+				`<rect class="staff-hit" x="${left.toFixed(1)}" y="${(baselineY + top).toFixed(1)}" width="${(right - left).toFixed(1)}" height="${(bottom - top).toFixed(1)}" fill="transparent" />`,
+				{
+					kind: 'pitch',
+					partIdx,
+					measureNo,
+					voiceIdx: voiceIndex,
+					eventIdx: eventIndex,
+					pitchIdx: pitchIndex,
+				},
+				selected,
+			),
+		)
+		.join('');
+}
+
 /** 繪製一個小節在五線譜上的演奏記號、裝飾記號與指法；位置已於排版時決定。 */
 function renderStaffMarks(ctx: RenderMeasureSlotContext, marks: readonly PlacedStaffMarks[]): string {
 	const { st, baselineY, partIndex, slot, selected } = ctx;
@@ -3158,7 +3214,10 @@ export function renderPartPagesSvg(
 				cursorX += measureWidth;
 			}
 			finishRowTop(rowTop, noteScale);
-			if (line.staff) els.push(renderStaffArcs(line.staff, baselineY, partIndex, selected));
+			if (line.staff) {
+				els.push(renderStaffArcs(line.staff, baselineY, partIndex, selected));
+				els.push(renderStaffHits(line.staff, baselineY, partIndex, selected));
+			}
 
 			const measureNoSvg = renderMeasureNumberSvg({
 				layout: lyCfg,
@@ -3436,7 +3495,10 @@ function renderScorePartRow(params: {
 		cursorX += measureWidth;
 	}
 	finishRowTop(rowTop, st.note.size / DEFAULT_NOTE_SIZE);
-	if (line.staff) els.push(renderStaffArcs(line.staff, baselineY, partIndex, selected));
+	if (line.staff) {
+		els.push(renderStaffArcs(line.staff, baselineY, partIndex, selected));
+		els.push(renderStaffHits(line.staff, baselineY, partIndex, selected));
+	}
 
 	if (rIdx === 0) {
 		const measureNoSvg = renderMeasureNumberSvg({

@@ -413,6 +413,8 @@ async function main() {
 				el.value = '${value}';
 				el.dispatchEvent(new Event('change'));
 			})()`);
+		const mouse = (type, x, y) =>
+			client.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: 1, clickCount: 1 });
 		await changeSelect('view-mode-select', 'part');
 		await changeSelect('notation-select', 'staff');
 		await waitUntil(
@@ -466,6 +468,58 @@ async function main() {
 		if (undone !== 'jianpu:0' || !/^staff:[1-9]/.test(redone)) {
 			throw new Error(`記譜方式的復原或重做異常：${undone}、${redone}`);
 		}
+		// 五線譜點選編輯：每個音的中心都點得到自己；以真實滑鼠與鍵盤移動一個音級並復原
+		const blocked = await client.eval(`(() => {
+			const hits = [...document.querySelectorAll('#canvas .staff-hit')];
+			const missed = hits.filter((rect) => {
+				rect.scrollIntoView({ block: 'center' });
+				const r = rect.getBoundingClientRect();
+				const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				return el?.closest('.selectable') !== rect.parentElement;
+			});
+			return { total: hits.length, missed: missed.length };
+		})()`);
+		if (blocked.total === 0 || blocked.missed > 0) {
+			throw new Error(`五線譜音符點選範圍被遮住：${JSON.stringify(blocked)}`);
+		}
+		const firstNote = () =>
+			client.eval(`(() => {
+				const head = document.querySelector('#canvas .staff-line .abcjs-notehead');
+				head.scrollIntoView({ block: 'center' });
+				const r = head.getBoundingClientRect();
+				const selected = [...document.querySelectorAll('#canvas .selectable.is-selected')];
+				return {
+					x: r.left + r.width / 2,
+					y: r.top + r.height / 2,
+					svgY: r.top - head.ownerSVGElement.getBoundingClientRect().top,
+					height: r.height,
+					selected: selected.map((el) => el.dataset.selectType).join(),
+				};
+			})()`);
+		const pressKey = async (key) => {
+			await client.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key });
+			await client.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key });
+		};
+		const noteBefore = await firstNote();
+		await mouse('mousePressed', noteBefore.x, noteBefore.y);
+		await mouse('mouseReleased', noteBefore.x, noteBefore.y);
+		const noteClicked = await firstNote();
+		await pressKey('ArrowUp');
+		const noteUp = await firstNote();
+		const stepRatio = (noteBefore.svgY - noteUp.svgY) / noteBefore.height;
+		await client.eval("document.getElementById('undo-btn').click()");
+		const noteUndone = await firstNote();
+		if (
+			noteClicked.selected !== 'pitch' ||
+			noteUp.selected !== 'pitch' ||
+			!(stepRatio > 0.3 && stepRatio < 0.7) ||
+			Math.abs(noteUndone.svgY - noteBefore.svgY) > 0.1
+		) {
+			throw new Error(
+				`五線譜點選編輯異常：${JSON.stringify({ noteBefore, noteClicked, noteUp, noteUndone })}`,
+			);
+		}
+
 		// 總譜混排：五線譜音符頭與簡譜數字的實際圖形中心都要落在共用拍點上
 		await changeSelect('view-mode-select', 'score');
 		const mixedScore = await client.eval(`(() => {
@@ -595,8 +649,6 @@ async function main() {
 				: { error: '設定後未繪出和弦名稱' };
 		})()`);
 		if (chordSetup.error) throw new Error(chordSetup.error);
-		const mouse = (type, x, y) =>
-			client.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: 1, clickCount: 1 });
 		const markBox = (selector) =>
 			client.eval(`(() => {
 				const el = document.querySelector('#canvas ${selector}');

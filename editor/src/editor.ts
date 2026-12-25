@@ -4,7 +4,9 @@ import { clampBarlineShift, mergeFactors, shiftedFactors, type InnerBarline } fr
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
 import {
+	STEPS,
 	jianpuToCanonicalPitch,
+	keyAlter,
 	pitchToJianpu,
 	removePartJianpuKeySegment,
 	resolveJianpuKey,
@@ -16,6 +18,7 @@ import type {
 	Notation,
 	BarLineLeft,
 	BarLineRight,
+	CanonicalPitch,
 	DurationValue,
 	GlobalMeasure,
 	JianpuKeySegment,
@@ -391,11 +394,11 @@ export function setPitchDegreeCommand(project: JianpuProject, sel: EditorSelecti
 	return true;
 }
 
-/** 加減所選單音或整顆和弦／多選音符的高低八度（+1 升八度、-1 降八度）。 */
-export function shiftOctaveCommand(
+/** 逐一修改所選單音，或整顆和弦、多選音符的每個音；`change` 回傳是否有變更。 */
+function changeSelectedPitches(
 	project: JianpuProject,
 	sel: EditorSelection,
-	deltaOctave: 1 | -1,
+	change: (pitch: CanonicalPitch, gm: GlobalMeasure) => boolean,
 ): boolean {
 	if (sel.kind !== 'pitch') return false;
 	const ctx = getTargetEvent(project, sel);
@@ -410,15 +413,38 @@ export function shiftOctaveCommand(
 				? ev.pitches
 				: [ev.pitches[sel.pitchIdx] ?? ev.pitches[0]!];
 		for (const p of targets) {
-			if (!p) continue;
-			const nextOct = Math.max(1, Math.min(8, p.octave + deltaOctave));
-			if (nextOct !== p.octave) {
-				p.octave = nextOct;
-				changed = true;
-			}
+			if (p && change(p, ctx.gm)) changed = true;
 		}
 	}
 	return changed;
+}
+
+/** 加減所選單音或整顆和弦／多選音符的高低八度（+1 升八度、-1 降八度）。 */
+export function shiftOctaveCommand(
+	project: JianpuProject,
+	sel: EditorSelection,
+	deltaOctave: 1 | -1,
+): boolean {
+	return changeSelectedPitches(project, sel, (p) => {
+		const nextOct = Math.max(1, Math.min(8, p.octave + deltaOctave));
+		if (nextOct === p.octave) return false;
+		p.octave = nextOct;
+		return true;
+	});
+}
+
+/** 將所選的音上移或下移一個音級，升降依該小節的原譜調號；超出可用音域時不動。 */
+export function shiftStepCommand(project: JianpuProject, sel: EditorSelection, delta: 1 | -1): boolean {
+	return changeSelectedPitches(project, sel, (p, gm) => {
+		const diatonic = p.octave * 7 + STEPS.indexOf(p.step) + delta;
+		const octave = Math.floor(diatonic / 7);
+		if (octave < 1 || octave > 8) return false;
+		const letter = diatonic - octave * 7;
+		p.step = STEPS[letter]!;
+		p.octave = octave;
+		p.alter = keyAlter(gm.key)[letter]!;
+		return true;
+	});
 }
 
 /** 增減選取音符（或範圍內所有音符）時值（dir=+1 加長、-1 縮短）；空小節佔位 0 會自動具象化為休止符。 */

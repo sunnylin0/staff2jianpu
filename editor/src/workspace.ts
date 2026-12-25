@@ -34,6 +34,7 @@ import {
 	setPitchDegreeCommand,
 	setTextContentCommand,
 	shiftOctaveCommand,
+	shiftStepCommand,
 	stepDurationCommand,
 	toggleArticulationCommand,
 	toggleDotCommand,
@@ -1530,10 +1531,10 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			return { handled: true, mutated: false };
 		}
 		if ((key === 'ArrowUp' || key === 'ArrowDown') && !altKey) {
-			return {
-				handled: true,
-				mutated: mutate((proj) => shiftOctaveCommand(proj, sel, key === 'ArrowUp' ? 1 : -1)),
-			};
+			const delta = key === 'ArrowUp' ? 1 : -1;
+			// 五線譜一次移動一個音級，加 Shift 為八度；簡譜一律為八度
+			const command = !shiftKey && isStaffPart(project, sel.partIdx) ? shiftStepCommand : shiftOctaveCommand;
+			return { handled: true, mutated: mutate((proj) => command(proj, sel, delta)) };
 		}
 		if (key === '#' && !altKey) {
 			return { handled: true, mutated: mutate((proj) => setAccidentalCommand(proj, sel, 'sharp')) };

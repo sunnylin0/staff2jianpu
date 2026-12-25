@@ -1850,7 +1850,15 @@ canvas.addEventListener('click', (e) => {
 		const pageH = metrics?.pageH ?? 842;
 		const svgX = metrics ? (e.clientX - metrics.rect.left) * metrics.scaleX : pageW * 0.5;
 		const svgY = metrics ? (e.clientY - metrics.rect.top) * metrics.scaleY : pageH * 0.5;
-		const measureGroup = target?.closest('.measure-group[data-measure-no]');
+		// 五線譜的音符疊在小節之外，改由小節號找回同一列的小節
+		const measureNoAttr = target?.closest('[data-measure-no]')?.getAttribute('data-measure-no');
+		const measureGroup =
+			target?.closest('.measure-group[data-measure-no]') ??
+			(measureNoAttr
+				? target
+						?.closest('.score-part-row, svg')
+						?.querySelector(`.measure-group[data-measure-no="${measureNoAttr}"]`)
+				: null);
 		const mNo = measureGroup ? parseFiniteIntAttr(measureGroup, 'data-measure-no') : null;
 		const hitRect = measureGroup?.querySelector('rect');
 		const at0X = hitRect ? Number(hitRect.getAttribute('data-at0-x')) : Number.NaN;

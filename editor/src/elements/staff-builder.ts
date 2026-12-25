@@ -7,6 +7,7 @@
 import Parse, { type ParsedElement } from 'abcjs/src/parse/abc_parse.js';
 import AbstractEngraver, {
 	type AbcAbsoluteElement,
+	type AbcRelativeElement,
 	type AbcStaffGroup,
 	type AbcTriplet,
 	type AbcVoiceElement,
@@ -152,6 +153,12 @@ function applySoloStems(voice: ParsedElement[], soloMeasures: readonly boolean[]
 	}
 }
 
+interface HeadBox {
+	left: number;
+	right: number;
+	y: number;
+}
+
 /** 音符或休止符的範圍，座標為 abcjs 原尺寸。 */
 export interface StaffNoteExtent {
 	left: number;
@@ -161,7 +168,9 @@ export interface StaffNoteExtent {
 	/** 音符頭以外的符桿區段；沒有符桿時為 `null`。 */
 	stem: { x: number; top: number; bottom: number } | null;
 	/** 各音符頭的左右緣與中心高度，由低音到高音；休止符為空陣列。 */
-	heads: Array<{ left: number; right: number; y: number }>;
+	heads: HeadBox[];
+	/** 主音左側的倚音音符頭，由左到右。 */
+	graces: HeadBox[];
 }
 
 /** 連音數字的高度與左右寬度，單位分別為音級與像素。 */
@@ -209,18 +218,15 @@ function noteExtents(voice: AbcVoiceElement, yOf: (pitch: number) => number): St
 			const right = x + el.w;
 			const spans = triplets.filter((t) => t.left < right && t.right > left);
 			const stem = stemSpan(el);
+			const toBox = (h: AbcRelativeElement): HeadBox => ({ left: h.x, right: h.x + h.w, y: yOf(h.pitch) });
 			return {
 				left,
 				right,
 				top: yOf(Math.max(el.top ?? 0, ...spans.map((t) => t.high))),
 				bottom: yOf(Math.min(el.bottom ?? 0, ...spans.map((t) => t.low))),
 				stem: stem && { x: stem.x, top: yOf(stem.high), bottom: yOf(stem.low) },
-				heads:
-					el.type === 'note'
-						? [...el.heads]
-								.sort((a, b) => a.pitch - b.pitch)
-								.map((h) => ({ left: h.x, right: h.x + h.w, y: yOf(h.pitch) }))
-						: [],
+				heads: el.type === 'note' ? [...el.heads].sort((a, b) => a.pitch - b.pitch).map(toBox) : [],
+				graces: el.children.filter((c) => c.c?.startsWith('noteheads') && !el.heads.includes(c)).map(toBox),
 			};
 		});
 }

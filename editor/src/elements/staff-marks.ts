@@ -9,6 +9,8 @@ export interface StaffNoteBox extends MarkBox {
 	stem: { x: number; top: number; bottom: number } | null;
 	/** 各音符頭，由低音到高音；休止符為空陣列。 */
 	heads: ReadonlyArray<{ left: number; right: number; y: number }>;
+	/** 主音左側的倚音音符頭，由左到右。 */
+	graces: ReadonlyArray<{ left: number; right: number; y: number }>;
 }
 
 export interface StaffMarkInput {

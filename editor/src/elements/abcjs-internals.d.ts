@@ -31,6 +31,8 @@ declare module 'abcjs/src/write/creation/abstract-engraver.js' {
 		w: number;
 		x: number;
 		type: string;
+		/** 字符名稱；符桿等沒有。 */
+		c?: string | null;
 		pitch: number;
 		/** 符桿另一端的音級；其他圖形沒有。 */
 		pitch2?: number;
