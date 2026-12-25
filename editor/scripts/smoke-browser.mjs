@@ -1200,8 +1200,8 @@ async function main() {
 			}
 		}
 
-		// 4b. 內建範例皆可從選單開啟
-		for (const label of ['小星星', '測試一', '測試二']) {
+		// 4b. 內建範例皆可從選單開啟；後續檢查會拖動和弦名稱，最後開啟測試二
+		for (const label of ['小星星', '測試一', '測試三', '測試四', '測試二']) {
 			await client.eval(`(() => {
 				const sel = document.getElementById('sample-select');
 				sel.value = [...sel.options].find((o) => o.textContent === '${label}').value;

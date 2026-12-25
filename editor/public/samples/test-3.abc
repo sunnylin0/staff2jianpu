@@ -1,0 +1,11 @@
+X:1
+T:測試三：數小節休止
+C:測試範例
+M:4/4
+L:1/4
+Q:1/4=96
+V:1 name="笛子"
+V:2 name="二胡"
+K:C
+[V:1] C D E F | Z3 | G A B c | c B A G |]
+[V:2] E F G A | A G F E | c c c c | d d d d | e e e e | f f f f |]

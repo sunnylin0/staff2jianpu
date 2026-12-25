@@ -50,6 +50,20 @@ describe('內建範例', () => {
 			).toBe(true);
 		}
 	});
+
+	it('數小節休止、和弦與連結線的範例保留原內容', async () => {
+		const rests = await loadSample('test-3.abc');
+		expect(rests.global.measures).toHaveLength(6);
+		expect(rests.parts.map((p) => p.name)).toEqual(['笛子', '二胡']);
+		expect(rests.parts[0]!.measures.find((m) => m.multiRest)).toMatchObject({ no: 2, multiRest: 3 });
+
+		const chords = await loadSample('test-4.abc');
+		expect(chords.global.measures).toHaveLength(4);
+		expect(beatIssues(chords)).toEqual([]);
+		const events = chords.parts[0]!.measures.flatMap((m) => m.voices[0]!.events);
+		expect(events.map((e) => e.pitches.length)).toEqual([3, 1, 1, 1, 3, 3, 3, 3]);
+		expect(events.map((e) => e.tieStart)).toEqual([false, false, true, false, false, true, false, false]);
+	});
 });
 
 describe('ABC 換行處的變更', () => {
