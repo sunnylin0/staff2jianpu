@@ -81,6 +81,8 @@ interface ParsedElem {
 	startEnding?: string;
 	/** 由換行處的譜表調號補上，未變更時不視為轉調。 */
 	fromLineStart?: boolean;
+	/** 在 ABC 原文中的位置。 */
+	startChar?: number;
 }
 
 interface ParsedStaff {
@@ -511,6 +513,108 @@ function mergeVoices(voices: MeasureAccum[][], globalMeasures: GlobalMeasure[]):
 	return measures.filter((measure) => measure.voices.length > 0);
 }
 
+/** 由 ABC 原文判斷各段音樂屬於哪個 `V:`；一個 `V:` 可能是整個分部，也可能是分部裡的一個聲部。 */
+interface VoiceLocator {
+	/** `V:` 的先後：依 `%%score` 或 `%%staves`，沒有時依出現的順序。 */
+	order: string[];
+	/** 該位置所屬的 `V:`；前面沒有任何 `V:` 時為第一個。 */
+	voiceAt(position: number): string;
+}
+
+/** 讀取第一首曲子的 `V:`；註解、引號內的文字與其他欄位不算，與 abcjs 的規則一致。 */
+function locateVoices(abcText: string): VoiceLocator {
+	const marks: Array<{ position: number; id: string }> = [];
+	let scoreIds: string[] = [];
+	const firstX = abcText.search(/^X:/m);
+	const nextTune = abcText.indexOf('\nX:', Math.max(0, firstX));
+	let lineStart = 0;
+	for (const line of abcText.slice(0, nextTune < 0 ? undefined : nextTune).split('\n')) {
+		const score = /^%%(?:score|staves)\s+(.*)$/.exec(line)?.[1];
+		if (score) scoreIds = score.match(/[^\s(){}[\]|*]+/g) ?? [];
+		// 以空白取代不算的文字，保持位置不變
+		const text = line.replace(/%.*$/, '').replace(/"[^"]*"/g, (quoted) => ' '.repeat(quoted.length));
+		const field = /^\s*V:\s*(\S+)/.exec(text)?.[1];
+		if (field) marks.push({ position: lineStart, id: field });
+		else if (!/^\s*[A-Za-z]:/.test(text)) {
+			for (const inline of text.matchAll(/\[V:\s*([^\s\]]+)/g)) {
+				marks.push({ position: lineStart + inline.index, id: inline[1]! });
+			}
+		}
+		lineStart += line.length + 1;
+	}
+	const order = [...new Set([...scoreIds, ...marks.map(({ id }) => id)])];
+	return {
+		order,
+		voiceAt: (position) => marks.filter((mark) => mark.position <= position).at(-1)?.id ?? order[0] ?? '',
+	};
+}
+
+/** 一行譜表在整首曲子的內容。 */
+interface StaffBucket {
+	name: string;
+	/** 譜表的第一個 `V:`，用來排列分部的先後。 */
+	firstVoice: string;
+	clef: string;
+	brace: ParsedStaff['brace'];
+	initKey: number;
+	initTime: [number, number];
+	voices: ParsedElem[][];
+}
+
+/**
+ * 將 abcjs 逐行的譜表接成整首曲子的譜表。
+ *
+ * abcjs 會拿掉某一行沒有內容的譜表，後面的往前遞補，因此依原文的 `V:` 認譜表，不依順序。
+ */
+function collectStaves(tune: ParsedTune, abcText: string): StaffBucket[] {
+	const { order, voiceAt } = locateVoices(abcText);
+	const voiceOf = (elems: ParsedElem[]): string | undefined => {
+		const music = elems.find((el) => el.el_type === 'note' || el.el_type === 'bar');
+		return music?.startChar === undefined ? undefined : voiceAt(music.startChar);
+	};
+	const staffLines = (tune.lines ?? []).map((line) =>
+		(line.staff ?? []).map((staff) => ({
+			staff,
+			ids: (staff.voices ?? []).map(voiceOf).filter((id) => id !== undefined),
+		})),
+	);
+	// 有宣告但整首都沒有音樂的 `V:`，依序對應沒有內容的譜表
+	const played = new Set(staffLines.flat().flatMap(({ ids }) => ids));
+	const silent = order.filter((id) => !played.has(id));
+
+	const buckets: StaffBucket[] = [];
+	const bucketOfVoice = new Map<string, StaffBucket>();
+	for (const { staff, ids } of staffLines.flat()) {
+		if (ids.length === 0) {
+			const id = silent.shift();
+			if (id === undefined) continue;
+			ids.push(id);
+		}
+		let bucket = ids.map((id) => bucketOfVoice.get(id)).find(Boolean);
+		// abcjs 把換行處的調號與拍號變更放在譜表上，不在聲部元素裡
+		const lineStart: ParsedElem[] = [];
+		if (bucket && staff.key) lineStart.push({ ...staff.key, el_type: 'key', fromLineStart: true });
+		if (bucket && staff.meter) lineStart.push({ ...staff.meter, el_type: 'meter' });
+		if (!bucket) {
+			bucket = {
+				name: (staff.title?.[0] ?? '').trim(),
+				firstVoice: ids[0]!,
+				clef: staff.clef?.type ?? 'treble',
+				brace: staff.brace,
+				initKey: keySigToFifths(staff.key),
+				initTime: meterToTime(staff.meter),
+				voices: [],
+			};
+			buckets.push(bucket);
+		}
+		for (const id of ids) bucketOfVoice.set(id, bucket);
+		for (const [vIdx, elems] of (staff.voices ?? []).entries()) {
+			(bucket.voices[vIdx] ??= []).push(...lineStart, ...elems);
+		}
+	}
+	return buckets.sort((a, b) => order.indexOf(a.firstVoice) - order.indexOf(b.firstVoice));
+}
+
 /**
  * 將 ABC 記譜文字透過 `abcjs.parseOnly` 匯入並轉換為 `JianpuProject`。
  * 匯入前會自動略過 `%%jianpu` 等顯示指令，並還原原譜音高、多聲部／多分部結構與歌詞。
@@ -524,43 +628,7 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 		throw new Error('ABC 檔案內容無法解析（找不到有效的 X: 曲目）');
 	}
 
-	const staffBuckets: Array<{
-		name: string;
-		clef: string;
-		brace: ParsedStaff['brace'];
-		initKey: number;
-		initTime: [number, number];
-		voices: ParsedElem[][];
-	}> = [];
-
-	for (const line of tune.lines ?? []) {
-		const staves = line.staff ?? [];
-		for (let sIdx = 0; sIdx < staves.length; sIdx++) {
-			const st = staves[sIdx]!;
-			let bucket = staffBuckets[sIdx];
-			// abcjs 把換行處的調號與拍號變更放在譜表上，不在聲部元素裡
-			const lineStart: ParsedElem[] = [];
-			if (bucket && st.key) lineStart.push({ ...st.key, el_type: 'key', fromLineStart: true });
-			if (bucket && st.meter) lineStart.push({ ...st.meter, el_type: 'meter' });
-			if (!bucket) {
-				bucket = {
-					name: (st.title?.[0] ?? '').trim() || `Part ${sIdx + 1}`,
-					clef: st.clef?.type ?? 'treble',
-					brace: st.brace,
-					initKey: keySigToFifths(st.key),
-					initTime: meterToTime(st.meter),
-					voices: [],
-				};
-				staffBuckets[sIdx] = bucket;
-			}
-			const stVoices = st.voices ?? [];
-			for (let vIdx = 0; vIdx < stVoices.length; vIdx++) {
-				if (!bucket.voices[vIdx]) bucket.voices[vIdx] = [];
-				bucket.voices[vIdx]!.push(...lineStart, ...stVoices[vIdx]!);
-			}
-		}
-	}
-
+	const staffBuckets = collectStaves(tune, cleaned);
 	if (staffBuckets.length === 0) {
 		throw new Error('ABC 檔案未包含任何音符或譜表');
 	}
@@ -629,7 +697,7 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 		const clef = abcClefToClef(pt.bucket.clef);
 		return createPart({
 			id: `part-${pIdx + 1}`,
-			name: pt.bucket.name,
+			name: pt.bucket.name || `Part ${pIdx + 1}`,
 			octaveBase: clef === 'bass' ? 'C3' : 'C4',
 			clef,
 			measures,

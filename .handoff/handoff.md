@@ -10,7 +10,7 @@
 
 ### A. ABC、MusicXML 匯出入錯誤
 
-完整說明見[格式對照表](../docs/format-support.md)的「已知問題」。2026-12-26 已全部實測重現，並拆成 9 張 ticket，互不阻擋，建議照編號做；驗收條件以 ticket 為準。
+完整說明見[格式對照表](../docs/format-support.md)的「已知問題」。2026-12-26 已全部實測重現，並拆成 ticket，互不阻擋；10、11 是做 02 時發現的，優先處理，其餘建議照編號做；驗收條件以 ticket 為準。
 
 - [x] [01](../.scratch/abc-musicxml-round-trip-fixes/issues/01-abc-staccato-and-dotted-tempo.md)：ABC 斷奏與附點速度改用標準寫法。
 - [x] [02](../.scratch/abc-musicxml-round-trip-fixes/issues/02-abc-whole-measure-rest-import.md)：ABC 的 `Z` 與 `X` 休止正確匯入。
@@ -21,8 +21,10 @@
 - [ ] [07](../.scratch/abc-musicxml-round-trip-fixes/issues/07-musicxml-cross-measure-ties.md)：MusicXML 跨小節的連結線補上結束標記。
 - [ ] [08](../.scratch/abc-musicxml-round-trip-fixes/issues/08-musicxml-nested-slur-numbers.md)：MusicXML 巢狀圓滑線使用不同編號。
 - [ ] [09](../.scratch/abc-musicxml-round-trip-fixes/issues/09-musicxml-volta-endings.md)：MusicXML 跳房補上結束標記。
+- [x] [10](../.scratch/abc-musicxml-round-trip-fixes/issues/10-abc-parts-with-different-line-counts.md)：ABC 各分部行數不同時音符不跑到別的分部。
+- [ ] [11](../.scratch/abc-musicxml-round-trip-fixes/issues/11-abc-whole-rest-after-meter-change.md)：ABC 換拍號後的整小節休止長度正確。
 
-未列入的項目：ABC 歌詞延長線 `_` 與休止符上的歌詞，匯回後會消失。
+未列入的項目：ABC 歌詞延長線 `_` 與休止符上的歌詞，匯回後會消失。另外，第一分部以 `Z2` 以上休止時，只寫在其他分部的拍號、調號變更也會遺失（外來 ABC 才會遇到）。
 
 ### B. 架構檢視的候選
 
