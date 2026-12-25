@@ -1281,6 +1281,11 @@ function wrapBarlineSvg(
 	return wrapSelectableGroup(`${hitRect}${barSvg}`, { kind: 'barline', partIdx, measureNo, side }, selected);
 }
 
+/** 涵蓋一行文字的透明點選範圍；`y` 為文字的基線。 */
+function textHitRect(x: number, y: number, width: number, size: number): string {
+	return `<rect x="${x.toFixed(1)}" y="${(y - size * 0.9).toFixed(1)}" width="${width.toFixed(1)}" height="${(size * 1.1).toFixed(1)}" fill="transparent" />`;
+}
+
 /** 為曲名、編曲、分部名、段落、速度或頁尾等欄位加上可雙擊改字外框標記。 */
 function wrapMetaSvg(
 	innerSvg: string,
@@ -1639,9 +1644,11 @@ function renderMeasureSlotHeader(ctx: RenderMeasureSlotContext, measureNo: numbe
 
 	if (showSectionVolta && slot.globalMeasure.section) {
 		const sectionY = Math.min(baselineY - fontSize - 20 * noteScale, lineY + st.section.size + 2);
+		const sectionWidth = estimateTextWidth(slot.globalMeasure.section, st.section.size);
 		els.push(
 			wrapMetaSvg(
-				`<text x="${(measureX0 + 2).toFixed(1)}" y="${sectionY.toFixed(1)}" ${styleAttrs(st.section)}>${escapeXml(slot.globalMeasure.section)}</text>`,
+				textHitRect(measureX0 + 2, sectionY, sectionWidth, st.section.size) +
+					`<text x="${(measureX0 + 2).toFixed(1)}" y="${sectionY.toFixed(1)}" ${styleAttrs(st.section)}>${escapeXml(slot.globalMeasure.section)}</text>`,
 				partIndex,
 				'section',
 				selected,
@@ -2362,7 +2369,7 @@ function renderChordNames(
 		els.push(
 			wrapSelectableGroup(
 				`<text x="${x.toFixed(1)}" y="${textY.toFixed(1)}" text-anchor="start" ${styleAttrs(st.chordName)}>${text}</text>` +
-					`<rect x="${x.toFixed(1)}" y="${(textY - size * 0.9).toFixed(1)}" width="${width.toFixed(1)}" height="${(size * 1.1).toFixed(1)}" fill="transparent" />`,
+					textHitRect(x, textY, width, size),
 				{ kind: 'chordName', partIdx: partIndex, measureNo, voiceIdx: 0, eventIdx },
 				selected,
 			),
@@ -2421,16 +2428,21 @@ function renderChangeMarks(
 		);
 	const keyY = label ? yAbove(estimateTextWidth(label, size)) : Infinity;
 	if (tempo) {
-		const tempoY = Math.min(yAbove(tempoMarkWidth(tempo, size)), keyY - size - 2.5);
+		const tempoWidth = tempoMarkWidth(tempo, size);
+		const tempoY = Math.min(yAbove(tempoWidth), keyY - size - 2.5);
 		const textAttrs = `font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111"`;
 		const mark = renderTempoMark(tempo, x, tempoY, { textAttrs, size, color: '#111' });
-		els.push(wrapMetaSvg(mark, partIndex, 'tempo', selected, measureNo));
+		const hit = textHitRect(x, tempoY, tempoWidth, size);
+		els.push(wrapMetaSvg(hit + mark, partIndex, 'tempo', selected, measureNo));
 	}
 	if (!label) return;
 	const text = `<text x="${x.toFixed(1)}" y="${keyY.toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111">${escapeXml(label)}</text>`;
 	const canDeleteSeg = measureNo > 1 && part.jianpuKey.some((s) => s.from === measureNo);
+	const hit = textHitRect(x, keyY, estimateTextWidth(label, size), size);
 	els.push(
-		canDeleteSeg ? wrapSelectableGroup(text, { kind: 'key', partIdx: partIndex, measureNo }, selected) : text,
+		canDeleteSeg
+			? wrapSelectableGroup(hit + text, { kind: 'key', partIdx: partIndex, measureNo }, selected)
+			: text,
 	);
 }
 
@@ -2845,13 +2857,16 @@ function renderPageHeader(params: {
 		}
 		if (firstMeasure.tempo) {
 			const prefixWidth = infoPrefix ? estimateTextWidth(infoPrefix, st.info.size) + st.info.size * 0.8 : 0;
+			const { size } = st.info;
+			const tempoX = marginLeft + prefixWidth;
 			els.push(
 				wrapMetaSvg(
-					renderTempoMark(firstMeasure.tempo, marginLeft + prefixWidth, infoY, {
-						textAttrs: styleAttrs(st.info),
-						size: st.info.size,
-						color: svgColor(st.info.color),
-					}),
+					textHitRect(tempoX, infoY, tempoMarkWidth(firstMeasure.tempo, size), size) +
+						renderTempoMark(firstMeasure.tempo, tempoX, infoY, {
+							textAttrs: styleAttrs(st.info),
+							size,
+							color: svgColor(st.info.color),
+						}),
 					partIndexForMeta,
 					'tempo',
 					selected,
