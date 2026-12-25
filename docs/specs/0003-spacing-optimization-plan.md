@@ -270,9 +270,9 @@ interface ProjectLayout {
 
 | 來源 | 現況 | 要做的事 |
 | --- | --- | --- |
-| MusicXML | 有讀取，只用來判斷八度 | 存入 `clef` |
-| ABC | 有讀取，只分低音與否 | 存入 `clef`，補中音譜號 |
-| Encore PDF | 能辨識三種譜號，沒有保存 | 存入 `clef` |
+| MusicXML | 已存入 `clef` | － |
+| ABC | 已存入 `clef`，含中音譜號 | － |
+| Encore PDF | 已存入 `clef` | － |
 | Encore `.enc` | 程式沒有讀取 | 先依音高判斷，格式確認後再補 |
 | MIDI、舊專案檔 | 沒有資訊 | 依音高判斷 |
 

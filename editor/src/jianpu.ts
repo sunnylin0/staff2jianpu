@@ -57,7 +57,7 @@ import {
 import { getStaffBuilder, isStaffPart, type StaffBuilder } from './staff-loader';
 import {
 	eventDurationTicks,
-	inferClef,
+	resolveClef,
 	keyAlter,
 	keySignatureLabel,
 	pitchToJianpu,
@@ -2989,7 +2989,7 @@ function createStaffContext(part: Part, st: ResolvedStyles): StaffContext {
 	if (!builder) throw new Error('五線譜繪圖模組尚未載入');
 	return {
 		builder,
-		clef: part.clef ?? inferClef(part),
+		clef: resolveClef(part),
 		scale: (STAFF_BASE_SCALE * st.staff.size) / DEFAULT_NOTE_SIZE,
 		arcs: collectStaffArcs(part.measures),
 		arcSides: new Map(),

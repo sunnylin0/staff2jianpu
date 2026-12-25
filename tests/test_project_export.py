@@ -88,6 +88,7 @@ def test_star_pdf_to_project_preserves_canonical_pitches():
     assert len(proj['global']['measures']) == 26
     assert proj['global']['measures'][14]['key'] == 2  # 第 15 小節轉 D 大調
     assert [p['name'] for p in proj['parts']] == ['人聲', '鋼琴（上）', '鋼琴（下）']
+    assert [p['clef'] for p in proj['parts']] == ['treble', 'treble', 'bass']
 
     ref = _musicxml_notes(STAR_XML)
     mapping = {'人聲': ('人聲', '1'), '鋼琴（上）': ('鋼琴', '1'), '鋼琴（下）': ('鋼琴', '2')}

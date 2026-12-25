@@ -247,6 +247,8 @@ function loadAbcjs(): ReturnType<typeof importAbcjsModule> {
 	return abcjsPromise;
 }
 
+const CLEF_LABELS: Record<Clef, string> = { treble: '高音譜號', alto: '中音譜號', bass: '低音譜號' };
+
 const workspace = createWorkspace({
 	promptText: (title, initialValue) => window.prompt(title, initialValue),
 	playback: scorePlayer,
@@ -259,7 +261,7 @@ const workspace = createWorkspace({
 			if (!isCurrent()) return null;
 			const abcRes: AbcConversionResult = projectToAbc(project, partIdx);
 			const initKey = project.global.measures[0]?.key ?? 0;
-			const metaPrefix = `${part.name}｜原譜調號：${keySignatureLabel(initKey)}｜${abcRes.clef === 'bass' ? '低音譜號' : '高音譜號'}`;
+			const metaPrefix = `${part.name}｜原譜調號：${keySignatureLabel(initKey)}｜${CLEF_LABELS[abcRes.clef]}`;
 
 			const tunes = abcjs.renderAbc(staffSvgHost, abcRes.abc, {
 				add_classes: true,

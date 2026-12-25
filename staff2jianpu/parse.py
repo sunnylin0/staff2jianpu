@@ -327,7 +327,7 @@ def parse_staff(st, staves, A, T, S, beams, pi, role, part_name, key_by, ts_by, 
                  and x0 < t['x'] < x1 and B - 60 < t['y'] < B + 10]
         if not mh and not rests and not multi:
             continue  # 譜表尾端的提示調號等
-        m = dict(page=pi + 1, sys=B, part=part_name, role=role, x0=x0, x1=x1, key=key, ts=timesig, left=kind0,
+        m = dict(page=pi + 1, sys=B, part=part_name, role=role, clef=st.get('clef'), x0=x0, x1=x1, key=key, ts=timesig, left=kind0,
                  right=edges[i + 1][1] if i + 1 < len(edges) else 'end', events=[], marks=[])
         if kind0 == 'thickthin' and any(abs(d - x0) < 12 for d in dots7b):
             m['left'] = 'repeat_start'
@@ -494,7 +494,7 @@ def parse_staff(st, staves, A, T, S, beams, pi, role, part_name, key_by, ts_by, 
 
 def find_staves(A):
     """找出頁面上的每一行譜表：譜表線字元（=）的 y 是第五線（最下線）。
-    回傳依 y 排序的 [{B, clef_off, x0}]；clef_off 把低音／中音譜號的位置換算成以 E4 為 0 的音階位置。"""
+    回傳依 y 排序的 [{B, clef_off, clef, x0}]；clef 是讀到的譜號（找不到時為 None）；clef_off 把低音／中音譜號的位置換算成以 E4 為 0 的音階位置。"""
     from collections import Counter
     ys = Counter(round(g['y'], 1) for g in A if g['c'] == 0x3d)
     staves = []
@@ -506,7 +506,8 @@ def find_staves(A):
         # 高音譜號第五線＝E4（0）；低音譜號第五線＝G2（−12）；中音譜號第五線＝F3（−6）
         off = {0x26: 0, 0x3f: -12, 0x42: -6}[clef]
         x0 = min(g['x'] for g in A if g['c'] == 0x3d and abs(g['y'] - y) < 1.5)
-        staves.append(dict(B=y, clef_off=off, x0=x0))
+        name = {0x26: 'treble', 0x3f: 'bass', 0x42: 'alto'}[clef] if clefs else None
+        staves.append(dict(B=y, clef_off=off, clef=name, x0=x0))
     return staves
 
 

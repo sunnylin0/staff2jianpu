@@ -9,6 +9,7 @@ import {
 	removePartJianpuKeySegment,
 	resolveJianpuKey,
 	inferClef,
+	resolveClef,
 } from './theory';
 import type {
 	Clef,
@@ -1638,7 +1639,7 @@ export function setPartNotationCommand(
 	if (!part) return false;
 	const notation = change.notation ?? part.notation ?? 'jianpu';
 	let clef = change.clef === 'auto' ? inferClef(part) : (change.clef ?? part.clef);
-	if (notation === 'staff') clef ??= inferClef(part);
+	if (notation === 'staff') clef ??= resolveClef(part);
 	if (notation === (part.notation ?? 'jianpu') && clef === part.clef) return false;
 	part.notation = notation;
 	if (clef) part.clef = clef;

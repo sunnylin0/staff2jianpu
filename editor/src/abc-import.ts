@@ -5,6 +5,7 @@ import type {
 	BarLineLeft,
 	BarLineRight,
 	CanonicalPitch,
+	Clef,
 	GlobalMeasure,
 	JianpuProject,
 	LyricEntry,
@@ -105,6 +106,13 @@ const ABC_ACCIDENTAL_TO_ALTER: Record<string, number> = {
 	flat: -1,
 	dblflat: -2,
 };
+
+/** 將 abcjs 的譜號名稱（如 `treble-8`、`tenor`）歸為三種譜號；打擊與無譜號回傳 `undefined`。 */
+function abcClefToClef(type: string): Clef | undefined {
+	if (type.startsWith('treble')) return 'treble';
+	if (type.startsWith('bass')) return 'bass';
+	return /^(alto|tenor)/.test(type) ? 'alto' : undefined;
+}
 
 function stripJianpuDirectives(abcText: string): string {
 	return abcText
@@ -582,11 +590,12 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 			i += pm.multiRest && pm.multiRest > 1 ? pm.multiRest : 1;
 		}
 
-		const isBass = pt.bucket.clef.startsWith('bass');
+		const clef = abcClefToClef(pt.bucket.clef);
 		return createPart({
 			id: `part-${pIdx + 1}`,
 			name: pt.bucket.name,
-			octaveBase: isBass ? 'C3' : 'C4',
+			octaveBase: clef === 'bass' ? 'C3' : 'C4',
+			clef,
 			measures,
 		});
 	});

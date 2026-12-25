@@ -305,16 +305,18 @@ def measures_to_project(
                 for extra_no in range(no + 1, no + m_rest):
                     part_measures.append(_blank_rest_measure(extra_no, m['ts']))
 
-        parts_out.append(
-            {
-                'id': _slug_part_id(name, idx),
-                'name': name,
-                'octaveBase': 'C4',
-                'octaveShift': 0,
-                'jianpuKey': [{'from': 1, 'mode': 'follow'}],
-                'measures': part_measures,
-            }
-        )
+        part_out: dict[str, Any] = {
+            'id': _slug_part_id(name, idx),
+            'name': name,
+            'octaveBase': 'C4',
+            'octaveShift': 0,
+            'jianpuKey': [{'from': 1, 'mode': 'follow'}],
+            'measures': part_measures,
+        }
+        clef = next((m['clef'] for m in pm if m.get('clef')), None)
+        if clef:
+            part_out['clef'] = clef
+        parts_out.append(part_out)
 
     return {
         'format': 'jianpu-project',

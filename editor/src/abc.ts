@@ -1,6 +1,7 @@
 import { resolveLayout } from './styles';
-import { STEPS, inferClef, keyAlter } from './theory';
+import { STEPS, keyAlter, resolveClef } from './theory';
 import type {
+	Clef,
 	CanonicalPitch,
 	DurationValue,
 	GlobalMeasure,
@@ -27,7 +28,7 @@ export interface AbcConversionResult {
 	abc: string;
 	partIdx: number;
 	partName: string;
-	clef: 'treble' | 'bass';
+	clef: Clef;
 	mappings: AbcEventMapping[];
 	/** 倚音事件（"m:v:e"）對應至緊隨其後的本音事件鍵值，供五線譜同步高亮使用 */
 	graceAliases: Record<string, string>;
@@ -275,7 +276,7 @@ function buildAbcHeader(
 	initKey: number,
 	initTime: [number, number],
 	initTempoStr: string,
-	clef: 'treble' | 'bass',
+	clef: Clef,
 	maxVoices: number,
 ): string {
 	const titleText = part.name ? `${project.meta.title} - ${part.name}` : project.meta.title;
@@ -521,7 +522,7 @@ export function projectToAbc(project: JianpuProject, partIdx: number): AbcConver
 		};
 	}
 
-	const clef = inferClef(part);
+	const clef = resolveClef(part);
 	const firstGm = project.global.measures[0];
 	const initKey = firstGm?.key ?? 0;
 	const initTime: [number, number] = firstGm?.time ?? [4, 4];
@@ -597,7 +598,7 @@ export function projectToFullAbc(project: JianpuProject, options?: AbcExportOpti
 	const barsPerLine = resolveLayout(project.layout).barsPerLine;
 
 	const partPlans = project.parts.map((part, pIdx) => {
-		const clef = inferClef(part);
+		const clef = resolveClef(part);
 		const slots = buildMeasureSlots(project.global.measures, part);
 		let maxVoices = 1;
 		for (const s of slots) {

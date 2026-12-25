@@ -8,6 +8,7 @@ import {
 } from './project-builder';
 import { keyAlter } from './theory';
 import type {
+	Clef,
 	BarLineLeft,
 	BarLineRight,
 	CanonicalPitch,
@@ -195,7 +196,7 @@ const NON_LYRIC_WORDS = new Set([
 	'漸弱',
 ]);
 
-interface GlyphItem {
+export interface GlyphItem {
 	c: number;
 	ch: string;
 	x: number;
@@ -227,6 +228,8 @@ interface StrokeItem {
 interface StaffInfo {
 	B: number;
 	clefOff: number;
+	/** 讀到的譜號；找不到譜號字元時省略。 */
+	clef?: Clef | undefined;
 	x0: number;
 }
 
@@ -266,6 +269,7 @@ interface RawMeasure {
 	sys: number;
 	part: string;
 	role: number;
+	clef?: Clef | undefined;
 	x0: number;
 	x1: number;
 	key: number;
@@ -497,7 +501,7 @@ function readPdfMeta(doc: PdfDocumentExtract): RawScoreMeta {
 	return meta;
 }
 
-function findStaves(A: GlyphItem[]): StaffInfo[] {
+export function findStaves(A: GlyphItem[]): StaffInfo[] {
 	const ys = new Map<number, number>();
 	for (const g of A) {
 		if (g.c === 0x3d) {
@@ -508,6 +512,7 @@ function findStaves(A: GlyphItem[]): StaffInfo[] {
 	const sortedYs = [...ys.entries()].sort((a, b) => a[0] - b[0]);
 	const staves: StaffInfo[] = [];
 	const clefOffsets: Record<number, number> = { 0x26: 0, 0x3f: -12, 0x42: -6 };
+	const clefNames: Record<number, Clef> = { 0x26: 'treble', 0x3f: 'bass', 0x42: 'alto' };
 	for (const [y, n] of sortedYs) {
 		if (n < 3 || (staves.length > 0 && y - staves[staves.length - 1]!.B < 5)) continue;
 		const clefs = A.filter((g) => (g.c === 0x26 || g.c === 0x3f || g.c === 0x42) && Math.abs(g.y - y) < 1.5);
@@ -521,7 +526,12 @@ function findStaves(A: GlyphItem[]): StaffInfo[] {
 		}
 		const eqXs = A.filter((g) => g.c === 0x3d && Math.abs(g.y - y) < 1.5).map((g) => g.x);
 		const x0 = Math.min(...eqXs);
-		staves.push({ B: y, clefOff: clefOffsets[clef] ?? 0, x0 });
+		staves.push({
+			B: y,
+			clefOff: clefOffsets[clef] ?? 0,
+			clef: clefs.length > 0 ? clefNames[clef] : undefined,
+			x0,
+		});
 	}
 	return staves;
 }
@@ -812,6 +822,7 @@ function parseStaff(
 			sys: B,
 			part: partName,
 			role,
+			clef: st.clef,
 			x0,
 			x1,
 			key,
@@ -1624,6 +1635,7 @@ function measuresToProject(measures: RawMeasure[], meta: RawScoreMeta, sourceNam
 		return createPart({
 			id: slugPartId(name, idx, usedPartIds),
 			name,
+			clef: pm.find((m) => m.clef)?.clef,
 			measures: partMeasures,
 		});
 	});

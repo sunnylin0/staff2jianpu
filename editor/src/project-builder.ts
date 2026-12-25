@@ -1,4 +1,5 @@
 import type {
+	Clef,
 	DurationValue,
 	GlobalMeasure,
 	JianpuKeySegment,
@@ -121,6 +122,8 @@ export interface CreatePartOptions {
 	octaveBase?: Part['octaveBase'];
 	octaveShift?: number;
 	jianpuKey?: JianpuKeySegment[];
+	/** 來源檔的譜號；來源沒有時省略，之後依音高判斷。 */
+	clef?: Clef | undefined;
 	measures: PartMeasure[];
 	showInScore?: boolean;
 	showLyricsInScore?: boolean;
@@ -138,6 +141,7 @@ export function createPart(options: CreatePartOptions): Part {
 	};
 	if (options.showInScore !== undefined) part.showInScore = options.showInScore;
 	if (options.showLyricsInScore !== undefined) part.showLyricsInScore = options.showLyricsInScore;
+	if (options.clef) part.clef = options.clef;
 	return part;
 }
 

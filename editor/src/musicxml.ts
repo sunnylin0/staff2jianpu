@@ -8,12 +8,13 @@ import {
 } from './chord-name';
 import { unzipSync } from 'fflate';
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
-import { eventDurationTicks, wholeFractionToDuration } from './theory';
+import { eventDurationTicks, resolveClef, wholeFractionToDuration } from './theory';
 import { childText, decodeXmlBytes, escapeXml, findChild, findChildren, parseXml, type XmlNode } from './xml';
 import type {
 	BarLineLeft,
 	BarLineRight,
 	CanonicalPitch,
+	Clef,
 	DurationValue,
 	GlobalMeasure,
 	JianpuProject,
@@ -28,6 +29,14 @@ type DynamicEntry = PartMeasure['dynamics'][number];
 type TextEntry = PartMeasure['texts'][number];
 
 const EXPORT_DIVISIONS = 960;
+
+/** MusicXML 譜號記號與專案譜號的對照；其他記號（打擊、TAB）不保存。 */
+const SIGN_TO_CLEF: Partial<Record<string, Clef>> = { G: 'treble', C: 'alto', F: 'bass' };
+const CLEF_XML: Record<Clef, string> = {
+	treble: '<sign>G</sign><line>2</line>',
+	alto: '<sign>C</sign><line>3</line>',
+	bass: '<sign>F</sign><line>4</line>',
+};
 
 const MUSICXML_TYPE_TO_DURATION: Record<string, DurationValue> = {
 	whole: '1',
@@ -234,6 +243,8 @@ interface PartState {
 	divisions: number;
 	staves: number;
 	clefs: Map<number, string>;
+	/** 各譜表最先出現的譜號；樂曲中途換譜號不影響它。 */
+	firstClefs: Map<number, string>;
 }
 
 function parseDirectionTempo(dirNode: XmlNode): { beat: string; bpm: number } | null {
@@ -318,7 +329,9 @@ function parseMeasureNode(measureNode: XmlNode, fallbackNo: number, state: PartS
 			for (const clefNode of findChildren(child, 'clef')) {
 				const cNum = Number.parseInt(clefNode.attrib['number'] ?? '1', 10) || 1;
 				const sign = childText(clefNode, 'sign');
-				if (sign) state.clefs.set(cNum, sign);
+				if (!sign) continue;
+				state.clefs.set(cNum, sign);
+				if (!state.firstClefs.has(cNum)) state.firstClefs.set(cNum, sign);
 			}
 			const keyNode = findChild(child, 'key');
 			if (keyNode) {
@@ -627,7 +640,7 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 	const parsedParts = rawPartNodes.map((partNode, pIdx) => {
 		const id = partNode.attrib['id'] || `P${pIdx + 1}`;
 		const baseName = partNames.get(id) ?? id;
-		const state: PartState = { divisions: 1, staves: 1, clefs: new Map() };
+		const state: PartState = { divisions: 1, staves: 1, clefs: new Map(), firstClefs: new Map() };
 		const mNodes = findChildren(partNode, 'measure');
 		const measures = mNodes.map((mNode, mIdx) => parseMeasureNode(mNode, mIdx + 1, state));
 		return { id, baseName, state, measures };
@@ -732,6 +745,7 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 					id: staffCount > 1 ? `${pp.id}-s${staffNum}` : pp.id,
 					name: staffLabel,
 					octaveBase,
+					clef: SIGN_TO_CLEF[pp.state.firstClefs.get(staffNum) ?? ''],
 					measures: partMeasures,
 				}),
 			);
@@ -976,7 +990,6 @@ export function projectToMusicXml(project: JianpuProject): string {
 	project.parts.forEach((part, pIdx) => {
 		const id = `P${pIdx + 1}`;
 		const pmByNo = new Map<number, PartMeasure>(part.measures.map((pm) => [pm.no, pm]));
-		const isBass = part.octaveBase === 'C3' || part.octaveBase === 'C2';
 		lines.push(`  <part id="${id}">`);
 
 		let prevKey: number | null = null;
@@ -1005,11 +1018,7 @@ export function projectToMusicXml(project: JianpuProject): string {
 					prevTime = [gm.time[0], gm.time[1]];
 				}
 				if (mIdx === 0) {
-					lines.push(
-						isBass
-							? '        <clef><sign>F</sign><line>4</line></clef>'
-							: '        <clef><sign>G</sign><line>2</line></clef>',
-					);
+					lines.push(`        <clef>${CLEF_XML[resolveClef(part)]}</clef>`);
 				}
 				if (startMultiRest > 0) {
 					lines.push(

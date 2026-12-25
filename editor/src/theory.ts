@@ -1,4 +1,4 @@
-import type { CanonicalPitch, DurationValue, JianpuKeySegment, NoteEvent, Part } from './types';
+import type { CanonicalPitch, Clef, DurationValue, JianpuKeySegment, NoteEvent, Part } from './types';
 
 export const STEPS: ReadonlyArray<CanonicalPitch['step']> = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 export const STEP_SEMITONES: Record<CanonicalPitch['step'], number> = {
@@ -234,4 +234,9 @@ export function inferClef(part: Part): 'treble' | 'bass' {
 	}
 	if (count === 0) return 'treble';
 	return sum / count < 58 ? 'bass' : 'treble';
+}
+
+/** 取分部的譜號：優先用專案檔所存的譜號，沒有時才依音高判斷。 */
+export function resolveClef(part: Part): Clef {
+	return part.clef ?? inferClef(part);
 }
