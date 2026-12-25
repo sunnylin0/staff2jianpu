@@ -610,6 +610,7 @@ async function main() {
 						rows: rows.length,
 						braces: document.querySelectorAll('#canvas .grand-staff-brace').length,
 						aligned: rows.length > 1 && lefts(rows[0]) === lefts(rows[1]),
+						notations: document.querySelectorAll('.part-grand-staff .part-notation-select').length,
 						boxed: document.querySelectorAll('.part-grand-staff .part-row-item').length,
 						part: document.getElementById('part-select').value,
 						selected: Boolean(rows[1]?.querySelector('.is-selected')),
@@ -627,6 +628,7 @@ async function main() {
 				grouped.braces * 2 !== grouped.rows ||
 				!grouped.aligned ||
 				grouped.boxed !== 2 ||
+				grouped.notations !== 1 ||
 				grouped.hasNaN ||
 				!clicked.selected ||
 				clicked.part !== '1'
@@ -650,6 +652,47 @@ async function main() {
 			5000,
 			'score view back to jianpu',
 		);
+
+		// 分部清單的記譜方式：改非目前分部時不切換分部，且與工具列同步、可復原
+		if (mixedScore.rows > 1) {
+			const listState = () =>
+				client.eval(`(() => ({
+					list: [...document.querySelectorAll('.part-notation-select')].map((el) => el.value).join(),
+					staffRows: [...document.querySelectorAll('#canvas .score-part-row')]
+						.filter((row) => row.querySelector('.staff-line'))
+						.map((row) => row.dataset.partIdx)
+						.filter((idx, i, all) => all.indexOf(idx) === i)
+						.join(),
+					part: document.getElementById('part-select').value,
+					toolbar: document.getElementById('notation-select').value,
+				}))()`);
+			const setInList = (idx, value) =>
+				client.eval(`(() => {
+					const el = document.querySelectorAll('.part-notation-select')[${idx}];
+					el.value = '${value}';
+					el.dispatchEvent(new Event('change'));
+				})()`);
+			await setInList(1, 'staff');
+			const other = await listState();
+			await client.eval("document.getElementById('undo-btn').click()");
+			await setInList(0, 'staff');
+			const active = await listState();
+			await changeSelect('notation-select', 'jianpu');
+			const back = await listState();
+			if (
+				!other.list.startsWith('jianpu,staff') ||
+				other.staffRows !== '1' ||
+				other.part !== '0' ||
+				other.toolbar !== 'jianpu' ||
+				!active.list.startsWith('staff,jianpu') ||
+				active.staffRows !== '0' ||
+				active.toolbar !== 'staff' ||
+				back.list.includes('staff') ||
+				back.staffRows !== ''
+			) {
+				throw new Error(`分部清單的記譜方式異常：${JSON.stringify({ other, active, back })}`);
+			}
+		}
 
 		// 3b. 驗證清空樣式／單一文字字級輸入框不會將字級靜默改寫為最小值 4
 		const inputGuardErr = await client.eval(`(() => {

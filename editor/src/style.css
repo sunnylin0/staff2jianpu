@@ -561,9 +561,18 @@ button:hover {
 .part-grand-staff-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
   font-size: 12px;
   color: #57606a;
+}
+
+.part-ungroup-btn {
+  margin-left: auto;
+}
+
+.part-notation-select {
+  padding: 1px 3px;
+  font-size: 11px;
 }
 
 .part-drag-handle {

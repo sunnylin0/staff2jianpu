@@ -454,6 +454,22 @@ function renderCanvasPages(st: WorkspaceSnapshot): void {
 	}
 }
 
+/** 建立分部清單的記譜方式選單；大譜表的兩個分部會一起切換。 */
+function createNotationSelect(part: Part, partIdx: number): HTMLSelectElement {
+	const select = document.createElement('select');
+	select.className = 'part-notation-select';
+	select.title = part.grandStaffId ? '大譜表兩行的記譜方式' : '此分部的記譜方式';
+	select.setAttribute('aria-label', `${part.name}的記譜方式`);
+	select.add(new Option('簡譜', 'jianpu'));
+	select.add(new Option('五線譜', 'staff'));
+	select.value = part.notation ?? 'jianpu';
+	select.addEventListener('change', () => {
+		const notation = select.value === 'staff' ? 'staff' : 'jianpu';
+		runProjectEdit((proj) => setPartNotationCommand(proj, partIdx, { notation }));
+	});
+	return select;
+}
+
 /** 建立「與下一個分部組成大譜表」按鈕。 */
 function createGroupButton(partIdx: number): HTMLButtonElement {
 	const btn = document.createElement('button');
@@ -468,8 +484,8 @@ function createGroupButton(partIdx: number): HTMLButtonElement {
 	return btn;
 }
 
-/** 建立分部清單中一組大譜表的外框，含解散按鈕；兩個分部的列由呼叫端放入。 */
-function createGrandStaffBox(partIdx: number): HTMLElement {
+/** 建立分部清單中一組大譜表的外框，含整組的記譜方式選單與解散按鈕；兩個分部的列由呼叫端放入。 */
+function createGrandStaffBox(part: Part, partIdx: number): HTMLElement {
 	const box = document.createElement('div');
 	box.className = 'part-grand-staff';
 	const header = document.createElement('div');
@@ -482,7 +498,7 @@ function createGrandStaffBox(partIdx: number): HTMLElement {
 	ungroupBtn.addEventListener('click', () => {
 		runProjectEdit((proj) => ungroupGrandStaffCommand(proj, partIdx));
 	});
-	header.append('大譜表', ungroupBtn);
+	header.append('大譜表', createNotationSelect(part, partIdx), ungroupBtn);
 	box.appendChild(header);
 	return box;
 }
@@ -631,11 +647,11 @@ function syncPartManagerUi(): void {
 
 		const viewIndices = partViewIndices(currentProject!, idx);
 		if (viewIndices.length === 1) {
-			row.appendChild(createGroupButton(idx));
+			row.append(createNotationSelect(part, idx), createGroupButton(idx));
 			partManagerList.appendChild(row);
 			return;
 		}
-		if (viewIndices[0] === idx) partManagerList.appendChild(createGrandStaffBox(idx));
+		if (viewIndices[0] === idx) partManagerList.appendChild(createGrandStaffBox(part, idx));
 		partManagerList.lastElementChild!.appendChild(row);
 	});
 }
