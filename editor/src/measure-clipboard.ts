@@ -4,6 +4,7 @@ import { restSpans, splitRestsAround } from './multi-rest';
 import { fillRestSpans } from './skeleton-align';
 import { appendMeasures } from './skeleton-edit';
 import { breakTiesInto, pairSlurs } from './slur-ids';
+import { eventQuarterBeats } from './theory';
 import type { JianpuProject, NoteEvent, Part, PartMeasure } from './types';
 
 export type MeasureContent = Pick<PartMeasure, 'multiRest' | 'voices' | 'dynamics' | 'texts'>;
@@ -31,6 +32,54 @@ export const emptyContent = (multiRest: number | null = null): MeasureContent =>
 
 const eventsOf = (measures: readonly MeasureContent[]): NoteEvent[] =>
 	measures.flatMap((m) => m.voices.flatMap((v) => v.events));
+
+/** 一組連音：來源的編號、新編號與已寫出的音符。 */
+interface TupletGroup {
+	source: string;
+	next: string;
+	events: NoteEvent[];
+}
+
+/** 連音已寫出的音符是否剛好補滿整組；例如三連音要三個相同時值，或長度相當的組合。 */
+function isWholeTuplet(events: readonly NoteEvent[], actual: number): boolean {
+	const unit = events.reduce((sum, ev) => sum + eventQuarterBeats({ ...ev, tuplet: null }), 0) / actual;
+	return Number.isInteger(Math.log2(unit));
+}
+
+/**
+ * 讓每組連音各有自己的編號；MusicXML 匯入時各小節從頭編號，相鄰小節會重複。
+ *
+ * 前一小節結尾的連音還沒補滿時，才與下一小節開頭相同編號的視為同一組。
+ */
+function separateTuplets(measures: readonly MeasureContent[]): void {
+	const voiceCount = Math.max(0, ...measures.map((m) => m.voices.length));
+	let seq = 0;
+	for (let v = 0; v < voiceCount; v += 1) {
+		let open: TupletGroup | null = null;
+		for (const measure of measures) {
+			const events = (measure.voices[v]?.events ?? []).filter((ev) => !ev.grace);
+			const groups = new Map<string, TupletGroup>();
+			const [first] = events;
+			if (open && first?.tuplet?.id === open.source) groups.set(open.source, open);
+			for (const { tuplet, ...ev } of events) {
+				if (!tuplet) continue;
+				let group = groups.get(tuplet.id);
+				if (!group) {
+					seq += 1;
+					group = { source: tuplet.id, next: `group-${seq}`, events: [] };
+					groups.set(tuplet.id, group);
+				}
+				group.events.push({ ...ev, tuplet });
+				tuplet.id = group.next;
+			}
+			const last = events.at(-1)?.tuplet;
+			const tail: TupletGroup | undefined = last
+				? [...groups.values()].find(({ next }) => next === last.id)
+				: undefined;
+			open = tail && last && !isWholeTuplet(tail.events, last.actual) ? tail : null;
+		}
+	}
+}
 
 /** 取出一段小節的副本；休止裁切到範圍內，只有一端在範圍內的連結線與圓滑線不保留。 */
 function extractMeasures(source: readonly MeasureContent[], start: number, count: number): MeasureContent[] {
@@ -60,6 +109,7 @@ function extractMeasures(source: readonly MeasureContent[], start: number, count
 		const last = events[events.length - 1];
 		if (last) last.tieStart = false;
 	}
+	separateTuplets(out);
 	pairSlurs(source).forEach((pair, i) => {
 		const [from, to] = [copies.get(pair.start), copies.get(pair.end)];
 		if (!from || !to) return;

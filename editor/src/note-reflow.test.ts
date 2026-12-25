@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { projectToFullAbc } from './abc';
 import { validatePartBeats } from './editor';
 import { copyMeasures, pasteMeasuresCommand } from './measure-clipboard';
+import { projectToMusicXml } from './musicxml';
 import { reflowClip } from './note-reflow';
 import { buildJianpuProject, createNoteEvent, createPart, createRestEvent } from './project-builder';
 import { eventQuarterBeats } from './theory';
@@ -225,5 +227,56 @@ describe('以音符貼上', () => {
 		ws.openContextMenu({ partIdx: 0, measureNo: 4, hit: null, measure: hit(4) });
 		expect(ws.executeContextAction({ type: 'measureContent', op: 'pasteNotes' })).toBe(true);
 		expect(current()).toEqual(pasted);
+	});
+});
+
+describe('相鄰小節的連音', () => {
+	const triplet = (id: string, count = 3): string => Array.from({ length: count }, () => `C8${id}`).join(' ');
+	/** 將 `C8x` 這類記號的音設成編號 `x` 的三連音。 */
+	const withTuplets = (times: Time[], voices: string[]): JianpuProject => {
+		const project = makeProject(times, [voices.map((text) => [text.replace(/(\d)[xy]/g, '$1')])]);
+		voices.forEach((text, i) =>
+			text.split(' ').forEach((token, k) => {
+				const id = /[xy]$/.exec(token)?.[0];
+				if (id) project.parts[0]!.measures[i]!.voices[0]!.events[k]!.tuplet = { actual: 3, normal: 2, id };
+			}),
+		);
+		return project;
+	};
+	/** 指定小節起連續同一組連音的音符數。 */
+	const groups = (project: JianpuProject, fromNo: number): number[] => {
+		const ids = project.parts[0]!.measures.slice(fromNo - 1).flatMap((m) =>
+			m.voices[0]!.events.map((ev) => ev.tuplet?.id),
+		);
+		return [...new Set(ids.filter(Boolean))].map((id) => ids.filter((other) => other === id).length);
+	};
+
+	it('各小節的編號重複時（MusicXML 匯入），貼上與匯出都維持原本的組數', () => {
+		const project = withTuplets(
+			[
+				[1, 4],
+				[1, 4],
+				[2, 4],
+			],
+			[triplet('x'), triplet('x')],
+		);
+		paste(project, 2, 3);
+		expect(groups(project, 3)).toEqual([3, 3]);
+		expect(projectToFullAbc(project)).toMatch(/\(3CCC \(3CCC/);
+		expect(projectToMusicXml(project).match(/<tuplet [^>]*type="start"/g)).toHaveLength(4);
+	});
+
+	it('跨過小節線的一組連音，貼上後仍是一組', () => {
+		// 第一小節的最後兩個音與第二小節的第一個音是同一組
+		const project = withTuplets(
+			[
+				[1, 4],
+				[1, 4],
+				[2, 4],
+			],
+			[`r16 ${triplet('x', 2)}`, `${triplet('x', 1)} C16`],
+		);
+		paste(project, 2, 3);
+		expect(groups(project, 3)).toEqual([3]);
 	});
 });
