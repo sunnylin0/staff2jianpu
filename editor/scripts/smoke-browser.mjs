@@ -645,6 +645,121 @@ async function main() {
 			}
 		}
 
+		// 4b. 內建範例皆可從選單開啟
+		for (const label of ['小星星', '測試一', '測試二']) {
+			await client.eval(`(() => {
+				const sel = document.getElementById('sample-select');
+				sel.value = [...sel.options].find((o) => o.textContent === '${label}').value;
+				sel.dispatchEvent(new Event('change'));
+			})()`);
+			await waitUntil(
+				() =>
+					client.eval(
+						`document.getElementById('status-info').textContent.startsWith('已開啟：範例（${label}）') && !!document.querySelector('#canvas .page-sheet')`,
+					),
+				10000,
+				`sample ${label}`,
+			);
+		}
+
+		// 4c. 樂譜區與樣式面板各自捲動，整頁不捲動
+		const wheel = (at, deltaY, modifiers = 0) =>
+			client.send('Input.dispatchMouseEvent', {
+				type: 'mouseWheel',
+				x: at.x,
+				y: at.y,
+				deltaX: 0,
+				deltaY,
+				modifiers,
+			});
+		const view = () =>
+			client.eval(`(() => {
+				const center = (el) => {
+					const r = el.getBoundingClientRect();
+					return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+				};
+				const canvas = document.getElementById('canvas');
+				const panel = document.getElementById('style-panel');
+				const page = canvas.querySelector('.page-sheet').getBoundingClientRect();
+				return {
+					canvas: { ...center(canvas), top: canvas.scrollTop },
+					panel: { ...center(panel), top: panel.scrollTop },
+					page: { x: page.left, y: page.top, w: page.width },
+					windowTop: document.scrollingElement.scrollTop,
+					bodyOverflow: document.documentElement.scrollHeight - window.innerHeight,
+					label: document.getElementById('zoom-reset-btn').textContent,
+				};
+			})()`);
+		await client.eval(`(() => {
+			document.getElementById('style-panel').hidden = false;
+			document.getElementById('style-panel').scrollTop = 0;
+			document.getElementById('canvas').scrollTop = 0;
+		})()`);
+		const v0 = await view();
+		await wheel(v0.canvas, 200);
+		const v1 = await waitUntil(
+			async () => {
+				const v = await view();
+				return v.canvas.top > 100 ? v : null;
+			},
+			5000,
+			'canvas scroll',
+		);
+		await wheel(v0.panel, 150);
+		const v2 = await waitUntil(
+			async () => {
+				const v = await view();
+				return v.panel.top > 80 ? v : null;
+			},
+			5000,
+			'panel scroll',
+		);
+		if (v1.panel.top !== 0) throw new Error('捲動樂譜區時樣式面板跟著捲動');
+		if (v2.windowTop !== 0 || v2.bodyOverflow > 0) throw new Error('整頁仍可捲動');
+
+		// 4d. Ctrl＋滾輪縮放時游標下的位置不動；按鈕可放大與還原；放大後拖動仍準確
+		await new Promise((r) => setTimeout(r, 300));
+		const z0 = await view();
+		const cursor = { x: z0.canvas.x + 60, y: z0.canvas.y + 40 };
+		for (let i = 0; i < 4; i += 1) await wheel(cursor, -100, 2);
+		const z1 = await waitUntil(
+			async () => {
+				const v = await view();
+				return v.label === '149%' ? v : null;
+			},
+			5000,
+			'ctrl+wheel zoom',
+		);
+		const ratio = z1.page.w / z0.page.w;
+		if (Math.abs(ratio - 1.49) > 0.02) throw new Error(`縮放後頁面寬度比例不符：${ratio}`);
+		const driftY = z1.page.y + (cursor.y - z0.page.y) * ratio - cursor.y;
+		if (Math.abs(driftY) > 3) throw new Error(`縮放時游標下的樂譜位移 ${driftY.toFixed(1)}`);
+		const zoomChord = await markBox('[data-select-type="chordName"]');
+		await mouse('mousePressed', zoomChord.x, zoomChord.y);
+		await mouse('mouseMoved', zoomChord.x + 15, zoomChord.y - 5);
+		await mouse('mouseMoved', zoomChord.x + 30, zoomChord.y - 10);
+		await mouse('mouseReleased', zoomChord.x + 30, zoomChord.y - 10);
+		const zoomDrag = await client.eval(`(() => {
+			const r = document.querySelector('#canvas [data-select-type="chordName"]').getBoundingClientRect();
+			return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+		})()`);
+		if (Math.abs(zoomDrag.x - zoomChord.x - 30) > 2 || Math.abs(zoomDrag.y - zoomChord.y + 10) > 2) {
+			throw new Error('放大後拖動的位移不符');
+		}
+		const buttonZoom = await client.eval(`(() => {
+			const label = () => document.getElementById('zoom-reset-btn').textContent;
+			const press = (id) => (document.getElementById(id).click(), label());
+			const canvas = document.getElementById('canvas');
+			const result = [press('zoom-reset-btn'), press('zoom-in-btn'), press('zoom-reset-btn'), press('zoom-out-btn')];
+			for (let i = 0; i < 20; i += 1) press('zoom-in-btn');
+			canvas.scrollLeft = 0;
+			const leftReachable =
+				canvas.querySelector('.page-sheet').getBoundingClientRect().left >= canvas.getBoundingClientRect().left;
+			press('zoom-reset-btn');
+			return [...result, leftReachable].join();
+		})()`);
+		if (buttonZoom !== '100%,110%,100%,90%,true') throw new Error(`縮放按鈕結果不符：${buttonZoom}`);
+
 		// 5. 檢查子路徑靜態資源（含 Iansui 字型與 WASM）皆回傳 200 且執行期無未攔截例外
 		if (!existsSync(path.join(DIST_DIR, '.nojekyll'))) {
 			throw new Error('dist/.nojekyll 不存在，可能導致 GitHub Pages 略過底線開頭資源');

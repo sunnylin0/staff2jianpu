@@ -73,8 +73,10 @@ interface ParsedElem {
 	bpm?: number;
 	startTriplet?: number;
 	endTriplet?: boolean;
-	tripletR?: number;
+	tripletMultiplier?: number;
 	startEnding?: string;
+	/** 由換行處的譜表調號補上，未變更時不視為轉調。 */
+	fromLineStart?: boolean;
 }
 
 interface ParsedStaff {
@@ -316,7 +318,7 @@ function parseVoiceTimeline(
 	for (const el of elems) {
 		if (el.el_type === 'key') {
 			const nextKey = keySigToFifths(el);
-			if (nextKey !== currentKey || current.events.length === 0) {
+			if (nextKey !== currentKey || (!el.fromLineStart && current.events.length === 0)) {
 				currentKey = nextKey;
 				keyAlters = keyAlter(currentKey);
 				current.key = currentKey;
@@ -366,7 +368,8 @@ function parseVoiceTimeline(
 
 		if (typeof el.startTriplet === 'number' && el.startTriplet > 0) {
 			const actual = el.startTriplet;
-			const normal = el.tripletR === 2 ? 3 : actual === 3 ? 2 : Math.max(1, actual - 1);
+			// abcjs 的倍率即「占用時間／音符數」，例如六連音 6:4 為 2/3
+			const normal = Math.max(1, Math.round(actual * (el.tripletMultiplier ?? 2 / 3)));
 			activeTuplet = { id: `t${tupletSeq++}`, actual, normal };
 		}
 
@@ -460,6 +463,10 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 		for (let sIdx = 0; sIdx < staves.length; sIdx++) {
 			const st = staves[sIdx]!;
 			let bucket = staffBuckets[sIdx];
+			// abcjs 把換行處的調號與拍號變更放在譜表上，不在聲部元素裡
+			const lineStart: ParsedElem[] = [];
+			if (bucket && st.key) lineStart.push({ ...st.key, el_type: 'key', fromLineStart: true });
+			if (bucket && st.meter) lineStart.push({ ...st.meter, el_type: 'meter' });
 			if (!bucket) {
 				bucket = {
 					name: (st.title?.[0] ?? '').trim() || `Part ${sIdx + 1}`,
@@ -473,7 +480,7 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 			const stVoices = st.voices ?? [];
 			for (let vIdx = 0; vIdx < stVoices.length; vIdx++) {
 				if (!bucket.voices[vIdx]) bucket.voices[vIdx] = [];
-				bucket.voices[vIdx]!.push(...stVoices[vIdx]!);
+				bucket.voices[vIdx]!.push(...lineStart, ...stVoices[vIdx]!);
 			}
 		}
 	}

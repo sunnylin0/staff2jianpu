@@ -17,6 +17,7 @@ import {
 	type SkeletonDiffReport,
 } from './multipart';
 import { ScorePlayer } from './playback';
+import { SAMPLE_SCORES, fetchSampleScore } from './samples';
 import {
 	exportExchangeScore,
 	exportGraphicBundle,
@@ -70,6 +71,7 @@ import {
 	type InlineStepMode,
 	type WorkspaceSnapshot,
 } from './workspace';
+import { setupZoom } from './zoom';
 
 type KeyModeChoice = { mode: 'follow' } | { mode: 'fixed'; key: number };
 
@@ -90,6 +92,7 @@ const partSelect = document.getElementById('part-select') as HTMLSelectElement;
 const managePartsBtn = document.getElementById('manage-parts-btn') as HTMLButtonElement;
 const reloadBtn = document.getElementById('reload-btn') as HTMLButtonElement;
 const importEncBtn = document.getElementById('import-enc-btn') as HTMLButtonElement;
+const sampleSelect = document.getElementById('sample-select') as HTMLSelectElement;
 const encFileInput = document.getElementById('enc-file-input') as HTMLInputElement;
 const saveProjectBtn = document.getElementById('save-project-btn') as HTMLButtonElement;
 const undoBtn = document.getElementById('undo-btn') as HTMLButtonElement;
@@ -929,12 +932,12 @@ async function promptSkeletonDiffDialog(filename: string, report: SkeletonDiffRe
 	return confirmed === true;
 }
 
-async function importLocalScoreFile(file: File): Promise<void> {
+async function importLocalScoreFile(file: File, label = `本機匯入（${file.name}）`): Promise<void> {
 	const token = ++loadSeq;
 	try {
 		const parsed = await parseScoreFileToProject(file);
 		if (!parsed || token !== loadSeq) return;
-		applyLoadedProject(parsed.project, `本機匯入（${file.name}）`, '');
+		applyLoadedProject(parsed.project, label, '');
 		if (parsed.warning) {
 			statusInfo.textContent = `${statusInfo.textContent}（${parsed.warning}）`;
 		}
@@ -942,6 +945,19 @@ async function importLocalScoreFile(file: File): Promise<void> {
 		if (token !== loadSeq) return;
 		const msg = err instanceof Error ? err.message : String(err);
 		statusInfo.textContent = `匯入 ${file.name} 失敗：${msg}`;
+	}
+}
+
+async function openSampleScore(sample: (typeof SAMPLE_SCORES)[number]): Promise<void> {
+	const token = ++loadSeq;
+	try {
+		const file = await fetchSampleScore(sample.file);
+		if (token !== loadSeq) return;
+		await importLocalScoreFile(file, `範例（${sample.label}）`);
+	} catch (err) {
+		if (token !== loadSeq) return;
+		const msg = err instanceof Error ? err.message : String(err);
+		statusInfo.textContent = `開啟範例「${sample.label}」失敗：${msg}`;
 	}
 }
 
@@ -1279,6 +1295,18 @@ applyKeyBtn.addEventListener('click', () => {
 
 reloadBtn.addEventListener('click', () => {
 	void refreshProjectList();
+});
+
+for (const { label, file } of SAMPLE_SCORES) {
+	sampleSelect.add(new Option(label, file));
+}
+
+sampleSelect.addEventListener('change', () => {
+	const sample = SAMPLE_SCORES.find(({ file }) => file === sampleSelect.value);
+	// 選單恢復顯示「範例」並交還焦點，才能重選同一份並使用鍵盤快速鍵
+	sampleSelect.value = '';
+	sampleSelect.blur();
+	if (sample) void openSampleScore(sample);
 });
 
 importEncBtn.addEventListener('click', () => {
@@ -1623,7 +1651,7 @@ workspace.subscribe((st, changed) => {
 	}
 	if (changed.has('status')) {
 		insertTextBtn.classList.toggle('is-active', st.insertTextMode);
-		statusInfo.textContent = st.statusMessage;
+		if (st.statusMessage) statusInfo.textContent = st.statusMessage;
 	}
 });
 
@@ -1984,6 +2012,17 @@ document.body.addEventListener('drop', (e) => {
 	canvas.classList.remove('drag-over');
 	const file = e.dataTransfer?.files?.[0];
 	if (file) void importLocalScoreFile(file);
+});
+
+setupZoom({
+	root: editorMain,
+	panes: [
+		{ scroller: canvas, pageSelector: '.page-sheet' },
+		{ scroller: staffSvgHost, pageSelector: 'svg' },
+	],
+	outBtn: document.getElementById('zoom-out-btn') as HTMLButtonElement,
+	resetBtn: document.getElementById('zoom-reset-btn') as HTMLButtonElement,
+	inBtn: document.getElementById('zoom-in-btn') as HTMLButtonElement,
 });
 
 toggleStaffBtn.addEventListener('click', () => {

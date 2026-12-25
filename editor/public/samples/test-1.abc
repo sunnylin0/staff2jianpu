@@ -1,0 +1,14 @@
+X:1
+T:測試一：節奏與記號
+C:測試範例
+M:4/4
+L:1/8
+Q:1/4=96
+V:1 name="旋律"
+K:D
+"D"D2 F2 "G"G2 A2 | "Em"B2 "A7"A2 "D"F4 |
+w: 一 二 三 四 五 六 七
+"Bm"(3FGA (3BAG "A"F2 E2 | "D"(5:4:5D/E/F/G/A/ (6:4:6B/A/G/F/E/D/ "A"E4 |
+|: "D"F3 G A2 .d2 | "G"B>A G>F "A"!fermata!E4 |1 "D"(D2 F2 A2 F2) | "A"E4- E4 :|2 "G"[GBd]4 "A"[Ace]4 | "D"!>!d8 ||
+K:G
+"G"G2 z2 {A}B2 ^c2 | "C"=c2 _B2 "D7"A4 | D/E/F/G/ A/B/c/d/ g2 G,2 | "G"G8 |]

@@ -636,6 +636,8 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		dragState = null;
 		dragPreview = null;
 		insertTextMode = false;
+		// 清空舊訊息，讓狀態列顯示新專案的摘要
+		statusMessage = '';
 		project = nextProject;
 		pathLabel = options?.pathLabel ?? pathLabel;
 		diskPath = options?.diskPath ?? '';

@@ -9,7 +9,8 @@
 
 body {
   margin: 0;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: #e9ecf1;
@@ -24,9 +25,7 @@ body {
   padding: 10px 16px;
   background: #ffffff;
   border-bottom: 1px solid #d0d7de;
-  position: sticky;
-  top: 0;
-  z-index: 10;
+  flex-shrink: 0;
 }
 
 .brand {
@@ -132,8 +131,33 @@ button:hover {
   flex: 1;
   min-width: 0;
   min-height: 0;
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.zoom-controls {
+  position: absolute;
+  right: 24px;
+  bottom: 20px;
+  z-index: 5;
+  display: flex;
+  background: #ffffff;
+  border: 1px solid #c4cbd4;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+
+.zoom-controls button {
+  border: none;
+  border-radius: 0;
+}
+
+#zoom-reset-btn {
+  min-width: 58px;
+  border-inline: 1px solid #e6ebf1;
 }
 
 .editor-main.layout-side {
@@ -143,7 +167,7 @@ button:hover {
 .staff-view {
   flex: 0 0 38%;
   min-width: 0;
-  min-height: 180px;
+  min-height: min(180px, 50%);
   display: flex;
   flex-direction: column;
   background: #fdfdfe;
@@ -187,7 +211,8 @@ button:hover {
 }
 
 .staff-svg-host svg {
-  max-width: 100%;
+  zoom: var(--score-zoom, 1);
+  max-width: calc(100% * var(--score-zoom, 1));
   height: auto;
   pointer-events: none;
 }
@@ -203,13 +228,20 @@ button:hover {
 .canvas {
   flex: 1;
   min-width: 0;
-  padding: 24px;
+  min-height: 0;
+  padding: 24px 24px 64px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 20px;
   overflow: auto;
   transition: background-color 0.15s ease, outline-color 0.15s ease;
+}
+
+/* 以 auto 邊距置中，放大到超出寬度時仍可捲到左緣 */
+.canvas > * {
+  flex-shrink: 0;
+  margin-inline: auto;
 }
 
 .canvas.drag-over {
@@ -228,6 +260,10 @@ button:hover {
   flex-direction: column;
   gap: 14px;
   overflow-y: auto;
+}
+
+.side-panel > * {
+  flex-shrink: 0;
 }
 
 .side-panel[hidden] {
@@ -374,6 +410,7 @@ button:hover {
 }
 
 .page-sheet {
+  zoom: var(--score-zoom, 1);
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
   background: #fff;
   line-height: 0;
@@ -464,6 +501,9 @@ button:hover {
   align-items: center;
   gap: 10px;
   padding: 6px 16px;
+  flex-shrink: 0;
+  max-height: 25vh;
+  overflow-y: auto;
   font-size: 12px;
   background: #ffffff;
   border-top: 1px solid #d0d7de;

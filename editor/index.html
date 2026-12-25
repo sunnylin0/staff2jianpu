@@ -17,6 +17,9 @@
         <button id="open-path-btn" type="button">開啟</button>
         <button id="reload-btn" type="button">重新整理</button>
       </span>
+      <select id="sample-select" title="開啟內建範例">
+        <option value="">範例</option>
+      </select>
       <button id="import-enc-btn" type="button" title="支援 .enc / .pdf / .svg / .zip / .json / .musicxml / .mxl / .abc / .mid">開啟樂譜／專案</button>
       <input id="enc-file-input" type="file" accept=".enc,.pdf,.svg,.zip,.json,.abc,.musicxml,.xml,.mxl,.mid,.midi" hidden />
       <button id="save-project-btn" type="button">儲存專案</button>
@@ -93,6 +96,11 @@
           </header>
           <div id="staff-svg-host" class="staff-svg-host"></div>
         </section>
+        <div class="zoom-controls" role="group" aria-label="樂譜縮放">
+          <button id="zoom-out-btn" type="button" title="縮小（Ctrl＋滾輪往下）" aria-label="縮小">−</button>
+          <button id="zoom-reset-btn" type="button" title="回到 100%">100%</button>
+          <button id="zoom-in-btn" type="button" title="放大（Ctrl＋滾輪往上）" aria-label="放大">＋</button>
+        </div>
       </div>
       <aside id="style-panel" class="side-panel">
         <section class="panel-section">
