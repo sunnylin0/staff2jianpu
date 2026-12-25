@@ -3,28 +3,21 @@
 - **更新日期**：2026-12-26
 - **分支**：`feat/staff-notation-beat-alignment`，最新提交見 `git log`，**尚未推送或合併**。
 - **未提交**：沒有進行到一半的程式；其餘以 `git status` 為準。
-- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)的候選 1–3 與 MIDI 匯出修正已完成。
-- **下一步**：待辦 E 的 01–05 建議在合併前先修；**等使用者指定再動工**。
+- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)的候選 1–3、待辦 A 與 D 已完成。2026-12-26 檢查過整個分支，發現的問題列在待辦 E。
+- **下一步**：待辦 E。01–05 建議在合併到 `main` 前先修，各張沒有先後相依；**等使用者指定張號再動工**。
 
 ## 待辦事項
 
-### A. ABC、MusicXML 匯出入錯誤
+### A. ABC、MusicXML 匯出入錯誤（已完成）
 
-2026-12-26 已全部修正（ticket 01–11）；各格式目前的匯出入情形見[格式對照表](../docs/format-support.md)。
+ticket 01–11 見 `.scratch/abc-musicxml-round-trip-fixes/issues/`，各格式目前的匯出入情形見[格式對照表](../docs/format-support.md)。
 
-- [x] [01](../.scratch/abc-musicxml-round-trip-fixes/issues/01-abc-staccato-and-dotted-tempo.md)：ABC 斷奏與附點速度改用標準寫法。
-- [x] [02](../.scratch/abc-musicxml-round-trip-fixes/issues/02-abc-whole-measure-rest-import.md)：ABC 的 `Z` 與 `X` 休止正確匯入。
-- [x] [03](../.scratch/abc-musicxml-round-trip-fixes/issues/03-abc-double-bar-before-repeat.md)：ABC 雙小節線後接左反覆時保留雙小節線。
-- [x] [04](../.scratch/abc-musicxml-round-trip-fixes/issues/04-abc-second-verse-only-lyrics.md)：ABC 只有第 2 段歌詞時保留段號。
-- [x] [05](../.scratch/abc-musicxml-round-trip-fixes/issues/05-abc-accidentals-across-octaves.md)：ABC 同小節不同八度補上升降或還原記號。
-- [x] [06](../.scratch/abc-musicxml-round-trip-fixes/issues/06-abc-grace-chords.md)：ABC 倚音和弦匯出再匯回仍是和弦。
-- [x] [07](../.scratch/abc-musicxml-round-trip-fixes/issues/07-musicxml-cross-measure-ties.md)：MusicXML 跨小節的連結線補上結束標記。
-- [x] [08](../.scratch/abc-musicxml-round-trip-fixes/issues/08-musicxml-nested-slur-numbers.md)：MusicXML 巢狀圓滑線使用不同編號。
-- [x] [09](../.scratch/abc-musicxml-round-trip-fixes/issues/09-musicxml-volta-endings.md)：MusicXML 跳房補上結束標記。
-- [x] [10](../.scratch/abc-musicxml-round-trip-fixes/issues/10-abc-parts-with-different-line-counts.md)：ABC 各分部行數不同時音符不跑到別的分部。
-- [x] [11](../.scratch/abc-musicxml-round-trip-fixes/issues/11-abc-whole-rest-after-meter-change.md)：ABC 換拍號後的整小節休止長度正確。
+已知而未處理：
 
-未列入的項目：ABC 歌詞延長線 `_` 與休止符上的歌詞，匯回後會消失。另外，第一分部以 `Z2` 以上休止時，只寫在其他分部的拍號、調號變更也會遺失（外來 ABC 才會遇到）。
+- ABC 歌詞延長線 `_` 與休止符上的歌詞，匯回後會消失。
+- 第一分部以 `Z2` 以上休止時，只寫在其他分部的拍號、調號變更會遺失（外來 ABC 才會遇到）。
+- 同分部兩個聲部的升降記號分開計算，匯出 ABC 時彼此不補還原記號。
+- 歌詞的特殊字元匯出成 `\uXXXX`，不支援的軟體會直接顯示代碼。
 
 ### B. 架構檢視的候選
 
@@ -45,17 +38,15 @@
 - [ ] `pnpm run check` 的 600 dpi 輸出測試在這台電腦可能逾時。
 - [ ] 文件過時：ADR-0006 仍寫「尚未實作」；ADR-0002、0003 仍提到已移除的「五線譜檢視」；`設計規格.md` 的速度範例寫 `"beat": "quarter"`，程式用的是 `"4"`。
 
-### D. 跳房、歌詞、播放與譜面的小問題
+### D. 跳房、歌詞、播放與譜面的小問題（已完成）
 
-做待辦 A 時發現的原有問題，2026-12-26 除 02（依程式判讀）與 06、07（依程式確認）外都已實測重現。建議先做 01，因為播放順序是錯的；驗收條件以 ticket 為準。
+ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 
-- [x] [01](../.scratch/volta-lyric-and-display-fixes/issues/01-playback-multi-measure-volta.md)：播放時多小節跳房的順序正確。
-- [x] [02](../.scratch/volta-lyric-and-display-fixes/issues/02-encore-pdf-multi-measure-volta.md)：Encore PDF 的多小節跳房只算一個（等 01 完成）。
-- [x] [03](../.scratch/volta-lyric-and-display-fixes/issues/03-musicxml-volta-number-and-rest.md)：MusicXML 跳房編號與休止中的結束位置。
-- [x] [04](../.scratch/volta-lyric-and-display-fixes/issues/04-abc-lyric-text-and-verses.md)：ABC 歌詞的特殊文字與段號。
-- [x] [05](../.scratch/volta-lyric-and-display-fixes/issues/05-playback-tie-across-empty-measure.md)：播放時連結線不跨過空小節。
-- [x] [06](../.scratch/volta-lyric-and-display-fixes/issues/06-staff-grace-chords.md)：五線譜畫出整個倚音和弦。
-- [x] [07](../.scratch/volta-lyric-and-display-fixes/issues/07-show-tempo-changes.md)：譜面顯示曲中的速度變更。
+已知而未處理：
+
+- 最後一個跳房後面又有右反覆時，播放會多跳一次（原有行為）。
+- 手動把很多小節固定在同一行、又每小節變速時，速度標示可能相疊；自動換行沒有發現這個情形。
+- 多小節跳房的 PDF 匯入是用改過括弧的《繁花》內容測試，手上沒有真正的實例。
 
 ### E. 整個分支檢查發現的問題
 
@@ -69,6 +60,13 @@
 - [ ] [04](../.scratch/branch-review-fixes/issues/04-abc-multi-voice-key-change.md)：多聲部樂譜在 ABC 行首換調後可以匯回。
 - [ ] [05](../.scratch/branch-review-fixes/issues/05-musicxml-staff-gaps.md)：MusicXML 兩行譜表的音符留在原本的拍點。
 
+ticket 沒寫的線索：
+
+- 01：畫面以 `innerHTML` 顯示 SVG（`main.ts` 的 `renderCanvasPages`）；讀入檢查放在 `score-import.ts` 的 `parseJianpuProjectJson`。
+- 02：只有輸入音高時會呼叫 `editor.ts` 的 `splitCoveringRest`；`jianpu.ts` 的 `buildExpandedScoreSlots` 會把被涵蓋的小節換成空小節。
+- 03：`elements/spacing.ts` 中跨聲部規則的 `min: 0`。
+- 05：`musicxml.ts` 分譜表的段落只依 tick 排序，沒有補空拍。
+
 **其他錯誤**（10 開始前要由使用者確認行為）：
 
 - [ ] [06](../.scratch/branch-review-fixes/issues/06-encore-pdf-section-title-measure.md)：Encore PDF 的段落標題放在正確的小節。
@@ -76,6 +74,8 @@
 - [ ] [08](../.scratch/branch-review-fixes/issues/08-paste-adjacent-tuplets.md)：以音符貼上時相鄰的三連音維持各自一組。
 - [ ] [09](../.scratch/branch-review-fixes/issues/09-grand-staff-width-on-delete.md)：刪除大譜表休止的第一小節時保留寬度。
 - [ ] [10](../.scratch/branch-review-fixes/issues/10-delete-fixed-key-start.md)：刪除固定調起點的小節後固定調仍在。
+
+線索：06 的 `encore-pdf.ts` `collectNonMusicLines` 用了整列的 `lineBbox`，應改用非音樂字元本身的範圍；07 在 `elements/staff-builder.ts` 以 `heads[0]` 定位；08 在 `measure-clipboard.ts` 的 `renewIds`，MusicXML 匯入的連音編號每小節重來；09、10 在 `skeleton-edit.ts`。
 
 **整理與文件**（11 即待辦 B 的候選 5；15 要先討論切法，可與候選 6 一起；16 即待辦 C 的文件過時）：
 
@@ -91,7 +91,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | [AGENTS.md](../AGENTS.md)、[GLOSSARY.md](../GLOSSARY.md)、[CODING_STANDARDS.md](../CODING_STANDARDS.md) | 專案規則、命名與排版不變量 |
-| [格式對照表](../docs/format-support.md) | 專案檔、ABC、MusicXML 各能存什麼；做待辦 A 前必讀 |
+| [格式對照表](../docs/format-support.md) | 專案檔、ABC、MusicXML 各能存什麼 |
 | [架構檢視報告](../docs/arch/architecture-review-20261225-225114.html) | 做待辦 B 前必讀 |
 | [規格 0003](../docs/specs/0003-spacing-optimization-plan.md)、[規格 0004](../docs/specs/0004-measure-selection-and-line-breaks.md) | 拍點間距與五線譜；小節選取、複製貼上與換行 |
 | [ADR-0006](../docs/adr/0006-abcjs-layout-with-own-beat-positions.md) | 為何用 abcjs 內部模組、x 由本專案計算 |
@@ -106,6 +106,8 @@
 - 手動「後方插入小節」與貼到曲尾補的小節是空白，會標紅提醒；合併分部補的小節是整小節休止。
 - 拍號、調號延續到下一個原有的變更之前；數小節休止的斷開只在顯示與匯出時計算，不改存檔。
 - 和弦名稱不影響間距，可拖動、靠左對齊音符、保留連續空白。
+- 最後一個跳房不延伸到曲尾終止線，只涵蓋一小節、不封口；跳房範圍由 `volta.ts` 判斷，專案檔只記錄開始的小節。
+- 速度變更標在小節左上方；每頁第一小節只標在頁首，總譜只標最上方分部。
 - 內建範例會隨網站公開，使用者已同意。
 
 ## 3. 待辦會碰到的程式
@@ -115,6 +117,11 @@
 | [abc.ts](../editor/src/abc.ts)、[abc-import.ts](../editor/src/abc-import.ts) | ABC 匯出；經 abcjs 解析後匯入 |
 | [musicxml.ts](../editor/src/musicxml.ts) | MusicXML 匯出與匯入 |
 | [project-builder.ts](../editor/src/project-builder.ts) | 所有匯入格式都經過的 `buildJianpuProject`，在此對齊小節並整理圓滑線編號 |
+| [score-import.ts](../editor/src/score-import.ts) | 讀入專案檔（含 PDF、SVG 內嵌的專案檔） |
+| [volta.ts](../editor/src/volta.ts) | 跳房涵蓋哪些小節、第幾遍演奏 |
+| [jianpu.ts](../editor/src/jianpu.ts)、[spacing.ts](../editor/src/elements/spacing.ts) | 簡譜、五線譜共用的排版與繪製；拍點間距 |
+| [staff-builder.ts](../editor/src/elements/staff-builder.ts) | 唯一可引用 abcjs 內部模組的檔案（lint 會檢查） |
+| [encore-pdf.ts](../editor/src/encore-pdf.ts)、[parse.py](../staff2jianpu/parse.py) | 網頁版與 Python 的 Encore PDF 解析，結果要一致 |
 | [skeleton-align.ts](../editor/src/skeleton-align.ts) | 對齊全曲小節骨架、填補數小節休止、改拍號後重填休止 |
 | [multi-rest.ts](../editor/src/multi-rest.ts) | 數小節休止蓋住哪些小節，以及分譜要顯示成哪些欄（`measureColumns`） |
 | [skeleton-edit.ts](../editor/src/skeleton-edit.ts) | 全曲小節骨架的增刪：插入、刪除、曲尾補小節，並重編以小節號記錄的資料 |
@@ -128,15 +135,17 @@
 - 行首的 `[K:]`、`[M:]` 會併入譜號，量測小節時要在前面放一個空小節。
 - 小節線用看不見的 `[|]`，實際線條由本專案繪製，才能點選。
 - 占滿整小節的休止符（4/4 以內）一律輸出 `z8`，中途換拍號時才會顯示全休止符。
+- 倚音中的方括號會被忽略；倚音和弦由 `GraceChordEngraver` 只交最高音給 abcjs，再補上其餘的音。
 - 大譜表的大括號要自行設定 `x`，否則路徑含 `NaN`。
 - `export-mupdf.ts` 不讀取 `viewBox`，頁面座標要從 0 開始；`<g transform>` 的平移與縮放可正常輸出。
 
 ## 5. 驗證方式
 
-待辦 D 完成時（2026-12-26）的結果：前端 639 項測試、型別、lint、建置與瀏覽器 E2E 通過。
+待辦 D 完成時（2026-12-26）的結果：前端 639 項測試、型別、lint、建置與瀏覽器 E2E 通過；Python 21 項通過、1 項失敗（`tests/test_encore_parity.py`，即待辦 E 的 06，`main` 就有）。
 
 - **pre-commit**（`.githooks/pre-commit`）只對提交的 TypeScript／Python 檔做格式、lint 與型別檢查，**不跑測試**；提交前要自己跑測試，也不要略過 hook。
 - **測試逾時**：同時跑全部測試時，`encore-pdf`、`export-mupdf`（600 dpi）等可能因負載逾時。失敗時先單獨重跑該檔案，再判斷是不是真的錯誤。
+- **pytest**：這台電腦要用 `python -m pytest -q --import-mode=importlib`；直接跑 `pytest` 會因其他套件也有 `tests` 而收集失敗。約需 2 分鐘。
 - **E2E**：讀取 `dist/`，改動 `editor/` 後先建置，再跑 `pnpm run test:e2e`。
 - **改動匯出入**：把樂譜匯出再匯回比對，並用「測試三」（數小節休止）、「測試四」（和弦與連結線）試編輯。
 - **改動排版**：先複製一份 `editor/src` 到暫存區，比對新舊版的 `renderPartPagesSvg` 與 `renderScorePagesSvg`；比對腳本未納入 repo。`editor/src/__baselines__/` 只在刻意改變版面時更新。
@@ -150,7 +159,7 @@
 ## 7. 與使用者合作的慣例
 
 - 對話、文件、註解與提交訊息都用繁體中文，說明盡量白話。
-- 一次做一件事；做完回報但**不自行提交**，使用者說「commit」才提交。不相關的變更分開提交。
+- 一次做一件事；做完回報但**不自行提交**，使用者說「commit」才提交；例外是 `/implement`，流程本身包含提交，每張 ticket 一個提交。不相關的變更分開提交。
 - 使用 ticket 時，完成後把 `Status` 改為 `done` 並勾選驗收條件；完成待辦事項時也勾選上方清單。
 - 介面或格式有變動時，同步更新[使用說明.md](../使用說明.md)、[設計規格.md](../設計規格.md)與[格式對照表](../docs/format-support.md)。
 - 發現範圍外的問題先告知，由使用者決定是否處理。
@@ -158,8 +167,9 @@
 
 ## 8. 建議使用的 skills
 
-- `tdd`：待辦 A 每一項都適合先寫「匯出再匯回」的失敗測試。
-- `grilling`、`codebase-design`：動工前和使用者確認候選 4–6 的設計。
+- `implement`：依張號做 ticket；流程包含測試先行、檢查與提交。
+- `tdd`：待辦 E 的 01–10 都適合先寫失敗測試；ticket 已附重現情形。
+- `grilling`、`codebase-design`：動工前和使用者確認候選 4–6，以及待辦 E 的 10、15。
 - `domain-modeling`：新增詞彙或 ADR 時使用。
 - `diagnosing-bugs`：排版或 E2E 出現不易重現的問題時使用。
-- `mp-code-review`：合併到 `main` 前，檢查整個分支。
+- `codereview`：待辦 E 的 01–05 修完後，只需檢查 `7381d6d` 之後的變更；之前的已檢查過。
