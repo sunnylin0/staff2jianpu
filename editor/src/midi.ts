@@ -147,7 +147,9 @@ function writeUint32BE(v: number): [number, number, number, number] {
 }
 
 function buildTrackChunk(events: Array<{ tick: number; data: number[] }>): Uint8Array {
-	events.sort((a, b) => a.tick - b.tick);
+	const isNoteOff = ({ data }: { data: number[] }): number => ((data[0]! & 0xf0) === 0x80 ? 0 : 1);
+	// 同一時刻先放開再發音，重複音才不會被提前切斷
+	events.sort((a, b) => a.tick - b.tick || isNoteOff(a) - isNoteOff(b));
 	const body: number[] = [];
 	let prevTick = 0;
 	for (const ev of events) {
@@ -219,25 +221,35 @@ export function projectToMidiBytes(project: JianpuProject): Uint8Array {
 		const nameBytes = Array.from(encoder.encode(part.name || `Part ${pIdx + 1}`));
 		trackEvents.push({ tick: 0, data: [0xff, 0x03, ...writeVlq(nameBytes.length), ...nameBytes] });
 
+		/** 各聲部以連結線延續中的音：音高對應放開事件。 */
+		const heldNotes = new Map<number, Map<number, { tick: number; data: number[] }>>();
+
 		for (let mIdx = 0; mIdx < gms.length; mIdx++) {
 			const gm = gms[mIdx]!;
 			const pm = pmByNo.get(gm.no);
 			if (!pm) continue;
 			const barStart = barOffsets[mIdx] ?? 0;
-			for (const voice of pm.voices) {
+			pm.voices.forEach((voice, voiceIdx) => {
 				let vTick = barStart;
 				for (const ev of voice.events) {
+					if (ev.grace) continue;
 					const dur = eventDurationTicks(ev, EXPORT_PPQ, { minNonZeroTicks: 1 });
-					if (ev.type === 'note' && !ev.grace && ev.pitches.length > 0) {
-						for (const p of ev.pitches) {
-							const midi = canonicalToMidiPitch(p);
-							trackEvents.push({ tick: vTick, data: [0x90 | ch, midi, 80] });
-							trackEvents.push({ tick: vTick + dur, data: [0x80 | ch, midi, 0] });
-						}
+					const midis = ev.type === 'rest' ? [] : ev.pitches.map(canonicalToMidiPitch);
+					const held = heldNotes.get(voiceIdx);
+					const nextHeld = new Map<number, { tick: number; data: number[] }>();
+					for (const midi of new Set(midis)) {
+						// 連結線接續的音只延後放開的時間，不重新發音
+						const tied = held?.get(midi);
+						const off =
+							tied && Math.abs(tied.tick - vTick) <= 1 ? tied : { tick: 0, data: [0x80 | ch, midi, 0] };
+						if (off !== tied) trackEvents.push({ tick: vTick, data: [0x90 | ch, midi, 80] }, off);
+						off.tick = vTick + dur;
+						if (ev.tieStart) nextHeld.set(midi, off);
 					}
+					heldNotes.set(voiceIdx, nextHeld);
 					vTick += dur;
 				}
-			}
+			});
 		}
 		tracks.push(buildTrackChunk(trackEvents));
 	});
