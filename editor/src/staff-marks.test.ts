@@ -125,6 +125,30 @@ describe('Ticket 11 五線譜的附屬記號', () => {
 		expect(row![1]!.left).toBeGreaterThan(row![0]!.left + 15);
 	});
 
+	it('倚音和弦畫出每個音與各自的升降記號', async () => {
+		const pitches = [
+			{ step: 'D' as const, octave: 5, alter: 1 },
+			{ step: 'A' as const, octave: 5, alter: -1 },
+		];
+		const chord = createNoteEvent({ type: 'note', pitches, duration: '16', grace: true });
+		const { measureStaffMeasure, drawStaffLine } = await loadStaffBuilder();
+		const measure = {
+			isBlank: false,
+			key: 0,
+			time: [4, 4] as [number, number],
+			clef: 'treble' as const,
+			voices: [[chord, note('C')]],
+		};
+		const [row] = measureStaffMeasure(measure).boxes;
+		expect(row).toHaveLength(1);
+		const drawn = drawStaffLine([{ ...measure, signatureX: 0, noteXs: [[60]], barX: 90 }], 90, false);
+		const [low, high] = drawn.noteExtents[0]![0]!.graces[0]!;
+		expect(low!.left).toBeCloseTo(high!.left, 5);
+		expect(low!.y).toBeGreaterThan(high!.y);
+		const count = (name: string): number => drawn.content.split(`data-name="${name}"`).length - 1;
+		expect([count('accidentals.sharp'), count('accidentals.flat')]).toEqual([1, 1]);
+	});
+
 	it('三連音中間的倚音不影響連音括弧', async () => {
 		const tuplet = { actual: 3, normal: 2, id: 't' };
 		const third = (step: Step) => note(step, { duration: '8', tuplet });

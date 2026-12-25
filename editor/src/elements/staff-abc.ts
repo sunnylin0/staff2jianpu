@@ -18,12 +18,12 @@ function fullMeasureRest(symbol: 'z' | 'x', [beats, beatType]: readonly [number,
 	return `${symbol}${eighths > 8 && Number.isInteger(eighths) ? eighths : 8}`;
 }
 
-/** 依序列出主音，並附上緊接在前面的倚音；和弦倚音與簡譜相同，只取第一個音。 */
-function groupGraces(events: readonly NoteEvent[]): Array<{ ev: NoteEvent; graces: CanonicalPitch[] }> {
-	let graces: CanonicalPitch[] = [];
+/** 依序列出主音，並附上緊接在前面的倚音；每個倚音可能是單音或和弦。 */
+function groupGraces(events: readonly NoteEvent[]): Array<{ ev: NoteEvent; graces: CanonicalPitch[][] }> {
+	let graces: CanonicalPitch[][] = [];
 	return events.flatMap((ev) => {
 		if (ev.grace) {
-			graces.push(...ev.pitches.slice(0, 1));
+			if (ev.pitches.length > 0) graces.push(ev.pitches);
 			return [];
 		}
 		const group = { ev, graces };
@@ -61,13 +61,14 @@ function voiceMeasureToAbc(measure: StaffMeasure, voiceIdx: number): string {
 		prev = { ev, meta };
 
 		const length = durationToAbcSuffix(ev.duration, ev.dots);
-		const graces = groups[i]!.graces.map((p) => formatAbcPitch(p, measureAlters, keyAlters)).join('');
+		const chordToAbc = (pitches: readonly CanonicalPitch[]): string => {
+			const notes = pitches.map((p) => formatAbcPitch(p, measureAlters, keyAlters)).join('');
+			return pitches.length > 1 ? `[${notes}]` : notes;
+		};
+		const graces = groups[i]!.graces.map(chordToAbc).join('');
 		const gracePrefix = graces ? `{${graces}}` : '';
 		let body = 'z';
-		if (ev.type !== 'rest' && ev.pitches.length > 0) {
-			const pitches = ev.pitches.map((p) => formatAbcPitch(p, measureAlters, keyAlters)).join('');
-			body = ev.pitches.length > 1 ? `[${pitches}]` : pitches;
-		}
+		if (ev.type !== 'rest' && ev.pitches.length > 0) body = chordToAbc(ev.pitches);
 		out += `${joined ? '' : ' '}${tuplet.prefix}${gracePrefix}${body}${length}`;
 	});
 	return out.trim();

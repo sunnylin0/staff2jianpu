@@ -90,10 +90,24 @@ export function layoutStaffHits(
 			bottom: y + (HIT.half + (isLowest ? HIT.outer : 0)) * space,
 			centerY: y,
 		});
-		const graces = graceIndices(eventsOf(measureNo, voiceIndex), eventIndex);
+		const chordHits = (
+			heads: ReadonlyArray<{ left: number; right: number; y: number }>,
+			target: NoteEvent,
+			targetIndex: number,
+		): StaffHit[] => {
+			const order = pitchOrder(target);
+			return heads.map((head, i) =>
+				headHit(head, { eventIndex: targetIndex, pitchIndex: order[i] ?? 0 }, [
+					i === 0,
+					i === heads.length - 1,
+				]),
+			);
+		};
+		const events = eventsOf(measureNo, voiceIndex);
+		const graces = graceIndices(events, eventIndex);
 		const graceHits = box.graces
 			.slice(0, graces.length)
-			.map((head, i) => headHit(head, { eventIndex: graces[i]!, pitchIndex: 0 }, [true, true]));
+			.flatMap((heads, i) => chordHits(heads, events[graces[i]!]!, graces[i]!));
 		if (box.heads.length === 0) {
 			const centerY = (box.top + box.bottom) / 2;
 			const half = Math.max(box.bottom - box.top, HIT.restHeight * space) / 2;
@@ -101,11 +115,7 @@ export function layoutStaffHits(
 			const rest = { left, right: box.right, top: centerY - half, bottom: centerY + half, centerY };
 			return [...graceHits, { ...base, eventIndex, pitchIndex: 0, ...rest }];
 		}
-		const order = pitchOrder(event);
-		const heads = box.heads.map((head, i) =>
-			headHit(head, { eventIndex, pitchIndex: order[i] ?? 0 }, [i === 0, i === box.heads.length - 1]),
-		);
-		return [...graceHits, ...heads];
+		return [...graceHits, ...chordHits(box.heads, event, eventIndex)];
 	});
 	separateVoices(hits);
 	return hits;

@@ -7,6 +7,14 @@ declare module 'abcjs/src/parse/abc_parse.js' {
 	export interface ParsedElement {
 		el_type: string;
 		direction?: string;
+		/** 在 ABC 原文中的結束位置。 */
+		endChar?: number;
+		gracenotes?: ParsedGraceNote[];
+	}
+	export interface ParsedGraceNote {
+		/** 音級高度，第一線為 2。 */
+		verticalPos: number;
+		accidental?: string;
 	}
 	export interface ParsedStaff {
 		clef: unknown;
@@ -25,6 +33,19 @@ declare module 'abcjs/src/parse/abc_parse.js' {
 	}
 }
 
+declare module 'abcjs/src/write/creation/elements/relative-element.js' {
+	/** 內容與 `AbcRelativeElement` 相同。 */
+	export default class RelativeElement {
+		constructor(
+			glyph: string | null | undefined,
+			dx: number,
+			width: number,
+			pitch: number,
+			options?: Record<string, unknown>,
+		);
+	}
+}
+
 declare module 'abcjs/src/write/creation/abstract-engraver.js' {
 	export interface AbcRelativeElement {
 		dx: number;
@@ -36,6 +57,16 @@ declare module 'abcjs/src/write/creation/abstract-engraver.js' {
 		pitch: number;
 		/** 符桿另一端的音級；其他圖形沒有。 */
 		pitch2?: number;
+		top: number;
+		bottom: number;
+		scalex: number;
+		scaley: number;
+	}
+	/** 倚音連到主音的弧線。 */
+	export interface AbcGraceSlur {
+		type: 'TieElem';
+		isGrace: true;
+		anchor1: AbcRelativeElement;
 	}
 	/** 連音數字與括弧；高度以音級表示，排版後才有值。 */
 	export interface AbcTriplet {
@@ -60,10 +91,12 @@ declare module 'abcjs/src/write/creation/abstract-engraver.js' {
 		extraw: number;
 		heads: AbcRelativeElement[];
 		setX(x: number): void;
+		addExtra(child: AbcRelativeElement): void;
+		addFixed(child: AbcRelativeElement): void;
 	}
 	export interface AbcVoiceElement {
 		children: AbcAbsoluteElement[];
-		otherchildren: Array<AbcTriplet | { type: string } | 'bar'>;
+		otherchildren: Array<AbcTriplet | AbcGraceSlur | { type: string } | 'bar'>;
 	}
 	export interface AbcStaffGroup {
 		startx: number;
@@ -78,6 +111,12 @@ declare module 'abcjs/src/write/creation/abstract-engraver.js' {
 		constructor(getTextSize: unknown, tuneNumber: number, options: Record<string, unknown>);
 		measureLength: number;
 		setStemHeight(heightInPixels: number): void;
+		addGraceNotes(
+			el: unknown,
+			voice: AbcVoiceElement,
+			target: AbcAbsoluteElement,
+			...rest: unknown[]
+		): number;
 		createABCLine(staffs: unknown[], tempo: unknown, lineIndex: number): AbcStaffGroup;
 	}
 }

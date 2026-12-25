@@ -135,6 +135,20 @@ describe('五線譜點選編輯', () => {
 		expect(byId(list, '1:0:1:0').right).toBeLessThan(byId(list, '1:0:2:0').right);
 	});
 
+	it('倚音和弦的音上下對齊並各有點選範圍，先後的倚音仍分開', () => {
+		const list = partHits(
+			toStaff(project([[[grace('F5 D5'), grace('A5'), note('C5'), grace('D5'), grace('F5'), note('E4')]]])),
+		);
+		expect(ids(list).sort()).toEqual(
+			['1:0:0:0', '1:0:0:1', '1:0:1:0', '1:0:2:0', '1:0:3:0', '1:0:4:0', '1:0:5:0'].sort(),
+		);
+		const [f, d, a, second, third] = ['0:0', '0:1', '1:0', '3:0', '4:0'].map((id) => byId(list, `1:0:${id}`));
+		expect(d!.left).toBeCloseTo(f!.left, 1);
+		expect(midY(d!)).toBeGreaterThan(midY(f!));
+		expect(a!.left).toBeGreaterThan(f!.right - 1);
+		expect(third!.left).toBeGreaterThan(second!.right - 1);
+	});
+
 	it('和弦的音不論存放順序，都對到正確高度的音符頭', () => {
 		const list = partHits(toStaff(project([[[note('G4 C4 E4'), note('E5 D5 F5 C5')]]])));
 		const order = (ev: number, idx: number[]): number[] => idx.map((i) => midY(byId(list, `1:0:${ev}:${i}`)));

@@ -689,7 +689,7 @@ function layoutStaffLine(
 				bottom: toY(bottom),
 				stem: stem && { x: staffX + stem.x * scale, top: toY(stem.top), bottom: toY(stem.bottom) },
 				heads: heads.map(toHead),
-				graces: graces.map(toHead),
+				graces: graces.map((group) => group.map(toHead)),
 			};
 		},
 	);

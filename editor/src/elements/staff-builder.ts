@@ -4,7 +4,7 @@
  * abcjs 負責建立元素、符桿、符槓與圖形，x 座標由呼叫端決定。
  * 本模組會帶入整套 abcjs，其他程式只能以 `import()` 動態載入。
  */
-import Parse, { type ParsedElement } from 'abcjs/src/parse/abc_parse.js';
+import Parse, { type ParsedElement, type ParsedGraceNote } from 'abcjs/src/parse/abc_parse.js';
 import AbstractEngraver, {
 	type AbcAbsoluteElement,
 	type AbcRelativeElement,
@@ -12,6 +12,7 @@ import AbstractEngraver, {
 	type AbcTriplet,
 	type AbcVoiceElement,
 } from 'abcjs/src/write/creation/abstract-engraver.js';
+import RelativeElement from 'abcjs/src/write/creation/elements/relative-element.js';
 import Selectables from 'abcjs/src/write/draw/selectables.js';
 import drawStaffGroup from 'abcjs/src/write/draw/staff-group.js';
 import Classes from 'abcjs/src/write/helpers/classes.js';
@@ -101,6 +102,152 @@ function applyPositions(staffGroup: AbcStaffGroup, place: (slots: StaffSlot[]) =
 	items.forEach(({ el, offset }, i) => el.setX(xs[i]! - offset));
 }
 
+/** 倚音的縮放比例，與 abcjs 相同。 */
+const GRACE_SCALE = 3 / 5;
+/** 相距不到這個音級數的升降記號會重疊，必須錯開。 */
+const ACCIDENTAL_CLEARANCE = 6;
+const ACCIDENTAL_GLYPHS: Record<string, string> = {
+	sharp: 'accidentals.sharp',
+	flat: 'accidentals.flat',
+	natural: 'accidentals.nat',
+	dblsharp: 'accidentals.dblsharp',
+	dblflat: 'accidentals.dblflat',
+};
+
+/** 和弦的主要音符頭對應全部音符頭，由低到高；補上的音符頭對應 `null`。 */
+const chordHeads = new WeakMap<AbcRelativeElement, AbcRelativeElement[] | null>();
+
+/** 列出一個音符前的倚音音符頭，每個倚音一組，各組由低到高。 */
+function graceHeadGroups(el: AbcAbsoluteElement): AbcRelativeElement[][] {
+	return el.children
+		.filter((child) => child.c?.startsWith('noteheads') && !el.heads.includes(child))
+		.flatMap((head) => {
+			const heads = chordHeads.get(head);
+			return heads === null ? [] : [heads ?? [head]];
+		});
+}
+
+/** 依原文的方括號，把 abcjs 拆開的倚音分組，各組由低到高。 */
+function groupGraceNotes(abc: string, el: ParsedElement): ParsedGraceNote[][] {
+	const notes = el.gracenotes ?? [];
+	// `endChar` 不含在音符內，可能正是下一個倚音的開頭
+	const open = abc.lastIndexOf('{', (el.endChar ?? 0) - 1);
+	const source = abc.slice(open + 1, abc.indexOf('}', open));
+	const sizes = (source.match(/\[[^\]]*\]|[A-Ga-g]/g) ?? []).map(
+		(item) => item.match(/[A-Ga-g]/g)?.length ?? 0,
+	);
+	let index = 0;
+	return sizes.map((size) =>
+		notes.slice(index, (index += size)).sort((a, b) => a.verticalPos - b.verticalPos),
+	);
+}
+
+/** 建立一個相對於音符定位的圖形。 */
+const createSymbol = (...args: ConstructorParameters<typeof RelativeElement>): AbcRelativeElement =>
+	new RelativeElement(...args) as AbcRelativeElement;
+
+/** 補上一個和弦中最高音以外的音符頭、加線、符桿與升降記號。 */
+function addLowerNotes(
+	target: AbcAbsoluteElement,
+	chord: readonly ParsedGraceNote[],
+	top: AbcRelativeElement,
+	accidental: AbcRelativeElement | undefined,
+): AbcRelativeElement[] {
+	const style = { scalex: top.scalex, scaley: top.scaley };
+	const heads = [top];
+	for (const note of chord.slice(0, -1).reverse()) {
+		// 相鄰的二度錯開到左側
+		const above = heads[0]!;
+		const beside = above.pitch - note.verticalPos === 1 && above.dx === top.dx;
+		const dx = beside ? top.dx - top.w : top.dx;
+		const head = createSymbol(top.c, dx, top.w, note.verticalPos, { ...style, thickness: 1 });
+		target.addExtra(head);
+		chordHeads.set(head, null);
+		heads.unshift(head);
+	}
+	chordHeads.set(top, heads);
+
+	const lowest = heads[0]!.pitch;
+	const stemX = top.dx + top.w;
+	target.addExtra(
+		createSymbol(null, stemX, 0, lowest + GRACE_SCALE / 3, {
+			type: 'stem',
+			pitch2: top.pitch + GRACE_SCALE / 3,
+			linewidth: -0.6,
+		}),
+	);
+	for (let line = 0; line >= lowest; line -= 2) {
+		if (line >= top.pitch) continue;
+		target.addFixed(createSymbol(null, top.dx - 1, top.w + 4 * GRACE_SCALE, line, { type: 'ledger' }));
+	}
+
+	if (accidental) {
+		// abcjs 依最高音的高度畫出記號，改畫成各音自己的記號
+		target.children.splice(target.children.indexOf(accidental), 1);
+		const columns: number[] = [];
+		const shift = Math.min(...heads.map((head) => head.dx)) - top.dx;
+		for (const { accidental: name, verticalPos } of [...chord].reverse()) {
+			const glyph = name && ACCIDENTAL_GLYPHS[name];
+			if (!glyph) continue;
+			const free = columns.findIndex((pitch) => pitch - verticalPos >= ACCIDENTAL_CLEARANCE);
+			const column = free >= 0 ? free : columns.length;
+			columns[column] = verticalPos;
+			const dx = accidental.dx + shift - column * (accidental.w * GRACE_SCALE + 1);
+			target.addExtra(
+				createSymbol(glyph, dx, accidental.w, verticalPos, {
+					...style,
+					top: verticalPos + (accidental.top - accidental.pitch),
+					bottom: verticalPos - (accidental.pitch - accidental.bottom),
+				}),
+			);
+		}
+	}
+	return heads;
+}
+
+/**
+ * 能畫倚音和弦的 abcjs 排版器。
+ *
+ * abcjs 會忽略倚音中的方括號，把和弦拆成先後的音。這裡先只交給它每個和弦的最高音，
+ * 由它決定位置、符桿與符槓，再把其餘的音補在同一根符桿上。
+ */
+class GraceChordEngraver extends AbstractEngraver {
+	/** 目前這行的 ABC，用來判斷哪些倚音同屬一個和弦。 */
+	source = '';
+
+	override addGraceNotes(
+		el: ParsedElement,
+		voice: AbcVoiceElement,
+		target: AbcAbsoluteElement,
+		...rest: unknown[]
+	): number {
+		const chords = groupGraceNotes(this.source, el);
+		if (chords.every((chord) => chord.length === 1)) {
+			return super.addGraceNotes(el, voice, target, ...rest);
+		}
+		const gracenotes = chords.map((chord) => {
+			// 任何一音有升降記號時都要預留寬度
+			const accidental = chord.find((note) => note.accidental)?.accidental;
+			return { ...chord.at(-1)!, ...(accidental ? { accidental } : {}) };
+		});
+		const [childStart, otherStart] = [target.children.length, voice.otherchildren.length];
+		const room = super.addGraceNotes({ ...el, gracenotes }, voice, target, ...rest);
+		const added = target.children.slice(childStart);
+		const tops = added.filter((child) => child.c?.startsWith('noteheads'));
+		const accidentals = added.filter((child) => child.c?.startsWith('accidentals'));
+		chords.forEach((chord, i) => {
+			const accidental = gracenotes[i]!.accidental ? accidentals.shift() : undefined;
+			if (chord.length === 1) return;
+			const [lowest] = addLowerNotes(target, chord, tops[i]!, accidental);
+			// 連到主音的小弧線從最低的音開始
+			for (const other of voice.otherchildren.slice(otherStart)) {
+				if (other !== 'bar' && 'isGrace' in other && other.anchor1 === tops[i]) other.anchor1 = lowest!;
+			}
+		});
+		return room;
+	}
+}
+
 interface EngraveOptions {
 	/** 行首不顯示拍號。 */
 	hideTime?: boolean;
@@ -127,10 +274,11 @@ function engrave(
 	const getFontAndAttr = new GetFontAndAttr(tune.formatting, classes);
 	const renderer = createHeadlessRenderer(paper, classes, getFontAndAttr, width);
 
-	const engraver = new AbstractEngraver(new GetTextSize(getFontAndAttr, paper), 0, {
+	const engraver = new GraceChordEngraver(new GetTextSize(getFontAndAttr, paper), 0, {
 		graceSlurs: true,
 	});
 	// 未設定符桿高度時，三連音與譜表高度會變成 NaN
+	engraver.source = abc;
 	engraver.setStemHeight(renderer.spacing.stemHeight);
 	const meter = tune.getMeterFraction();
 	engraver.measureLength = meter.num / meter.den;
@@ -169,8 +317,8 @@ export interface StaffNoteExtent {
 	stem: { x: number; top: number; bottom: number } | null;
 	/** 各音符頭的左右緣與中心高度，由低音到高音；休止符為空陣列。 */
 	heads: HeadBox[];
-	/** 主音左側的倚音音符頭，由左到右。 */
-	graces: HeadBox[];
+	/** 主音左側的倚音音符頭，每個倚音一組，由左到右；各組由低音到高音。 */
+	graces: HeadBox[][];
 }
 
 /** 連音數字的高度與左右寬度，單位分別為音級與像素。 */
@@ -226,7 +374,7 @@ function noteExtents(voice: AbcVoiceElement, yOf: (pitch: number) => number): St
 				bottom: yOf(Math.min(el.bottom ?? 0, ...spans.map((t) => t.low))),
 				stem: stem && { x: stem.x, top: yOf(stem.high), bottom: yOf(stem.low) },
 				heads: el.type === 'note' ? [...el.heads].sort((a, b) => a.pitch - b.pitch).map(toBox) : [],
-				graces: el.children.filter((c) => c.c?.startsWith('noteheads') && !el.heads.includes(c)).map(toBox),
+				graces: graceHeadGroups(el).map((group) => group.map(toBox)),
 			};
 		});
 }
