@@ -249,9 +249,14 @@ interface MeasureAccum {
 	volta: string | null;
 }
 
-/** 將單獨的 `Z`、`X` 換成符合該小節拍號的休止，保留倚音、和弦名稱與記號。 */
+/** 將單獨占一小節的 `Z`、`X` 或全休止符換成符合該小節拍號的休止，保留倚音、和弦名稱與記號。 */
 function fitWholeMeasureRest({ events, multiRest }: MeasureAccum, measure: GlobalMeasure): NoteEvent[] {
-	if (multiRest !== 1 || events.filter((ev) => !ev.grace).length !== 1) return events;
+	const [only, ...others] = events.filter((ev) => !ev.grace);
+	if (only?.type !== 'rest' || others.length > 0) return events;
+	const isWholeRest = only.duration === '1' && only.dots === 0;
+	// 全休止符在不足四拍的小節代表整小節；超過四拍的小節則是真正的四拍
+	const isShorterThanWhole = measure.time[0] < measure.time[1];
+	if (multiRest !== 1 && !(isWholeRest && isShorterThanWhole)) return events;
 	return events.flatMap((ev) => {
 		if (ev.grace) return [ev];
 		return fullMeasureRests(measure).map((rest, i) =>
@@ -400,7 +405,8 @@ function parseVoiceTimeline(
 		}
 
 		const isRest = Boolean(el.rest);
-		const rawDur = typeof el.duration === 'number' ? el.duration : 0.25;
+		// abcjs 依曲首拍號換算全休止符的長度，中途換拍號後會不符，因此還原成四拍
+		const rawDur = el.rest?.type === 'whole' ? 1 : typeof el.duration === 'number' ? el.duration : 0.25;
 		const parsedDur = wholeFractionToDuration(rawDur);
 		const pitches: CanonicalPitch[] = [];
 		const slurStart: string[] = [];

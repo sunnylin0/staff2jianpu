@@ -22,7 +22,7 @@
 - [ ] [08](../.scratch/abc-musicxml-round-trip-fixes/issues/08-musicxml-nested-slur-numbers.md)：MusicXML 巢狀圓滑線使用不同編號。
 - [ ] [09](../.scratch/abc-musicxml-round-trip-fixes/issues/09-musicxml-volta-endings.md)：MusicXML 跳房補上結束標記。
 - [x] [10](../.scratch/abc-musicxml-round-trip-fixes/issues/10-abc-parts-with-different-line-counts.md)：ABC 各分部行數不同時音符不跑到別的分部。
-- [ ] [11](../.scratch/abc-musicxml-round-trip-fixes/issues/11-abc-whole-rest-after-meter-change.md)：ABC 換拍號後的整小節休止長度正確。
+- [x] [11](../.scratch/abc-musicxml-round-trip-fixes/issues/11-abc-whole-rest-after-meter-change.md)：ABC 換拍號後的整小節休止長度正確。
 
 未列入的項目：ABC 歌詞延長線 `_` 與休止符上的歌詞，匯回後會消失。另外，第一分部以 `Z2` 以上休止時，只寫在其他分部的拍號、調號變更也會遺失（外來 ABC 才會遇到）。
 
@@ -92,7 +92,7 @@
 
 ## 5. 驗證方式
 
-候選 2 完成時（2026-12-26）的結果：前端 460 項測試、型別、lint、建置與瀏覽器 E2E 通過。
+ticket 11 完成時（2026-12-26）的結果：前端 504 項測試、型別、lint、建置與瀏覽器 E2E 通過。
 
 - **pre-commit**（`.githooks/pre-commit`）只對提交的 TypeScript／Python 檔做格式、lint 與型別檢查，**不跑測試**；提交前要自己跑測試，也不要略過 hook。
 - **測試逾時**：同時跑全部測試時，`encore-pdf`、`export-mupdf`（600 dpi）等可能因負載逾時。失敗時先單獨重跑該檔案，再判斷是不是真的錯誤。

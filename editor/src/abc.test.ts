@@ -800,3 +800,35 @@ describe('ABC 各分部行數不同時的匯入', () => {
 		]);
 	});
 });
+
+describe('ABC 換拍號後的整小節休止', () => {
+	const rests = (project: JianpuProject, partIdx = 0): string[] =>
+		project.parts[partIdx]!.measures.map((m) => eventText(m.voices[0]!.events));
+	it.each([
+		['3/4', 'z4 | [M:4/4] z4 | [M:2/4] z4 | C2 |]', ['r2.', 'r1', 'r2', 'C2']],
+		['4/4', 'z4 | [M:3/4] z4 | [M:4/4] z4 | C4 |]', ['r1', 'r2.', 'r1', 'C1']],
+	])('曲首 %s：單獨的全休止符依該小節的拍號', async (meter, body, expected) => {
+		const project = await loadAbc(`K:C\n${body}`, meter);
+		expect(rests(project)).toEqual(expected);
+		expect(beatIssues(project)).toEqual([]);
+	});
+
+	it('小節內還有其他音符或休止符時，全休止符維持四拍', async () => {
+		const project = await loadAbc('K:C\nC3 | [M:6/4] z4 z2 | C2 z4 |]', '3/4');
+		expect(rests(project)).toEqual(['C2.', 'r1 r2', 'C2 r1']);
+		expect(beatIssues(project)).toEqual([]);
+	});
+
+	it('多分部含多次換拍號時，匯出再匯回後拍數不變', async () => {
+		const project = await loadAbc(
+			'K:C\nV:1\nV:2\n[V:1] C3 | [M:4/4] C4 | [M:2/4] C2 | [M:4/4] z4 |]\n[V:2] z3 | Z | z2 | [M:4/4] C4 |]',
+			'3/4',
+		);
+		const expected = ['r2.', 'r1', 'r2', 'C1'];
+		expect(rests(project, 1)).toEqual(expected);
+		const back = await abcToProject(projectToFullAbc(project));
+		expect(rests(back, 1)).toEqual(expected);
+		expect(rests(back)).toEqual(['C2.', 'C1', 'C2', 'r1']);
+		expect(beatIssues(back)).toEqual([]);
+	});
+});
