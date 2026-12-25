@@ -53,6 +53,7 @@ import {
 	renderScorePagesSvg,
 	type CrowdedLine,
 } from './jianpu';
+import { partViewIndices } from './grand-staff';
 import { clampBarlineShift, findInnerBarline, type InnerBarline, type MeasureLine } from './measure-widths';
 import {
 	buildPlaybackTimeline,
@@ -61,7 +62,13 @@ import {
 	type PlayerState,
 } from './playback';
 import { selectionToDomSelectors } from './selection-codec';
-import { getStaffBuilder, isStaffPart, loadStaffBuilder, scoreHasStaff } from './staff-loader';
+import {
+	getStaffBuilder,
+	isStaffPart,
+	loadStaffBuilder,
+	partViewHasStaff,
+	scoreHasStaff,
+} from './staff-loader';
 import { clampFinite, resolveLayout, toggleMeasureBreak } from './styles';
 import type { BarLineLeft, BarLineRight, JianpuProject, NoteEvent, Offset2D, Part } from './types';
 
@@ -78,6 +85,8 @@ export type WorkspaceChangeKind =
 	| 'contextMenu'
 	| 'playback'
 	| 'staff'
+	/** 目前分部改變；點選大譜表的另一行時畫面不需重畫。 */
+	| 'activePart'
 	| 'status';
 
 export interface BeatIssueEntry {
@@ -574,21 +583,23 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				onMeasureLines,
 			});
 		} else {
-			const part = project.parts[activePartIdx];
-			const partIssues = part ? validatePartBeats(project.global.measures, part) : [];
-			const invalidMeasures = new Set(partIssues.map((b) => b.measureNo));
-			for (const issue of partIssues) {
-				nextIssues.push({ partIdx: activePartIdx, partName: part?.name ?? '', issue });
+			const invalidByPart = new Map<number, Set<number>>();
+			for (const idx of partViewIndices(project, activePartIdx)) {
+				const part = project.parts[idx];
+				const partIssues = part ? validatePartBeats(project.global.measures, part) : [];
+				invalidByPart.set(idx, new Set(partIssues.map((b) => b.measureNo)));
+				for (const issue of partIssues) nextIssues.push({ partIdx: idx, partName: part?.name ?? '', issue });
 			}
 			beatIssues = nextIssues;
-			if (isStaffPart(project, activePartIdx) && !getStaffBuilder()) {
+			if (partViewHasStaff(project, activePartIdx) && !getStaffBuilder()) {
 				pagesSvg = [];
 				void loadStaffBuilderAndRedraw();
 				return;
 			}
 			pagesSvg = renderPartPagesSvg(project, activePartIdx, {
 				selected: selection,
-				invalidMeasures,
+				invalidMeasures: invalidByPart.get(activePartIdx),
+				invalidMeasuresByPart: invalidByPart,
 				onCrowdedLines,
 				onMeasureLines,
 			});
@@ -708,7 +719,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		if (clamped === activePartIdx) return;
 		activePartIdx = clamped;
 		recomputePagesAndIssues();
-		emit(['pages', 'selection']);
+		emit(['pages', 'selection', 'activePart']);
 		void syncStaffView();
 	}
 
@@ -756,10 +767,22 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		return true;
 	}
 
+	/** 點選大譜表的另一行時，工具列的分部設定改為該分部。 */
+	function followSelectedPart(): void {
+		if (!selection || selection.kind === 'meta' || !isGrandStaffView()) return;
+		if (selection.partIdx === activePartIdx || !('measureNo' in selection) || selection.measureNo <= 0)
+			return;
+		if (!partViewIndices(project!, activePartIdx).includes(selection.partIdx)) return;
+		activePartIdx = selection.partIdx;
+		emit(['activePart']);
+		void syncStaffView();
+	}
+
 	function setSelection(sel: EditorSelection | null): void {
 		selection = sel;
 		syncPlayStartFromSelection(sel);
 		emit(['selection']);
+		followSelectedPart();
 	}
 
 	function toggleInsertTextMode(enabled?: boolean): boolean {
@@ -936,8 +959,11 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	}
 
 	/** 總譜中各分部的小節號與索引相同，須限定在該分部的列內。 */
+	const isGrandStaffView = (): boolean =>
+		viewMode === 'part' && project !== null && partViewIndices(project, activePartIdx).length > 1;
+
 	const rowPrefix = (partIdx: number): string =>
-		viewMode === 'score' ? `.score-part-row[data-part-idx="${partIdx}"] ` : '';
+		viewMode === 'score' || isGrandStaffView() ? `.score-part-row[data-part-idx="${partIdx}"] ` : '';
 
 	function computeDragPreviewSelector(target: Exclude<DragTargetSpec, BarlineSelection>): string {
 		if (target.kind === 'measureNo') {
@@ -972,7 +998,12 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			{ measureNo: line[left]!.no, side: 'right' as const },
 			{ measureNo: line[left + 1]!.no, side: 'left' as const },
 		];
-		return sides.map((bar) => selectionToDomSelectors({ kind: 'barline', partIdx, ...bar })[0]!).join(', ');
+		const selectors = sides.map((bar) => selectionToDomSelectors({ kind: 'barline', partIdx, ...bar })[0]!);
+		// 大譜表兩行之間的小節線一起移動
+		if (project?.parts.some((part) => part.grandStaffId)) {
+			selectors.push(`.grand-staff-bar[data-bar-no="${line[left]!.no}"]`);
+		}
+		return selectors.join(', ');
 	}
 
 	function canDragBarline(sel: BarlineSelection): boolean {
@@ -1210,6 +1241,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				selection.range?.includes(parsedSel.eventIdx);
 			if (!sameMulti) {
 				selection = parsedSel;
+				followSelectedPart();
 				syncPlayStartFromSelection(parsedSel);
 			}
 		} else if (pm && selection && 'measureNo' in selection && selection.measureNo !== pm.no) {
@@ -1618,13 +1650,14 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			}
 			return;
 		}
-		const isScoreMode = viewMode === 'score';
+		const visibleParts =
+			viewMode === 'part' && project ? new Set(partViewIndices(project, activePartIdx)) : null;
 		const nextJianpu: string[] = [];
 		const nextStaff: string[] = [];
 		let nextScrollKey = '';
 
 		for (const cur of activeCursors) {
-			if (!isScoreMode && cur.partIdx !== activePartIdx) continue;
+			if (visibleParts && !visibleParts.has(cur.partIdx)) continue;
 			const prefix = rowPrefix(cur.partIdx);
 			nextJianpu.push(
 				`${prefix}.selectable[data-select-type="pitch"][data-measure-no="${cur.measureNo}"][data-voice-idx="${cur.voiceIdx}"][data-event-idx="${cur.eventIdx}"]`,
@@ -1665,7 +1698,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		);
 		playStartMeasureNo = startNo;
 		const timeline = buildPlaybackTimeline(project, {
-			partIdx: options?.scope === 'all' ? null : activePartIdx,
+			partIdx: options?.scope === 'all' ? null : partViewIndices(project, activePartIdx),
 			startMeasureNo: startNo,
 		});
 		if (timeline.totalDurationSec <= 0) {

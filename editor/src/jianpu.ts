@@ -35,6 +35,7 @@ import {
 	type PlacedStaffArc,
 	type StaffArc,
 } from './elements/staff-arcs';
+import { partViewIndices, partViewName, shareMeasures } from './grand-staff';
 import { layoutStaffHits, type StaffHit } from './elements/staff-hits';
 import { placeStaffMarks, type PlacedStaffMarks, type StaffMarkInput } from './elements/staff-marks';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
@@ -259,6 +260,8 @@ export interface CrowdedLine {
 export interface RenderSvgOptions {
 	selected?: EditorSelection | null;
 	invalidMeasures?: Set<number>;
+	/** 大譜表各分部拍數不符的小節，以分部索引為鍵。 */
+	invalidMeasuresByPart?: Map<number, Set<number>>;
 	/** 排版後回報放不下的行；沒有時傳入空陣列。 */
 	onCrowdedLines?: (lines: CrowdedLine[]) => void;
 	/** 排版後回報每一行各小節的寬度，供拖動小節線使用。 */
@@ -1236,6 +1239,16 @@ function renderArticulationsAndTremolo(
 	}
 
 	return { svg: parts.join(''), topY };
+}
+
+/** 繪製連接上下兩行的反覆開始記號，只有粗細兩條直線。 */
+function renderRepeatStartConnector(x: number, top: number, bottom: number): string {
+	return renderLeftBarline(x, top, bottom, 'repeatStart').replace(/<circle[^>]*\/>/g, '');
+}
+
+/** 繪製連接上下兩行的小節線；反覆記號只延伸直線，圓點留在各行。 */
+function renderBarlineConnector(x: number, top: number, bottom: number, kind: BarLineRight): string {
+	return renderRightBarline(x, top, bottom, kind === 'repeatEnd' ? 'final' : kind);
 }
 
 /** 為左右小節線加上寬版透明點擊熱區與選取外框標記。 */
@@ -3066,7 +3079,7 @@ function lineBarRange(
 }
 
 /**
- * 渲染單一分部的分頁 SVG 字串陣列，依分部的記譜方式繪製簡譜或五線譜。
+ * 渲染單一分部的分頁 SVG 字串陣列，依分部的記譜方式繪製簡譜或五線譜；大譜表同時繪製兩行。
  *
  * @param project 簡譜專案資料
  * @param partIndex 目標分部索引（預設 `0`）
@@ -3080,6 +3093,8 @@ export function renderPartPagesSvg(
 ): string[] {
 	const part = project.parts[partIndex];
 	if (!part) return [];
+	const viewIndices = partViewIndices(project, partIndex);
+	if (viewIndices.length > 1) return renderGrandStaffPagesSvg(project, viewIndices, options);
 	const selected = options?.selected ?? null;
 	const invalidMeasures = options?.invalidMeasures;
 
@@ -3407,7 +3422,8 @@ function renderScorePartRow(params: {
 	hasStaff: boolean;
 	staffStartX: number;
 	marginLeft: number;
-	labelSize: number;
+	/** 左側分部名稱的字級；`null` 表示不標示。 */
+	labelSize: number | null;
 	fontSize: number;
 	st: ResolvedStyles;
 	lyCfg: ResolvedLayout;
@@ -3439,10 +3455,12 @@ function renderScorePartRow(params: {
 	els.push(`<g class="score-part-row" data-part-idx="${partIndex}">`);
 	if (line.staff) els.push(line.staff.render(baselineY));
 	// 左側分部名稱標籤；五線譜對齊譜表中央
-	const labelY = line.staff ? (barTop + barBottom) / 2 + labelSize * 0.35 : baselineY - 1;
-	els.push(
-		`<text x="${marginLeft}" y="${labelY.toFixed(1)}" font-family="${escapeXml(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXml(part.name)}</text>`,
-	);
+	if (labelSize !== null) {
+		const labelY = line.staff ? (barTop + barBottom) / 2 + labelSize * 0.35 : baselineY - 1;
+		els.push(
+			`<text x="${marginLeft}" y="${labelY.toFixed(1)}" font-family="${escapeXml(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXml(part.name)}</text>`,
+		);
+	}
 
 	const firstMeasureNo = line.slots[0]?.globalMeasure.no ?? 1;
 	const firstBarLeft = hasStaff ? 'normal' : (line.slots[0]?.globalMeasure.barLeft ?? 'normal');
@@ -3519,6 +3537,63 @@ function renderScorePartRow(params: {
 	els.push('</g>');
 }
 
+/** 大括號的寬度，與它右側到系統線的間隔。 */
+const BRACE = { width: 8, gap: 1.5 };
+
+/** 繪製大譜表左側的大括號；`right` 為上下兩端的 x，中央尖端朝左。 */
+function renderBrace(right: number, top: number, bottom: number): string {
+	const tip = right - BRACE.width;
+	const mid = (top + bottom) / 2;
+	const half = (bottom - top) / 2;
+	const pt = (dx: number, dy: number): string => `${(right + dx).toFixed(1)} ${(mid + dy).toFixed(1)}`;
+	/** 外緣與內緣的控制點不同，中段較粗、兩端與尖端收細。 */
+	const outer = [pt(-9.5, -half * 0.8), pt(-0.5, -half * 0.22)];
+	const inner = [pt(3, -half * 0.18), pt(-7, -half * 0.76)];
+	const outerLow = [pt(-0.5, half * 0.22), pt(-9.5, half * 0.8)];
+	const innerLow = [pt(-7, half * 0.76), pt(3, half * 0.18)];
+	const tipPoint = `${tip.toFixed(1)} ${mid.toFixed(1)}`;
+	const d =
+		`M ${pt(0, -half)} C ${outer.join(' ')} ${tipPoint} C ${outerLow.join(' ')} ${pt(0, half)} ` +
+		`C ${innerLow.join(' ')} ${tipPoint} C ${inner.join(' ')} ${pt(0, -half)} Z`;
+	return `<path class="grand-staff-brace" d="${d}" fill="#111" />`;
+}
+
+/** 繪製系統中每組大譜表的大括號，以及兩行之間相連的小節線。 */
+function renderGrandStaffFrames(
+	rows: ReadonlyArray<{ row: ScoreSystem['rows'][number]; barTop: number; barBottom: number }>,
+	startBarX: number,
+	systemLineX: number,
+): string {
+	return rows
+		.slice(1)
+		.map((lower, i) => {
+			const upper = rows[i]!;
+			const { grandStaffId } = lower.row.part;
+			if (!grandStaffId || upper.row.part.grandStaffId !== grandStaffId) return '';
+			const { geometry, slots } = lower.row.line;
+			const [top, bottom] = [upper.barBottom, lower.barTop];
+			let barX = geometry.contentX;
+			const bars = slots.map(({ globalMeasure }, slotIdx) => {
+				barX += geometry.measureWidths[slotIdx]!;
+				// 下一小節的反覆開始與這條小節線在同一處，拖動時一起移動
+				const next = slots[slotIdx + 1]?.midLineRepeatStart
+					? renderRepeatStartConnector(barX + 1, top, bottom)
+					: '';
+				const bar = renderBarlineConnector(barX, top, bottom, globalMeasure.barRight);
+				return `<g class="grand-staff-bar" data-bar-no="${globalMeasure.no}">${bar}${next}</g>`;
+			});
+			const first = slots[0];
+			const startBar = first?.midLineRepeatStart
+				? renderLeftBarline(startBarX, top, bottom, 'normal') +
+					renderRepeatStartConnector(geometry.contentX + 1, top, bottom)
+				: first?.globalMeasure.barLeft === 'repeatStart'
+					? renderRepeatStartConnector(startBarX, top, bottom)
+					: renderLeftBarline(startBarX, top, bottom, 'normal');
+			return renderBrace(systemLineX - BRACE.gap, upper.barTop, lower.barBottom) + startBar + bars.join('');
+		})
+		.join('');
+}
+
 /**
  * 繪製總譜單一系統（左端系統連結線、跨分部縱向小節線與各分部列）。
  */
@@ -3529,7 +3604,7 @@ function renderScoreSystem(params: {
 	sysY: number;
 	pageIdx: number;
 	staffStartX: number;
-	labelSize: number;
+	labelSize: number | null;
 	shell: PageRenderShell;
 	selected: EditorSelection | null;
 	invalidMeasuresByPart?: Map<number, Set<number>>;
@@ -3562,20 +3637,25 @@ function renderScoreSystem(params: {
 
 	const topBarTop = rowPositions[0]?.barTop ?? sysY;
 	const bottomBarBottom = rowPositions[rowPositions.length - 1]?.barBottom ?? sysY + 20;
-	// 總譜左側系統連結線與每條縱向貫穿小節線
-	els.push(
-		`<line x1="${(staffStartX - 6).toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${(staffStartX - 6).toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#111" stroke-width="1.4" />`,
-	);
+	// 總譜左側系統連結線與每條縱向貫穿小節線；大譜表的分譜直接由行首小節線相連
+	const isScore = labelSize !== null;
+	if (isScore)
+		els.push(
+			`<line x1="${(staffStartX - 6).toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${(staffStartX - 6).toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#111" stroke-width="1.4" />`,
+		);
 	const hasStaff = sys.rows.some((row) => row.line.staff !== null);
 	let barCursorX = sys.geometry.contentX;
 	for (const measureWidth of sys.geometry.measureWidths) {
 		barCursorX += measureWidth;
-		if (sys.rows.length > 1) {
+		if (isScore && sys.rows.length > 1) {
 			els.push(
 				`<line x1="${barCursorX.toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${barCursorX.toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#999" stroke-width="0.45" />`,
 			);
 		}
 	}
+
+	const systemLineX = isScore ? staffStartX - 6 : staffStartX - 4;
+	els.push(renderGrandStaffFrames(rowPositions, staffStartX - 4, systemLineX));
 
 	rowPositions.forEach((rowPos, rIdx) => {
 		renderScorePartRow({
@@ -3614,11 +3694,8 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		.filter(({ part }) => part.showInScore !== false);
 	if (activeParts.length === 0 || project.global.measures.length === 0) return [];
 
-	const selected = options?.selected ?? null;
-	const invalidMeasuresByPart = options?.invalidMeasuresByPart;
-
 	const shell = createPageRenderShell(project);
-	const { st, lyCfg, pageWidth, pageHeight, marginLeft, marginRight } = shell;
+	const { st, marginLeft } = shell;
 
 	const labelSize = Math.min(st.partName.size, 10);
 	const maxLabelW = activeParts.reduce(
@@ -3626,10 +3703,10 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		0,
 	);
 	const partLabelColumnW = Math.min(72, Math.max(36, Math.ceil(maxLabelW + 10)));
-	const staffStartX = marginLeft + partLabelColumnW;
-	const staffEndX = pageWidth - marginRight;
-	const usableWidth = Math.max(80, staffEndX - staffStartX);
-
+	const hasBrace = activeParts.some(
+		({ part }, i) => part.grandStaffId && part.grandStaffId === activeParts[i + 1]?.part.grandStaffId,
+	);
+	const braceColumnW = hasBrace ? BRACE.width + BRACE.gap : 0;
 	const expandedByPart: ExpandedScorePart[] = activeParts.map(({ part, partIndex }) => {
 		const staff = isStaffPart(project, partIndex) ? createStaffContext(part, st) : null;
 		return {
@@ -3645,7 +3722,88 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 			),
 		};
 	});
-	const hasStaff = expandedByPart.some((entry) => entry.staff !== null);
+	return renderSystemPagesSvg(
+		project,
+		shell,
+		{
+			rows: expandedByPart,
+			staffStartX: marginLeft + partLabelColumnW + braceColumnW,
+			labelSize,
+			widthFactors: project.layout.scoreMeasureWidths,
+			partLabel: '總譜',
+			defaultFooter: expandedByPart.some((entry) => entry.staff !== null) ? '總譜' : '簡譜總譜',
+		},
+		options,
+	);
+}
+
+/** 繪製大譜表的分譜：兩個分部共用拍點、換行與小節寬度，並以大括號相連。 */
+function renderGrandStaffPagesSvg(
+	project: JianpuProject,
+	partIndices: readonly number[],
+	options: RenderSvgOptions | undefined,
+): string[] {
+	const shell = createPageRenderShell(project);
+	const { st, marginLeft } = shell;
+	const parts = partIndices.map((idx) => project.parts[idx]!);
+	const shared = shareMeasures(project.global.measures, parts);
+	const rows: ExpandedScorePart[] = parts.map((part, rowIdx) => {
+		const partIndex = partIndices[rowIdx]!;
+		const staff = isStaffPart(project, partIndex) ? createStaffContext(part, st) : null;
+		const sizes = jianpuSizes(spacingStyles(st, [staff]));
+		const tracker: SlotTrackerState = { prevKey: null, prevTs: null, prevStaff: null };
+		return {
+			part,
+			partIndex,
+			suppressLyrics: false,
+			staff,
+			slots: shared.map(({ globalMeasure, measures }) =>
+				createMeasureSlot(globalMeasure, measures[rowIdx]!, part, tracker, sizes, false, staff),
+			),
+		};
+	});
+	const isJianpu = rows.every((entry) => entry.staff === null);
+	const name = partViewName(parts);
+	return renderSystemPagesSvg(
+		project,
+		shell,
+		{
+			rows,
+			staffStartX: marginLeft + 18,
+			labelSize: null,
+			widthFactors: parts[0]!.measureWidths,
+			partLabel: isJianpu ? `${name}簡譜` : name,
+			defaultFooter: isJianpu ? formatFooterOctaveText(parts[0]!) : '',
+		},
+		options,
+	);
+}
+
+interface SystemPagesConfig {
+	rows: ExpandedScorePart[];
+	/** 樂譜主體的左邊界。 */
+	staffStartX: number;
+	/** 左側分部名稱的字級；分譜為 `null`，不標示也不留欄位。 */
+	labelSize: number | null;
+	widthFactors: MeasureWidthFactors | undefined;
+	/** 頁首左側的名稱。 */
+	partLabel: string;
+	defaultFooter: string;
+}
+
+/** 將上下對齊的多個分部排成系統並分頁；總譜與大譜表的分譜共用。 */
+function renderSystemPagesSvg(
+	project: JianpuProject,
+	shell: PageRenderShell,
+	config: SystemPagesConfig,
+	options: RenderScoreOptions | undefined,
+): string[] {
+	const { rows: expandedByPart, staffStartX, labelSize, widthFactors, partLabel, defaultFooter } = config;
+	const selected = options?.selected ?? null;
+	const invalidMeasuresByPart = options?.invalidMeasuresByPart;
+	const { st, lyCfg, pageWidth, pageHeight, marginRight } = shell;
+	const staffEndX = pageWidth - marginRight;
+	const usableWidth = Math.max(80, staffEndX - staffStartX);
 	const spacingSt = spacingStyles(
 		st,
 		expandedByPart.map((entry) => entry.staff),
@@ -3667,7 +3825,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		usableWidth,
 		leadWidth,
 		spacingNoteScale,
-		project.layout.scoreMeasureWidths,
+		widthFactors,
 	);
 	options?.onMeasureLines?.(lineWidths.map((line) => line.measures));
 	const systems = buildScoreSystems(expandedByPart, brokenLines, metrics, staffStartX, lineWidths, st, lyCfg);
@@ -3689,9 +3847,12 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 		const lastSys = sysList[sysList.length - 1];
 		const firstIdx = firstSys?.measureIndices[0] ?? 0;
 		const lastIdx = lastSys?.measureIndices[lastSys.measureIndices.length - 1] ?? 0;
-		const firstMeasure = project.global.measures[firstIdx];
-		const lastMeasureNo = project.global.measures[lastIdx]?.no ?? 1;
-		const topEntry = activeParts[0]!;
+		const { slots } = expandedByPart[0]!;
+		const firstMeasure = slots[firstIdx]?.globalMeasure;
+		const lastSlot = slots[lastIdx];
+		const lastMeasureNo =
+			(lastSlot?.globalMeasure.no ?? 1) + Math.max(1, lastSlot?.partMeasure.multiRest ?? 1) - 1;
+		const topEntry = expandedByPart[0]!;
 		const keyForInfo = keyPart
 			? firstMeasure
 				? resolveJianpuKey(keyPart, firstMeasure.no, firstMeasure.key)
@@ -3702,7 +3863,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 			els,
 			pageNo,
 			project,
-			partLabel: '總譜',
+			partLabel,
 			partIndexForMeta: topEntry.partIndex,
 			firstMeasure,
 			lastMeasureNo,
@@ -3736,7 +3897,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 			els,
 			project,
 			partIndexForMeta: topEntry.partIndex,
-			footerLabel: project.meta.footerNote?.trim() || (hasStaff ? '總譜' : '簡譜總譜'),
+			footerLabel: project.meta.footerNote?.trim() || defaultFooter,
 			pageNo,
 			totalPages,
 			pageWidth,

@@ -1,5 +1,6 @@
 /** 五線譜繪圖模組的載入狀態；只有要畫五線譜時才下載 abcjs，載入後繪圖即可同步進行。 */
 import type * as StaffBuilderModule from './elements/staff-builder';
+import { partViewIndices } from './grand-staff';
 import type { JianpuProject } from './types';
 
 export type StaffBuilder = typeof StaffBuilderModule;
@@ -25,6 +26,11 @@ export function loadStaffBuilder(): Promise<StaffBuilder> {
 /** 指定分部是否以五線譜顯示。 */
 export function isStaffPart(project: JianpuProject, partIdx: number): boolean {
 	return project.parts[partIdx]?.notation === 'staff';
+}
+
+/** 分譜顯示的分部是否有五線譜；大譜表包含兩個分部。 */
+export function partViewHasStaff(project: JianpuProject, partIdx: number): boolean {
+	return partViewIndices(project, partIdx).some((idx) => isStaffPart(project, idx));
 }
 
 /** 總譜中顯示的分部是否有五線譜。 */

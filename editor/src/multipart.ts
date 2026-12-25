@@ -1,3 +1,4 @@
+import { nextGrandStaffId, normalizeGrandStaves, partViewIndices, usedGrandStaffIds } from './grand-staff';
 import { createEmptyMeasure, createPart, ensureUniquePartId, slugPartId } from './project-builder';
 import { keySignatureLabel } from './theory';
 import type { JianpuProject, Part } from './types';
@@ -33,24 +34,49 @@ export function createBlankPart(project: JianpuProject, name?: string): Part {
 	});
 }
 
-/** 調整分部順序，將索引 `fromIdx` 移動至 `toIdx`；若索引無效或未變動則回傳 `false`。 */
+/**
+ * 調整分部順序，將索引 `fromIdx` 移動至 `toIdx`；若索引無效或未變動則回傳 `false`。
+ *
+ * 大譜表整組一起移動，不會被其他分部插入；在同一組內移動則上下對調。
+ */
 export function reorderPart(project: JianpuProject, fromIdx: number, toIdx: number): boolean {
 	const count = project.parts.length;
 	if (fromIdx < 0 || fromIdx >= count || toIdx < 0 || toIdx >= count || fromIdx === toIdx) {
 		return false;
 	}
-	const [moved] = project.parts.splice(fromIdx, 1);
-	if (!moved) return false;
-	project.parts.splice(toIdx, 0, moved);
+	const units = project.parts.flatMap((_, idx) => {
+		const indices = partViewIndices(project, idx);
+		return indices[0] === idx ? [indices] : [];
+	});
+	const fromUnit = units.findIndex((unit) => unit.includes(fromIdx));
+	const toUnit = units.findIndex((unit) => unit.includes(toIdx));
+	if (fromUnit === toUnit) {
+		units[fromUnit]!.reverse();
+		// 分譜共用的寬度倍率存在第一個分部，對調後仍留在上面
+		const [upper, lower] = [project.parts[fromIdx]!, project.parts[toIdx]!];
+		const [upperWidths, lowerWidths] = [upper.measureWidths, lower.measureWidths];
+		setMeasureWidths(upper, lowerWidths);
+		setMeasureWidths(lower, upperWidths);
+	} else {
+		units.splice(toUnit, 0, ...units.splice(fromUnit, 1));
+	}
+	const { parts } = project;
+	project.parts = units.flat().map((idx) => parts[idx]!);
 	return true;
 }
 
-/** 刪除指定分部，至少保留最後一個分部；若無法刪除則回傳 `false`。 */
+function setMeasureWidths(part: Part, widths: Part['measureWidths']): void {
+	if (widths) part.measureWidths = widths;
+	else delete part.measureWidths;
+}
+
+/** 刪除指定分部，至少保留最後一個分部；屬於大譜表時另一個分部改為獨立。若無法刪除則回傳 `false`。 */
 export function deletePart(project: JianpuProject, partIdx: number): boolean {
 	if (project.parts.length <= 1 || partIdx < 0 || partIdx >= project.parts.length) {
 		return false;
 	}
 	project.parts.splice(partIdx, 1);
+	normalizeGrandStaves(project);
 	return true;
 }
 
@@ -189,7 +215,7 @@ function copyMeasureAnchoredTexts(
 
 /**
  * 將匯入專案的分部與對應小節錨定文字深拷貝並附加至目標專案，
- * 自動避免分部 ID 碰撞並同步重映射小節錨定文字的 `part` 參照，回傳新增分部索引陣列。
+ * 自動避免分部 ID 與大譜表分組碰撞並同步重映射小節錨定文字的 `part` 參照，回傳新增分部索引陣列。
  *
  * @param target 目標專案
  * @param incoming 待匯入的來源專案
@@ -199,6 +225,8 @@ export function mergeIncomingPartsIntoProject(target: JianpuProject, incoming: J
 	const existingIds = new Set(target.parts.map((p) => p.id));
 	const addedIndices: number[] = [];
 	const remappedPartIds = new Map<string, string>();
+	const usedGroupIds = usedGrandStaffIds(target);
+	const remappedGroupIds = new Map<string, string>();
 
 	for (const srcPart of incoming.parts) {
 		const rawOldId = srcPart.id;
@@ -207,6 +235,17 @@ export function mergeIncomingPartsIntoProject(target: JianpuProject, incoming: J
 		cloned.name = cloned.name.trim() || `分部 ${target.parts.length + 1}`;
 		cloned.showInScore ??= true;
 		cloned.showLyricsInScore ??= true;
+		if (cloned.grandStaffId) {
+			let groupId = remappedGroupIds.get(cloned.grandStaffId);
+			if (!groupId) {
+				groupId = usedGroupIds.has(cloned.grandStaffId)
+					? nextGrandStaffId(usedGroupIds)
+					: cloned.grandStaffId;
+				usedGroupIds.add(groupId);
+				remappedGroupIds.set(cloned.grandStaffId, groupId);
+			}
+			cloned.grandStaffId = groupId;
+		}
 		addedIndices.push(target.parts.length);
 		target.parts.push(cloned);
 		if (rawOldId && !remappedPartIds.has(rawOldId)) {
@@ -214,6 +253,7 @@ export function mergeIncomingPartsIntoProject(target: JianpuProject, incoming: J
 		}
 	}
 
+	normalizeGrandStaves(target);
 	copyMeasureAnchoredTexts(target, incoming.texts, remappedPartIds);
 	return addedIndices;
 }

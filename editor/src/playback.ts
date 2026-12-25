@@ -2,8 +2,8 @@ import { eventQuarterBeats, tempoBeatQuarters } from './theory';
 import type { CanonicalPitch, GlobalMeasure, JianpuProject, NoteEvent, PartMeasure } from './types';
 
 export interface PlaybackOptions {
-	/** 指定單一分部索引；為 null 或 undefined 時合奏全曲所有分部 */
-	partIdx?: number | null;
+	/** 指定一個或多個分部索引；為 null 或 undefined 時合奏全曲所有分部 */
+	partIdx?: number | readonly number[] | null;
 	/** 起播小節號（預設從第 1 小節） */
 	startMeasureNo?: number;
 }
@@ -288,7 +288,7 @@ export function buildPlaybackTimeline(
 
 	const partIndices =
 		options.partIdx !== null && options.partIdx !== undefined
-			? [options.partIdx].filter((idx) => idx >= 0 && idx < project.parts.length)
+			? [options.partIdx].flat().filter((idx) => idx >= 0 && idx < project.parts.length)
 			: project.parts.map((_, idx) => idx);
 
 	const sounds: PlaybackSoundNote[] = [];

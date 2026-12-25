@@ -1,7 +1,8 @@
 import { sliceProjectForParts } from './embedded-project';
+import { partViewIndices, partViewName } from './grand-staff';
 import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import { runMupdfExport, type BrowserExportResult } from './mupdf-worker-client';
-import { isStaffPart, loadStaffBuilder, scoreHasStaff } from './staff-loader';
+import { loadStaffBuilder, partViewHasStaff, scoreHasStaff } from './staff-loader';
 import type { JianpuProject } from './types';
 
 export type ExportFormat = 'pdf' | 'png' | 'jpg' | 'svg';
@@ -80,20 +81,24 @@ export function buildExportPayload(
 		};
 	}
 
-	const indices =
+	// 大譜表的兩個分部輸出成同一份分譜
+	const views =
 		options.scope === 'all'
-			? project.parts.map((_, idx) => idx)
+			? project.parts
+					.map((_, idx) => partViewIndices(project, idx))
+					.filter((indices, idx) => indices[0] === idx)
 			: project.parts[currentPartIdx]
-				? [currentPartIdx]
+				? [partViewIndices(project, currentPartIdx)]
 				: [];
 
-	const items: ExportRequestItem[] = indices.map((idx) => {
-		const part = project.parts[idx]!;
+	const items: ExportRequestItem[] = views.map((indices) => {
+		const idx = indices[0]!;
 		const svgs = renderPartPagesSvg(project, idx);
-		const staffSvgs = options.includeStaff && staffSvgsProvider ? staffSvgsProvider(idx) : undefined;
-		const projectJson = shouldEmbed ? JSON.stringify(sliceProjectForParts(project, [idx])) : undefined;
+		const staffSvgs =
+			options.includeStaff && staffSvgsProvider ? indices.flatMap((i) => staffSvgsProvider(i)) : undefined;
+		const projectJson = shouldEmbed ? JSON.stringify(sliceProjectForParts(project, indices)) : undefined;
 		return {
-			name: part.name || `part_${idx + 1}`,
+			name: partViewName(indices.map((i) => project.parts[i]!)) || `part_${idx + 1}`,
 			svgs,
 			...(staffSvgs && staffSvgs.length > 0 ? { staffSvgs } : {}),
 			...(projectJson ? { projectJson } : {}),
@@ -118,7 +123,9 @@ export async function exportGraphicBundle(
 ): Promise<BrowserExportResult> {
 	const partIndices = options.scope === 'all' ? project.parts.map((_, idx) => idx) : [currentPartIdx];
 	const needsStaff =
-		options.scope === 'score' ? scoreHasStaff(project) : partIndices.some((idx) => isStaffPart(project, idx));
+		options.scope === 'score'
+			? scoreHasStaff(project)
+			: partIndices.some((idx) => partViewHasStaff(project, idx));
 	if (needsStaff) await loadStaffBuilder();
 	const payload = buildExportPayload(project, currentPartIdx, options, staffSvgsProvider);
 	if (payload.items.length === 0) {

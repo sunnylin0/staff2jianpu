@@ -1,5 +1,6 @@
 import { normalizeChordName } from './chord-name';
 import { measureBeats } from './jianpu';
+import { partViewIndices } from './grand-staff';
 import { clampBarlineShift, mergeFactors, shiftedFactors, type InnerBarline } from './measure-widths';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
@@ -333,6 +334,23 @@ export function moveNoteSelection(
 	return sel;
 }
 
+/** 在數小節休止的範圍內填入音符時，把該小節移出，前後各自保留剩下的休止。 */
+function splitCoveringRest(part: Part, measureNo: number): void {
+	const target = part.measures.findIndex((m) => m.no === measureNo);
+	const start = part.measures.findIndex(
+		(m, i) => i <= target && (m.multiRest ?? 1) > 1 && i + m.multiRest! > target,
+	);
+	if (start < 0) return;
+	const end = start + part.measures[start]!.multiRest!;
+	const setSpan = (from: number, count: number): void => {
+		const measure = part.measures[from];
+		if (measure && count > 0) measure.multiRest = count > 1 ? count : null;
+	};
+	setSpan(start, target - start);
+	part.measures[target]!.multiRest = null;
+	setSpan(target + 1, end - target - 1);
+}
+
 /** 改寫選取音符（或單一和弦單音）簡譜級數 1–7，或傳入 0 轉為休止符；空小節可填入新音符。 */
 export function setPitchDegreeCommand(project: JianpuProject, sel: EditorSelection, degree: number): boolean {
 	if (sel.kind !== 'pitch') return false;
@@ -342,6 +360,7 @@ export function setPitchDegreeCommand(project: JianpuProject, sel: EditorSelecti
 		const key = resolveJianpuKey(vCtx.part, vCtx.gm.no, vCtx.gm.key);
 		const nextPitch = jianpuToCanonicalPitch(degree, 0, key, 0, vCtx.part.octaveBase, vCtx.part.octaveShift);
 		vCtx.events.push(createNoteEvent({ type: 'note', pitches: [nextPitch], duration: '4' }));
+		splitCoveringRest(vCtx.part, vCtx.gm.no);
 		return true;
 	}
 	const ev = vCtx.events[sel.eventIdx];
@@ -377,6 +396,7 @@ export function setPitchDegreeCommand(project: JianpuProject, sel: EditorSelecti
 	if (ev.type === 'rest' || ev.pitches.length === 0) {
 		ev.type = 'note';
 		ev.pitches = [nextPitch];
+		splitCoveringRest(vCtx.part, vCtx.gm.no);
 		return true;
 	}
 	const idx = Math.max(0, Math.min(ev.pitches.length - 1, sel.pitchIdx));
@@ -1073,7 +1093,8 @@ export function moveBarlineCommand(
 		else delete project.layout.scoreMeasureWidths;
 		return true;
 	}
-	const part = project.parts[scope.partIdx];
+	// 大譜表共用第一個分部的倍率
+	const part = project.parts[partViewIndices(project, scope.partIdx)[0]!];
 	if (!part) return false;
 	const next = mergeFactors(part.measureWidths, factors);
 	if (next) part.measureWidths = next;
@@ -1664,8 +1685,22 @@ export function setPartNotationCommand(
 	const part = project.parts[partIdx];
 	if (!part) return false;
 	const notation = change.notation ?? part.notation ?? 'jianpu';
-	let clef = change.clef === 'auto' ? inferClef(part) : (change.clef ?? part.clef);
-	if (notation === 'staff') clef ??= resolveClef(part);
+	let changed = false;
+	// 大譜表的兩個分部一起切換記譜方式，譜號各自保存
+	for (const idx of partViewIndices(project, partIdx)) {
+		if (idx !== partIdx) changed = setNotation(project.parts[idx]!, notation) || changed;
+	}
+	const clef = change.clef === 'auto' ? inferClef(part) : (change.clef ?? part.clef);
+	if (clef && clef !== part.clef) {
+		part.clef = clef;
+		changed = true;
+	}
+	return setNotation(part, notation) || changed;
+}
+
+/** 設定單一分部的記譜方式；改為五線譜時一併決定譜號。 */
+function setNotation(part: Part, notation: Notation): boolean {
+	const clef = notation === 'staff' ? (part.clef ?? resolveClef(part)) : part.clef;
 	if (notation === (part.notation ?? 'jianpu') && clef === part.clef) return false;
 	part.notation = notation;
 	if (clef) part.clef = clef;

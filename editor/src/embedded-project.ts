@@ -1,4 +1,5 @@
 import { unzlibSync, unzipSync, zlibSync } from 'fflate';
+import { normalizeGrandStaves } from './grand-staff';
 import { compareProjectSkeletons, mergeIncomingPartsIntoProject } from './multipart';
 import { parseJianpuProjectJson } from './score-import';
 import { parseSvgXml, type SvgNode } from './svg-xml';
@@ -52,7 +53,7 @@ export function sliceProjectForParts(project: JianpuProject, partIndices: number
 		.filter((t) => t.anchor === 'page' || (t.part != null && selectedPartIds.has(t.part)))
 		.map((t) => structuredClone(t));
 
-	return {
+	const sliced: JianpuProject = {
 		format: 'jianpu-project',
 		version: 1,
 		meta: structuredClone(project.meta),
@@ -62,6 +63,8 @@ export function sliceProjectForParts(project: JianpuProject, partIndices: number
 		styles: structuredClone(project.styles ?? {}),
 		layout: structuredClone(project.layout),
 	};
+	normalizeGrandStaves(sliced);
+	return sliced;
 }
 
 /** 將 `JianpuProject` JSON 編碼為標準 SVG `<metadata>` 區塊（zlib 壓縮 + Base64）。 */
@@ -167,18 +170,14 @@ export function mergeEmbeddedProjects(entries: EmbeddedProjectEntry[]): MergedEm
 			skipped.push({ filename: entry.filename, reason: firstDiff });
 			continue;
 		}
-		for (const srcPart of entry.project.parts) {
+		const newParts = entry.project.parts.filter((srcPart) => {
 			const fp = `${srcPart.id}\0${JSON.stringify(srcPart)}`;
-			if (seenPartFingerprints.has(fp)) {
-				continue;
-			}
+			if (seenPartFingerprints.has(fp)) return false;
 			seenPartFingerprints.add(fp);
-			const singlePartProject: JianpuProject = {
-				...entry.project,
-				parts: [srcPart],
-			};
-			mergeIncomingPartsIntoProject(base, singlePartProject);
-		}
+			return true;
+		});
+		// 同一檔案的分部一起合併，大譜表才不會被拆開
+		if (newParts.length > 0) mergeIncomingPartsIntoProject(base, { ...entry.project, parts: newParts });
 	}
 
 	return { project: base, skipped };

@@ -100,6 +100,8 @@ export interface Part {
 	clef?: Clef;
 	/** 分譜的小節寬度倍率，以小節號為鍵；未列出的小節為 1。 */
 	measureWidths?: Record<number, number>;
+	/** 相同值的兩個相鄰分部組成大譜表；分譜共用第一個分部的小節寬度倍率。 */
+	grandStaffId?: string;
 }
 
 export type StyleCategoryKey =

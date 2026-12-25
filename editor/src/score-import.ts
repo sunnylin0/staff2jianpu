@@ -1,3 +1,4 @@
+import { normalizeGrandStaves } from './grand-staff';
 import { extractProjectsFromZipBytes, parseEmbeddedProjectFromSvg } from './embedded-project';
 import { parseEncToProject } from './enc';
 import { normalizeFactors } from './measure-widths';
@@ -109,6 +110,7 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 		if (widths) part.measureWidths = widths;
 		else delete part.measureWidths;
 	}
+	normalizeGrandStaves(project);
 	return {
 		...project,
 		texts: Array.isArray(parsed['texts']) ? (parsed['texts'] as JianpuProject['texts']) : [],

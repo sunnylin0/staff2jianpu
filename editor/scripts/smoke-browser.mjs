@@ -548,6 +548,60 @@ async function main() {
 		) {
 			throw new Error(`總譜混排繪製異常：${JSON.stringify(mixedScore)}`);
 		}
+		// 大譜表：由分部清單成組後分譜顯示兩行，可點選下行，並可復原
+		const canGroup = await client.eval(`(() => {
+			const btn = document.querySelector('.part-group-btn');
+			if (!btn || btn.disabled) return false;
+			btn.click();
+			return true;
+		})()`);
+		if (canGroup) {
+			await changeSelect('view-mode-select', 'part');
+			const frame = () =>
+				client.eval(`(() => {
+					const rows = [...document.querySelectorAll('#canvas .score-part-row')];
+					const hit = rows[1]?.querySelector('.staff-hit');
+					hit?.scrollIntoView({ block: 'center' });
+					const r = hit?.getBoundingClientRect();
+					const lefts = (row) => [...row.querySelectorAll('.measure-group rect[data-at0-x]')].map((el) => el.getAttribute('x')).join();
+					return {
+						rows: rows.length,
+						braces: document.querySelectorAll('#canvas .grand-staff-brace').length,
+						aligned: rows.length > 1 && lefts(rows[0]) === lefts(rows[1]),
+						boxed: document.querySelectorAll('.part-grand-staff .part-row-item').length,
+						part: document.getElementById('part-select').value,
+						selected: Boolean(rows[1]?.querySelector('.is-selected')),
+						hasNaN: /NaN|undefined|Infinity/.test(document.getElementById('canvas').innerHTML),
+						x: r ? r.left + r.width / 2 : 0,
+						y: r ? r.top + r.height / 2 : 0,
+					};
+				})()`);
+			const grouped = await frame();
+			await mouse('mousePressed', grouped.x, grouped.y);
+			await mouse('mouseReleased', grouped.x, grouped.y);
+			const clicked = await frame();
+			if (
+				grouped.rows < 2 ||
+				grouped.braces * 2 !== grouped.rows ||
+				!grouped.aligned ||
+				grouped.boxed !== 2 ||
+				grouped.hasNaN ||
+				!clicked.selected ||
+				clicked.part !== '1'
+			) {
+				throw new Error(`大譜表顯示或點選異常：${JSON.stringify({ grouped, clicked })}`);
+			}
+			await client.eval("document.getElementById('undo-btn').click()");
+			await changeSelect('part-select', '0');
+			const undone = await frame();
+			if (undone.rows !== 0 || undone.braces !== 0) {
+				throw new Error(`大譜表成組後無法復原：${JSON.stringify(undone)}`);
+			}
+			await changeSelect('view-mode-select', 'score');
+		} else if (mixedScore.rows > 1) {
+			throw new Error('分部清單無法組成大譜表');
+		}
+
 		await changeSelect('notation-select', 'jianpu');
 		await waitUntil(
 			() => client.eval("document.querySelectorAll('#canvas .staff-line').length === 0"),

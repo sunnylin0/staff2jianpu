@@ -21,6 +21,13 @@ import {
 	reorderPart,
 	type SkeletonDiffReport,
 } from './multipart';
+import {
+	canGroupWithNext,
+	groupGrandStaffCommand,
+	partViewIndices,
+	partViewName,
+	ungroupGrandStaffCommand,
+} from './grand-staff';
 import { ScorePlayer } from './playback';
 import { SAMPLE_SCORES, fetchSampleScore } from './samples';
 import {
@@ -449,7 +456,6 @@ function selectActivePartAndRefresh(nextPartIdx: number): void {
 
 function updateStatusBarSummary(st = snap()): void {
 	if (!st.project) return;
-	const part = st.project.parts[st.activePartIdx];
 	const measureCount = st.project.global.measures.length;
 	const pages = st.pagesSvg.length;
 	const selMeasureLabel =
@@ -460,7 +466,8 @@ function updateStatusBarSummary(st = snap()): void {
 			? `｜第 ${st.selection.measureNo} 小節`
 			: '';
 	metaBadge.textContent = `${st.project.meta.title || '未命名'}｜${st.project.parts.length} 個分部`;
-	const viewLabel = st.viewMode === 'score' ? '總譜檢視' : `分部：${part?.name ?? '—'}`;
+	const viewParts = partViewIndices(st.project, st.activePartIdx).map((idx) => st.project!.parts[idx]!);
+	const viewLabel = st.viewMode === 'score' ? '總譜檢視' : `分部：${partViewName(viewParts) || '—'}`;
 	statusInfo.textContent = `已開啟：${st.pathLabel}｜${viewLabel}${selMeasureLabel}｜共 ${measureCount} 小節｜${pages} 頁`;
 }
 
@@ -488,7 +495,7 @@ function renderCrowdedChip(st: WorkspaceSnapshot): void {
 
 function renderCanvasPages(st: WorkspaceSnapshot): void {
 	if (!st.project) return;
-	const isScoreMode = st.viewMode === 'score';
+	const hasRows = st.viewMode === 'score' || partViewIndices(st.project, st.activePartIdx).length > 1;
 	canvas.replaceChildren();
 	for (const svg of st.pagesSvg) {
 		const wrapper = document.createElement('div');
@@ -503,7 +510,7 @@ function renderCanvasPages(st: WorkspaceSnapshot): void {
 		const chip = document.createElement('button');
 		chip.type = 'button';
 		chip.className = 'beat-chip';
-		chip.textContent = isScoreMode
+		chip.textContent = hasRows
 			? `⚠ ${partName} m.${issue.measureNo}（${issue.label}）`
 			: `⚠ 第 ${issue.measureNo} 小節（${issue.label}）`;
 		chip.title = `應為 ${issue.expectedBeats} 拍，目前 ${issue.actualBeats} 拍 — 點擊跳轉`;
@@ -516,7 +523,7 @@ function renderCanvasPages(st: WorkspaceSnapshot): void {
 				eventIdx: 0,
 				pitchIdx: 0,
 			});
-			const group = isScoreMode
+			const group = hasRows
 				? canvas.querySelector(
 						`.score-part-row[data-part-idx="${chipPartIdx}"] [data-measure-no="${issue.measureNo}"]`,
 					)
@@ -525,6 +532,39 @@ function renderCanvasPages(st: WorkspaceSnapshot): void {
 		});
 		beatIssuesEl.appendChild(chip);
 	}
+}
+
+/** 建立「與下一個分部組成大譜表」按鈕。 */
+function createGroupButton(partIdx: number): HTMLButtonElement {
+	const btn = document.createElement('button');
+	btn.type = 'button';
+	btn.className = 'part-row-btn part-group-btn';
+	btn.textContent = '＋大譜表';
+	btn.title = '與下一個分部組成大譜表';
+	btn.disabled = !canGroupWithNext(getCurrentProject()!, partIdx);
+	btn.addEventListener('click', () => {
+		runProjectEdit((proj) => groupGrandStaffCommand(proj, partIdx));
+	});
+	return btn;
+}
+
+/** 建立分部清單中一組大譜表的外框，含解散按鈕；兩個分部的列由呼叫端放入。 */
+function createGrandStaffBox(partIdx: number): HTMLElement {
+	const box = document.createElement('div');
+	box.className = 'part-grand-staff';
+	const header = document.createElement('div');
+	header.className = 'part-grand-staff-header';
+	const ungroupBtn = document.createElement('button');
+	ungroupBtn.type = 'button';
+	ungroupBtn.className = 'part-row-btn part-ungroup-btn';
+	ungroupBtn.textContent = '解散';
+	ungroupBtn.title = '解散大譜表，兩個分部都保留';
+	ungroupBtn.addEventListener('click', () => {
+		runProjectEdit((proj) => ungroupGrandStaffCommand(proj, partIdx));
+	});
+	header.append('大譜表', ungroupBtn);
+	box.appendChild(header);
+	return box;
 }
 
 function syncPartManagerUi(): void {
@@ -539,15 +579,18 @@ function syncPartManagerUi(): void {
 	currentProject.parts.forEach((p, idx) => {
 		const opt = document.createElement('option');
 		opt.value = String(idx);
-		opt.textContent = p.name;
+		opt.textContent = p.grandStaffId ? `${p.name}（大譜表）` : p.name;
 		partSelect.appendChild(opt);
 	});
 	partSelect.value = String(clampedPartIdx);
 	partSelect.disabled = currentProject.parts.length <= 1;
 
 	const movePartOrder = (fromIdx: number, toIdx: number): void => {
+		const movedId = getCurrentProject()?.parts[fromIdx]?.id;
 		if (runProjectEdit((proj) => reorderPart(proj, fromIdx, toIdx))) {
-			selectActivePartAndRefresh(toIdx);
+			// 大譜表整組移動，落點可能與 toIdx 不同
+			const movedIdx = getCurrentProject()?.parts.findIndex((p) => p.id === movedId) ?? toIdx;
+			selectActivePartAndRefresh(movedIdx);
 		}
 	};
 
@@ -666,7 +709,14 @@ function syncPartManagerUi(): void {
 		});
 		row.appendChild(delBtn);
 
-		partManagerList.appendChild(row);
+		const viewIndices = partViewIndices(currentProject!, idx);
+		if (viewIndices.length === 1) {
+			row.appendChild(createGroupButton(idx));
+			partManagerList.appendChild(row);
+			return;
+		}
+		if (viewIndices[0] === idx) partManagerList.appendChild(createGrandStaffBox(idx));
+		partManagerList.lastElementChild!.appendChild(row);
 	});
 }
 
@@ -1656,6 +1706,11 @@ workspace.subscribe((st, changed) => {
 			playStartMeasureInput.value = String(st.playStartMeasureNo);
 		}
 		syncArticulationToolbarButtons(st);
+		updateStatusBarSummary(st);
+	}
+	if (changed.has('activePart') && st.project) {
+		syncPartManagerUi();
+		syncPartControls(activePart());
 		updateStatusBarSummary(st);
 	}
 	if (changed.has('dragPreview')) {
