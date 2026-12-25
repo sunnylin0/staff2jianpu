@@ -338,7 +338,7 @@ describe('大譜表的顯示與輸出', () => {
 
 	it('輸出全部分譜時合成一份，內嵌資料保留分組，合併後不會拆開', () => {
 		const proj = piano([[quarters(5)], [quarters(3)], [quarters(4)]]);
-		const options = { format: 'svg', dpi: 300, svgOutline: false, includeStaff: false } as const;
+		const options = { format: 'svg', dpi: 300, svgOutline: false } as const;
 		const { items } = buildExportPayload(proj, 0, { ...options, scope: 'all' });
 		expect(items.map((item) => item.name)).toEqual(['分部1、分部2', '分部3']);
 		const restored = mergeEmbeddedProjects(

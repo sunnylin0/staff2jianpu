@@ -76,7 +76,6 @@ import { clampFinite, resolveLayout, toggleMeasureBreak } from './styles';
 import type { BarLineLeft, BarLineRight, JianpuProject, NoteEvent, Offset2D, Part } from './types';
 
 export type ViewMode = 'part' | 'score';
-export type StaffLayout = 'bottom' | 'side';
 export type InlineStepMode = 'close' | 'stepNext' | 'stepPrev' | 'nextVerse';
 
 export type WorkspaceChangeKind =
@@ -87,7 +86,6 @@ export type WorkspaceChangeKind =
 	| 'inlineEdit'
 	| 'contextMenu'
 	| 'playback'
-	| 'staff'
 	/** 目前分部改變；點選大譜表的另一行時畫面不需重畫。 */
 	| 'activePart'
 	| 'status';
@@ -245,11 +243,7 @@ export interface WorkspaceSnapshot {
 	playbackState: PlayerState;
 	playStartMeasureNo: number;
 	playingJianpuSelectors: string[];
-	playingStaffKeys: string[];
 	autoScrollKey: string;
-	staffVisible: boolean;
-	staffLayout: StaffLayout;
-	staffStatus: string;
 	statusMessage: string;
 }
 
@@ -265,17 +259,6 @@ export interface WorkspaceHost {
 		pause(): void;
 		resume(): void;
 		stop(): void;
-	};
-	staffEngine?: {
-		renderPart(
-			project: JianpuProject,
-			partIdx: number,
-			isCurrent: () => boolean,
-		): Promise<{
-			metaText: string;
-			graceAliases: Record<string, string>;
-		} | null>;
-		clear?(): void;
 	};
 }
 
@@ -319,9 +302,6 @@ export interface Workspace {
 	pressKey(input: string | KeyInput): { handled: boolean; mutated: boolean };
 	togglePlayback(options?: { scope?: 'part' | 'all'; startMeasureNo?: number }): PlayerState;
 	stopPlayback(): void;
-	toggleStaffView(visible?: boolean): Promise<void>;
-	setStaffLayout(layout: StaffLayout): void;
-	syncStaffView(): Promise<void>;
 	getSelectedEvent(): NoteEvent | null;
 	getSnapshot(): WorkspaceSnapshot;
 	subscribe(
@@ -490,13 +470,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	let playbackState: PlayerState = host.playback?.getState() ?? 'stopped';
 	let playStartMeasureNo = 1;
 	let playingJianpuSelectors: string[] = [];
-	let playingStaffKeys: string[] = [];
 	let autoScrollKey = '';
-	let staffVisible = false;
-	let staffLayout: StaffLayout = 'bottom';
-	let staffStatus = '';
-	let staffRenderSeq = 0;
-	let staffGraceAliases: Record<string, string> = {};
 	let statusMessage = '準備就緒';
 
 	function getSnapshot(): WorkspaceSnapshot {
@@ -519,11 +493,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			playbackState,
 			playStartMeasureNo,
 			playingJianpuSelectors,
-			playingStaffKeys,
 			autoScrollKey,
-			staffVisible,
-			staffLayout,
-			staffStatus,
 			statusMessage,
 		};
 	}
@@ -627,53 +597,12 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		emit(['pages', 'selection']);
 	}
 
-	async function syncStaffView(): Promise<void> {
-		const token = ++staffRenderSeq;
-		staffGraceAliases = {};
-		playingStaffKeys = [];
-		if (!staffVisible || !project || !host.staffEngine) {
-			staffStatus = '';
-			host.staffEngine?.clear?.();
-			emit(['staff']);
-			return;
-		}
-		const partIdx = activePartIdx;
-		const part = project.parts[partIdx];
-		if (!part) return;
-		const isCurrent = (): boolean =>
-			token === staffRenderSeq && staffVisible && project !== null && activePartIdx === partIdx;
-		staffStatus = '載入五線譜引擎中…';
-		emit(['staff']);
-		try {
-			const res = await host.staffEngine.renderPart(project, partIdx, isCurrent);
-			if (!isCurrent()) return;
-			if (!res) {
-				staffStatus = '';
-				emit(['staff']);
-				return;
-			}
-			staffGraceAliases = res.graceAliases;
-			staffStatus = res.metaText;
-			emit(['staff']);
-		} catch (err) {
-			if (token !== staffRenderSeq || !staffVisible) return;
-			const msg = err instanceof Error ? err.message : String(err);
-			staffStatus = `五線譜引擎載入失敗：${msg}`;
-			host.staffEngine.clear?.();
-			emit(['staff']);
-		}
-	}
-
 	function stopPlayback(): void {
 		host.playback?.stop();
 		const wasActive =
-			playbackState !== 'stopped' ||
-			playingJianpuSelectors.length > 0 ||
-			playingStaffKeys.length > 0 ||
-			autoScrollKey !== '';
+			playbackState !== 'stopped' || playingJianpuSelectors.length > 0 || autoScrollKey !== '';
 		playbackState = 'stopped';
 		playingJianpuSelectors = [];
-		playingStaffKeys = [];
 		autoScrollKey = '';
 		if (wasActive) emit(['playback']);
 	}
@@ -686,7 +615,6 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			clampFinite(playStartMeasureNo, firstNo, Math.max(firstNo, lastNo), firstNo),
 		);
 		emit(['project', 'pages', 'selection', ...extraKinds]);
-		void syncStaffView();
 	}
 
 	function loadProject(
@@ -726,7 +654,6 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		activePartIdx = clamped;
 		recomputePagesAndIssues();
 		emit(['pages', 'selection', 'activePart']);
-		void syncStaffView();
 	}
 
 	function mutate(
@@ -781,7 +708,6 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		if (!partViewIndices(project!, activePartIdx).includes(selection.partIdx)) return;
 		activePartIdx = selection.partIdx;
 		emit(['activePart']);
-		void syncStaffView();
 	}
 
 	function setSelection(sel: EditorSelection | null): void {
@@ -1661,9 +1587,8 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 
 	function applyPlaybackCursors(activeCursors: PlaybackCursorSlice[]): void {
 		if (activeCursors.length === 0) {
-			if (playingJianpuSelectors.length > 0 || playingStaffKeys.length > 0) {
+			if (playingJianpuSelectors.length > 0) {
 				playingJianpuSelectors = [];
-				playingStaffKeys = [];
 				emit(['playback']);
 			}
 			return;
@@ -1671,7 +1596,6 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		const visibleParts =
 			viewMode === 'part' && project ? new Set(partViewIndices(project, activePartIdx)) : null;
 		const nextJianpu: string[] = [];
-		const nextStaff: string[] = [];
 		let nextScrollKey = '';
 
 		for (const cur of activeCursors) {
@@ -1680,15 +1604,10 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			nextJianpu.push(
 				`${prefix}.selectable[data-select-type="pitch"][data-measure-no="${cur.measureNo}"][data-voice-idx="${cur.voiceIdx}"][data-event-idx="${cur.eventIdx}"]`,
 			);
-			const rawKey = `${cur.measureNo}:${cur.voiceIdx}:${cur.eventIdx}`;
-			if (!nextScrollKey) nextScrollKey = rawKey;
-			if (cur.partIdx === activePartIdx) {
-				nextStaff.push(staffGraceAliases[rawKey] ?? rawKey);
-			}
+			if (!nextScrollKey) nextScrollKey = `${cur.measureNo}:${cur.voiceIdx}:${cur.eventIdx}`;
 		}
 
 		playingJianpuSelectors = nextJianpu;
-		playingStaffKeys = nextStaff;
 		if (nextScrollKey) autoScrollKey = nextScrollKey;
 		emit(['playback']);
 	}
@@ -1733,26 +1652,12 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				playbackState = nextState;
 				if (nextState === 'stopped') {
 					playingJianpuSelectors = [];
-					playingStaffKeys = [];
 					autoScrollKey = '';
 				}
 				emit(['playback']);
 			},
 		);
 		return playbackState;
-	}
-
-	async function toggleStaffView(visible?: boolean): Promise<void> {
-		staffVisible = visible ?? !staffVisible;
-		emit(['staff']);
-		await syncStaffView();
-	}
-
-	function setStaffLayout(layout: StaffLayout): void {
-		if (staffLayout === layout) return;
-		staffLayout = layout;
-		emit(['staff']);
-		if (staffVisible) void syncStaffView();
 	}
 
 	return {
@@ -1781,9 +1686,6 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		pressKey,
 		togglePlayback,
 		stopPlayback,
-		toggleStaffView,
-		setStaffLayout,
-		syncStaffView,
 		getSelectedEvent,
 		getSnapshot,
 		subscribe(listener) {

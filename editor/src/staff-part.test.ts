@@ -129,7 +129,6 @@ describe('五線譜分譜', () => {
 				dpi: 150,
 				svgOutline: false,
 				scope: 'current',
-				includeStaff: false,
 			});
 			expect(payload.items[0]!.svgs.join('')).toBe(renderPartPagesSvg(proj, 0).join(''));
 			expect(exportBundleWithMupdf(payload).data.length).toBeGreaterThan(500);

@@ -848,23 +848,6 @@ function safeFilename(name: string, fallback = 'score'): string {
 	return cleaned || fallback;
 }
 
-function mergeItemSvgs(item: ExportRequestItem): string[] {
-	if (!item.staffSvgs || item.staffSvgs.length === 0) {
-		return [...item.svgs];
-	}
-	const merged: string[] = [];
-	for (let i = 0; i < item.svgs.length; i++) {
-		merged.push(item.svgs[i]!);
-		const staff = item.staffSvgs[i];
-		if (staff) merged.push(staff);
-	}
-	for (let i = item.svgs.length; i < item.staffSvgs.length; i++) {
-		const extra = item.staffSvgs[i];
-		if (extra) merged.push(extra);
-	}
-	return merged;
-}
-
 function renderItemFiles(
 	item: ExportRequestItem,
 	fmt: ExportFormat,
@@ -872,7 +855,7 @@ function renderItemFiles(
 	svgOutline: boolean,
 	resolver: MupdfFontResolver,
 ): Array<{ filename: string; data: Uint8Array }> {
-	const svgs = mergeItemSvgs(item);
+	const svgs = item.svgs;
 	const base = safeFilename(item.name);
 
 	if (fmt === 'svg' && !svgOutline) {

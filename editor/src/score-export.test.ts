@@ -85,7 +85,6 @@ describe('score-export', () => {
 			dpi: 300,
 			svgOutline: false,
 			scope: 'current',
-			includeStaff: false,
 		});
 		expect(payload.format).toBe('pdf');
 		expect(payload.archiveName).toBe('繁花');
@@ -97,25 +96,16 @@ describe('score-export', () => {
 		expect(svg).not.toContain('rgba(220, 38, 38');
 	});
 
-	it('collects all parts and optional staff SVGs when scope=all and includeStaff=true', () => {
-		const proj = makeMultiPartProject();
-		const payload = buildExportPayload(
-			proj,
-			0,
-			{
-				format: 'svg',
-				dpi: 600,
-				svgOutline: true,
-				scope: 'all',
-				includeStaff: true,
-			},
-			(idx) => [`<svg><text>staff-${idx}</text></svg>`],
-		);
+	it('collects all parts separately when scope=all', () => {
+		const payload = buildExportPayload(makeMultiPartProject(), 0, {
+			format: 'svg',
+			dpi: 600,
+			svgOutline: true,
+			scope: 'all',
+		});
 		expect(payload.svgOutline).toBe(true);
 		expect(payload.dpi).toBe(600);
 		expect(payload.items.map((i) => i.name)).toEqual(['梆笛', '琵琶']);
-		expect(payload.items[0]!.staffSvgs).toEqual(['<svg><text>staff-0</text></svg>']);
-		expect(payload.items[1]!.staffSvgs).toEqual(['<svg><text>staff-1</text></svg>']);
 	});
 
 	it('collects combined aligned score SVG when scope=score', () => {
@@ -127,7 +117,6 @@ describe('score-export', () => {
 			dpi: 300,
 			svgOutline: false,
 			scope: 'score',
-			includeStaff: false,
 		});
 		expect(payload.items).toHaveLength(1);
 		expect(payload.items[0]!.name).toContain('總譜');

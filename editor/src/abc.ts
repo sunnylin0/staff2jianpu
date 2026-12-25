@@ -1,7 +1,6 @@
 import { resolveLayout } from './styles';
 import { STEPS, keyAlter, resolveClef } from './theory';
 import type {
-	Clef,
 	CanonicalPitch,
 	DurationValue,
 	GlobalMeasure,
@@ -14,24 +13,6 @@ import type {
 export interface AbcExportOptions {
 	/** 是否於 ABC 檔頭加入 `%%jianpu 1` 簡譜相容提示指令 */
 	jianpuDirective?: boolean;
-}
-
-export interface AbcEventMapping {
-	measureNo: number;
-	voiceIdx: number;
-	eventIdx: number;
-	startChar: number;
-	endChar: number;
-}
-
-export interface AbcConversionResult {
-	abc: string;
-	partIdx: number;
-	partName: string;
-	clef: Clef;
-	mappings: AbcEventMapping[];
-	/** 倚音事件（"m:v:e"）對應至緊隨其後的本音事件鍵值，供五線譜同步高亮使用 */
-	graceAliases: Record<string, string>;
 }
 
 const ABC_KEYS: Record<number, string> = {
@@ -270,25 +251,6 @@ function buildBaseHeaderLines(
 	return lines;
 }
 
-function buildAbcHeader(
-	project: JianpuProject,
-	part: Part,
-	initKey: number,
-	initTime: [number, number],
-	initTempoStr: string,
-	clef: Clef,
-	maxVoices: number,
-): string {
-	const titleText = part.name ? `${project.meta.title} - ${part.name}` : project.meta.title;
-	const lines = buildBaseHeaderLines(titleText, '', initTime, initTempoStr, false);
-	if (maxVoices > 1) {
-		const voiceNums = Array.from({ length: maxVoices }, (_, idx) => String(idx + 1)).join(' ');
-		lines.push(`%%score (${voiceNums})`);
-	}
-	lines.push(`K:${abcKeyName(initKey)} clef=${clef}`);
-	return lines.join('\n');
-}
-
 export function buildTupletPrefix(
 	events: NoteEvent[],
 	idx: number,
@@ -332,37 +294,23 @@ function collectNonRestLyrics(
 	lyricColumns.push(colMap);
 }
 
-interface MeasureEventsOutput {
-	text: string;
-	mappings: AbcEventMapping[];
-	graceAliases: Record<string, string>;
-}
-
 function emitMeasureEvents(
 	events: NoteEvent[],
 	gm: GlobalMeasure,
 	voiceIdx: number,
 	activeKey: number,
-	baseCharOffset: number,
 	lyricColumns: Array<Map<number, string>>,
 	versesInChunk: Set<number>,
-): MeasureEventsOutput {
+): string {
 	if (events.length === 0) {
 		const barLen = ratioToAbcLength(gm.time[0] * 8, gm.time[1]) || '1';
-		return {
-			text: `${voiceIdx === 0 ? 'z' : 'x'}${barLen}`,
-			mappings: [],
-			graceAliases: {},
-		};
+		return `${voiceIdx === 0 ? 'z' : 'x'}${barLen}`;
 	}
 
 	const keyAlters = keyAlter(activeKey);
 	const measureAlters = new Map<string, number>();
-	const mappings: AbcEventMapping[] = [];
-	const graceAliases: Record<string, string> = {};
 	let activeTupletId: string | null = null;
 	let out = '';
-	let pendingGraceIndices: number[] = [];
 	let idx = 0;
 
 	while (idx < events.length) {
@@ -370,7 +318,6 @@ function emitMeasureEvents(
 		if (ev.grace) {
 			let graceBody = '';
 			while (idx < events.length && events[idx]!.grace) {
-				pendingGraceIndices.push(idx);
 				for (const p of events[idx]!.pitches) {
 					graceBody += formatAbcPitch(p, measureAlters, keyAlters);
 				}
@@ -378,14 +325,6 @@ function emitMeasureEvents(
 			}
 			out += `{${graceBody}} `;
 			continue;
-		}
-
-		if (pendingGraceIndices.length > 0) {
-			const ownerKey = `${gm.no}:${voiceIdx}:${idx}`;
-			for (const gIdx of pendingGraceIndices) {
-				graceAliases[`${gm.no}:${voiceIdx}:${gIdx}`] = ownerKey;
-			}
-			pendingGraceIndices = [];
 		}
 
 		const tup = buildTupletPrefix(events, idx, activeTupletId);
@@ -396,10 +335,7 @@ function emitMeasureEvents(
 		if (ev.type === 'rest') prefix += formatRestAnnotation(ev);
 
 		out += prefix;
-		const startChar = baseCharOffset + out.length;
 		out += formatEventToken(ev, measureAlters, keyAlters);
-		const endChar = baseCharOffset + out.length;
-		mappings.push({ measureNo: gm.no, voiceIdx, eventIdx: idx, startChar, endChar });
 
 		if (ev.slurEnd.length > 0) out += ')'.repeat(ev.slurEnd.length);
 		collectNonRestLyrics(ev, lyricColumns, versesInChunk);
@@ -412,7 +348,7 @@ function emitMeasureEvents(
 		idx += 1;
 	}
 
-	return { text: out, mappings, graceAliases };
+	return out;
 }
 
 function renderVoiceChunk(
@@ -423,18 +359,10 @@ function renderVoiceChunk(
 	voicePrefix: string,
 	emitTempo: boolean,
 	vState: VoiceRenderState,
-	cursorStart: number,
-): {
-	lines: string[];
-	nextCursor: number;
-	mappings: AbcEventMapping[];
-	graceAliases: Record<string, string>;
-} {
+): string[] {
 	let lineStr = voicePrefix;
 	const lyricColumns: Array<Map<number, string>> = [];
 	const versesInChunk = new Set<number>();
-	const mappings: AbcEventMapping[] = [];
-	const graceAliases: Record<string, string> = {};
 
 	for (let sIdx = 0; sIdx < chunk.length; sIdx++) {
 		const slot = chunk[sIdx]!;
@@ -472,18 +400,14 @@ function renderVoiceChunk(
 		if (pm.multiRest && pm.multiRest > 1) {
 			lineStr += `Z${pm.multiRest}`;
 		} else {
-			const emitted = emitMeasureEvents(
+			lineStr += emitMeasureEvents(
 				pm.voices[voiceIdx]?.events ?? [],
 				gm,
 				voiceIdx,
 				vState.activeKey,
-				cursorStart + lineStr.length,
 				lyricColumns,
 				versesInChunk,
 			);
-			lineStr += emitted.text;
-			mappings.push(...emitted.mappings);
-			Object.assign(graceAliases, emitted.graceAliases);
 		}
 
 		const isLineEnd = sIdx + 1 === chunk.length;
@@ -492,91 +416,15 @@ function renderVoiceChunk(
 	}
 
 	const lines = [lineStr];
-	let nextCursor = cursorStart + lineStr.length + 1;
 	if (versesInChunk.size > 0 && lyricColumns.length > 0) {
 		const sortedVerses = [...versesInChunk].sort((a, b) => a - b);
 		for (const v of sortedVerses) {
 			const wLine = `w: ${lyricColumns.map((col) => col.get(v) ?? '*').join(' ')}`;
 			lines.push(wLine);
-			nextCursor += wLine.length + 1;
 		}
 	}
 
-	return { lines, nextCursor, mappings, graceAliases };
-}
-
-/**
- * 將專案檔中的指定分部轉換為以原譜音高（CanonicalPitch）與全曲小節骨架為基準的 ABC 記譜字串，
- * 並建立每個事件在 ABC 字串中的字元範圍對照，供五線譜互動與同步高亮使用。
- */
-export function projectToAbc(project: JianpuProject, partIdx: number): AbcConversionResult {
-	const part = project.parts[partIdx];
-	if (!part) {
-		return {
-			abc: 'X:1\nM:4/4\nL:1/8\nK:C\nz8|]',
-			partIdx,
-			partName: '',
-			clef: 'treble',
-			mappings: [],
-			graceAliases: {},
-		};
-	}
-
-	const clef = resolveClef(part);
-	const firstGm = project.global.measures[0];
-	const initKey = firstGm?.key ?? 0;
-	const initTime: [number, number] = firstGm?.time ?? [4, 4];
-	const initTempoStr = formatAbcTempo(firstGm?.tempo ?? { beat: '4', bpm: 100 });
-
-	const slots = buildMeasureSlots(project.global.measures, part);
-	let maxVoices = 1;
-	for (const s of slots) {
-		if (s.pm.voices.length > maxVoices) maxVoices = s.pm.voices.length;
-	}
-
-	const header = buildAbcHeader(project, part, initKey, initTime, initTempoStr, clef, maxVoices);
-	const outLines: string[] = [header];
-	let cursor = header.length + 1;
-
-	const mappings: AbcEventMapping[] = [];
-	const graceAliases: Record<string, string> = {};
-	const barsPerLine = resolveLayout(project.layout).barsPerLine;
-
-	const voiceStates: VoiceRenderState[] = Array.from({ length: maxVoices }, () => ({
-		activeKey: initKey,
-		activeTime: [initTime[0], initTime[1]],
-		activeTempoStr: initTempoStr,
-	}));
-
-	for (let chunkStart = 0; chunkStart < slots.length; chunkStart += barsPerLine) {
-		const chunk = slots.slice(chunkStart, chunkStart + barsPerLine);
-		for (let voiceIdx = 0; voiceIdx < maxVoices; voiceIdx++) {
-			const voicePrefix = maxVoices > 1 ? `[V:${voiceIdx + 1}] ` : '';
-			const res = renderVoiceChunk(
-				chunk,
-				chunkStart,
-				slots,
-				voiceIdx,
-				voicePrefix,
-				voiceIdx === 0,
-				voiceStates[voiceIdx]!,
-				cursor,
-			);
-			outLines.push(...res.lines);
-			cursor = res.nextCursor;
-			mappings.push(...res.mappings);
-			Object.assign(graceAliases, res.graceAliases);
-		}
-	}
-
-	return {
-		abc: outLines.join('\n'),
-		partIdx,
-		partName: part.name,
-		clef,
-		mappings,
-		graceAliases,
-	};
+	return lines;
 }
 
 /**
@@ -638,7 +486,6 @@ export function projectToFullAbc(project: JianpuProject, options?: AbcExportOpti
 
 	const gms = project.global.measures;
 	const outLines = [...headerLines];
-	let cursor = headerLines.join('\n').length + 1;
 
 	for (let gmIdx = 0; gmIdx < gms.length; gmIdx += barsPerLine) {
 		const startNo = gms[gmIdx]!.no;
@@ -650,7 +497,7 @@ export function projectToFullAbc(project: JianpuProject, options?: AbcExportOpti
 			const chunk = plan.slots.filter((s) => s.gm.no >= startNo && s.gm.no <= endNo);
 			for (let vIdx = 0; vIdx < plan.maxVoices; vIdx++) {
 				const voicePrefix = `[V:${plan.voiceIds[vIdx]!}] `;
-				const res = renderVoiceChunk(
+				const lines = renderVoiceChunk(
 					chunk,
 					firstIdx,
 					plan.slots,
@@ -658,10 +505,8 @@ export function projectToFullAbc(project: JianpuProject, options?: AbcExportOpti
 					voicePrefix,
 					pIdx === 0 && vIdx === 0,
 					plan.voiceStates[vIdx]!,
-					cursor,
 				);
-				outLines.push(...res.lines);
-				cursor = res.nextCursor;
+				outLines.push(...lines);
 			}
 		}
 	}

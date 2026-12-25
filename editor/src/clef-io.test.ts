@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectToFullAbc, projectToAbc } from './abc';
+import { projectToFullAbc } from './abc';
 import { abcToProject } from './abc-import';
 import { setPartNotationCommand } from './editor';
 import { findStaves, type GlyphItem } from './encore-pdf';
@@ -55,9 +55,10 @@ describe('譜號匯入與匯出', () => {
 		const first = await abcToProject(projectToFullAbc(src));
 		expect(clefsOf(first)).toEqual(['treble', 'alto', 'bass']);
 		expect(pitchesOf(first)).toEqual(pitchesOf(src));
-		const again = await abcToProject(projectToFullAbc(reopen(first)));
+		const exported = projectToFullAbc(reopen(first));
+		expect(exported).toContain('clef=alto');
+		const again = await abcToProject(exported);
 		expect(clefsOf(again)).toEqual(['treble', 'alto', 'bass']);
-		expect(projectToAbc(first, 1).abc).toContain('clef=alto');
 	});
 
 	it('多行譜表各自保存譜號，中途換譜號以最先出現的為準', () => {

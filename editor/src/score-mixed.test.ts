@@ -258,7 +258,6 @@ describe('總譜混排五線譜與簡譜', () => {
 				dpi: 150,
 				svgOutline: false,
 				scope: 'score',
-				includeStaff: false,
 			});
 			expect(payload.items[0]!.svgs.join('')).toBe(screen);
 			expect(exportBundleWithMupdf(payload).data.length).toBeGreaterThan(500);

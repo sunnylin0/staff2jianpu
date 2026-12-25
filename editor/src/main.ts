@@ -1,5 +1,4 @@
 import './style.css';
-import type { AbcConversionResult } from './abc';
 import {
 	setAnchoredTextSizeCommand,
 	setPartNotationCommand,
@@ -115,8 +114,6 @@ const redoBtn = document.getElementById('redo-btn') as HTMLButtonElement;
 const insertTextBtn = document.getElementById('insert-text-btn') as HTMLButtonElement;
 const artMarcatoBtn = document.getElementById('art-marcato-btn') as HTMLButtonElement;
 const artFermataBtn = document.getElementById('art-fermata-btn') as HTMLButtonElement;
-const toggleStaffBtn = document.getElementById('toggle-staff-btn') as HTMLButtonElement;
-const staffLayoutSelect = document.getElementById('staff-layout-select') as HTMLSelectElement;
 const playPauseBtn = document.getElementById('play-pause-btn') as HTMLButtonElement;
 const stopPlayBtn = document.getElementById('stop-play-btn') as HTMLButtonElement;
 const playScopeSelect = document.getElementById('play-scope-select') as HTMLSelectElement;
@@ -125,9 +122,6 @@ const togglePanelBtn = document.getElementById('toggle-panel-btn') as HTMLButton
 const metaBadge = document.getElementById('meta-badge') as HTMLSpanElement;
 const editorMain = document.getElementById('editor-main') as HTMLElement;
 const canvas = document.getElementById('canvas') as HTMLElement;
-const staffViewEl = document.getElementById('staff-view') as HTMLElement;
-const staffViewMeta = document.getElementById('staff-view-meta') as HTMLElement;
-const staffSvgHost = document.getElementById('staff-svg-host') as HTMLElement;
 const stylePanel = document.getElementById('style-panel') as HTMLElement;
 const statusInfo = document.getElementById('status-info') as HTMLElement;
 const beatIssuesEl = document.getElementById('beat-issues') as HTMLElement;
@@ -168,7 +162,6 @@ const exportSvgOutlineChk = document.getElementById('export-svg-outline-chk') as
 const exportEmbedProjectRow = document.getElementById('export-embed-project-row') as HTMLElement;
 const exportEmbedProjectChk = document.getElementById('export-embed-project-chk') as HTMLInputElement;
 const exportScopeSelect = document.getElementById('export-scope-select') as HTMLSelectElement;
-const exportIncludeStaffChk = document.getElementById('export-include-staff-chk') as HTMLInputElement;
 const exportDownloadBtn = document.getElementById('export-download-btn') as HTMLButtonElement;
 const exportStatusEl = document.getElementById('export-status') as HTMLSpanElement;
 const exportAbcJianpuChk = document.getElementById('export-abc-jianpu-chk') as HTMLInputElement;
@@ -233,89 +226,14 @@ const keySegmentsEl = document.getElementById('key-segments') as HTMLElement;
 let loadSeq = 0;
 let contextClientX = 0;
 let contextClientY = 0;
-let staffElemsByKey = new Map<string, SVGElement[]>();
 const scorePlayer = new ScorePlayer();
 let activeDragEls: Element[] = [];
 let activePlayingJianpuEls: Element[] = [];
-let activePlayingStaffEls: SVGElement[] = [];
 let lastAutoScrollKey = '';
-
-function importAbcjsModule() {
-	return import('abcjs').then((mod) => mod.default);
-}
-
-let abcjsPromise: ReturnType<typeof importAbcjsModule> | null = null;
-
-function loadAbcjs(): ReturnType<typeof importAbcjsModule> {
-	if (!abcjsPromise) {
-		abcjsPromise = importAbcjsModule().catch((err) => {
-			abcjsPromise = null;
-			throw err;
-		});
-	}
-	return abcjsPromise;
-}
-
-const CLEF_LABELS: Record<Clef, string> = { treble: '高音譜號', alto: '中音譜號', bass: '低音譜號' };
 
 const workspace = createWorkspace({
 	promptText: (title, initialValue) => window.prompt(title, initialValue),
 	playback: scorePlayer,
-	staffEngine: {
-		async renderPart(project, partIdx, isCurrent) {
-			staffElemsByKey = new Map();
-			const part = project.parts[partIdx];
-			if (!part) return null;
-			const [{ projectToAbc }, abcjs] = await Promise.all([import('./abc'), loadAbcjs()]);
-			if (!isCurrent()) return null;
-			const abcRes: AbcConversionResult = projectToAbc(project, partIdx);
-			const initKey = project.global.measures[0]?.key ?? 0;
-			const metaPrefix = `${part.name}｜原譜調號：${keySignatureLabel(initKey)}｜${CLEF_LABELS[abcRes.clef]}`;
-
-			const tunes = abcjs.renderAbc(staffSvgHost, abcRes.abc, {
-				add_classes: true,
-				responsive: 'resize',
-				staffwidth: 680,
-				paddingtop: 10,
-				paddingbottom: 12,
-			});
-			const tune = tunes[0];
-			if (tune) {
-				const sortedMappings = [...abcRes.mappings].sort((a, b) => a.startChar - b.startChar);
-				const selectables = tune.getSelectableArray();
-				let mapCursor = 0;
-				for (const selItem of selectables) {
-					const startChar = selItem.absEl?.abcelem?.startChar;
-					const endChar = selItem.absEl?.abcelem?.endChar;
-					if (startChar === undefined) continue;
-					const selEnd = endChar !== undefined && endChar > startChar ? endChar : startChar + 1;
-					while (mapCursor < sortedMappings.length && sortedMappings[mapCursor]!.endChar <= startChar) {
-						mapCursor += 1;
-					}
-					let matched = sortedMappings[mapCursor];
-					if (!matched || matched.startChar >= selEnd) {
-						matched = sortedMappings.find((m) => startChar < m.endChar && selEnd > m.startChar);
-					}
-					if (!matched) continue;
-					const key = `${matched.measureNo}:${matched.voiceIdx}:${matched.eventIdx}`;
-					let bucket = staffElemsByKey.get(key);
-					if (!bucket) {
-						bucket = [];
-						staffElemsByKey.set(key, bucket);
-					}
-					if (selItem.svgEl) bucket.push(selItem.svgEl);
-					for (const node of selItem.absEl.elemset ?? []) {
-						if (node instanceof SVGElement && !bucket.includes(node)) bucket.push(node);
-					}
-				}
-			}
-			return { metaText: metaPrefix, graceAliases: abcRes.graceAliases };
-		},
-		clear() {
-			staffElemsByKey = new Map();
-			staffSvgHost.replaceChildren();
-		},
-	},
 });
 
 function snap(): WorkspaceSnapshot {
@@ -1253,7 +1171,6 @@ async function exportCurrentScore(): Promise<void> {
 			dpi,
 			svgOutline,
 			scope,
-			includeStaff: exportIncludeStaffChk.checked && !exportIncludeStaffChk.disabled,
 			embedProject,
 		});
 		triggerBlobDownload(blob, filename);
@@ -1658,9 +1575,7 @@ function updatePlaybackButtons(state: WorkspaceSnapshot['playbackState']): void 
 function syncPlaybackDom(st: WorkspaceSnapshot): void {
 	updatePlaybackButtons(st.playbackState);
 	for (const el of activePlayingJianpuEls) el.classList.remove('is-playing');
-	for (const el of activePlayingStaffEls) el.classList.remove('is-playing');
 	activePlayingJianpuEls = [];
-	activePlayingStaffEls = [];
 
 	for (const selector of st.playingJianpuSelectors) {
 		canvas.querySelectorAll(selector).forEach((el) => {
@@ -1668,21 +1583,11 @@ function syncPlaybackDom(st: WorkspaceSnapshot): void {
 			activePlayingJianpuEls.push(el);
 		});
 	}
-	for (const key of st.playingStaffKeys) {
-		const nodes = staffElemsByKey.get(key);
-		if (nodes) {
-			for (const node of nodes) {
-				node.classList.add('is-playing');
-				activePlayingStaffEls.push(node);
-			}
-		}
-	}
 	if (!st.autoScrollKey) {
 		lastAutoScrollKey = '';
 	} else if (st.autoScrollKey !== lastAutoScrollKey) {
 		lastAutoScrollKey = st.autoScrollKey;
 		activePlayingJianpuEls[0]?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
-		activePlayingStaffEls[0]?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
 	}
 }
 
@@ -1734,13 +1639,6 @@ workspace.subscribe((st, changed) => {
 	}
 	if (changed.has('playback')) {
 		syncPlaybackDom(st);
-	}
-	if (changed.has('staff')) {
-		toggleStaffBtn.classList.toggle('is-active', st.staffVisible);
-		staffLayoutSelect.hidden = !st.staffVisible;
-		editorMain.classList.toggle('layout-side', st.staffLayout === 'side');
-		staffViewEl.hidden = !st.staffVisible || !st.project;
-		staffViewMeta.textContent = st.staffStatus;
 	}
 	if (changed.has('status')) {
 		insertTextBtn.classList.toggle('is-active', st.insertTextMode);
@@ -2136,21 +2034,10 @@ document.body.addEventListener('drop', (e) => {
 
 setupZoom({
 	root: editorMain,
-	panes: [
-		{ scroller: canvas, pageSelector: '.page-sheet' },
-		{ scroller: staffSvgHost, pageSelector: 'svg' },
-	],
+	panes: [{ scroller: canvas, pageSelector: '.page-sheet' }],
 	outBtn: document.getElementById('zoom-out-btn') as HTMLButtonElement,
 	resetBtn: document.getElementById('zoom-reset-btn') as HTMLButtonElement,
 	inBtn: document.getElementById('zoom-in-btn') as HTMLButtonElement,
-});
-
-toggleStaffBtn.addEventListener('click', () => {
-	void workspace.toggleStaffView();
-});
-
-staffLayoutSelect.addEventListener('change', () => {
-	workspace.setStaffLayout(staffLayoutSelect.value === 'side' ? 'side' : 'bottom');
 });
 
 playPauseBtn.addEventListener('click', () => {

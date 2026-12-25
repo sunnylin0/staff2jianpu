@@ -459,14 +459,12 @@ describe('Workspace deepened module', () => {
 		});
 	});
 
-	it('synchronizes playback cursors with staff graceAliases, stops playback on edit, and discards stale staff renders', async () => {
+	it('synchronizes playback cursors and stops playback on edit', () => {
 		let curState: PlayerState = 'stopped';
 		let cursorCb: ((slices: PlaybackCursorSlice[]) => void) | null = null;
 		let stateCb: ((s: PlayerState) => void) | null = null;
 		let stoppedCount = 0;
 
-		const deferred: Array<(v: { metaText: string; graceAliases: Record<string, string> } | null) => void> =
-			[];
 		const ws = createWorkspace({
 			playback: {
 				getState: () => curState,
@@ -488,30 +486,14 @@ describe('Workspace deepened module', () => {
 					curState = 'stopped';
 				},
 			},
-			staffEngine: {
-				renderPart() {
-					return new Promise((resolve) => {
-						deferred.push(resolve);
-					});
-				},
-			},
 		});
 
 		ws.loadProject(makeWorkspaceTestProject());
-		const staffP1 = ws.toggleStaffView(true);
-		// 第二次觸發重繪使第一次結果過期
-		const staffP2 = ws.syncStaffView();
-		deferred[1]!({ metaText: '最新五線譜', graceAliases: { '1:0:0': '1:0:1' } });
-		deferred[0]!({ metaText: '過期五線譜', graceAliases: {} });
-		await Promise.all([staffP1, staffP2]);
-		expect(ws.getSnapshot().staffStatus).toBe('最新五線譜');
-
 		expect(ws.togglePlayback({ scope: 'part', startMeasureNo: 1 })).toBe('playing');
 		cursorCb!([{ partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0, startSec: 0, endSec: 0.5 }]);
 		expect(ws.getSnapshot().playingJianpuSelectors).toEqual([
 			'.selectable[data-select-type="pitch"][data-measure-no="1"][data-voice-idx="0"][data-event-idx="0"]',
 		]);
-		expect(ws.getSnapshot().playingStaffKeys).toEqual(['1:0:1']);
 
 		// 任何改譜動作必先停止播放
 		const prevStopped = stoppedCount;

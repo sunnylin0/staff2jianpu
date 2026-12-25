@@ -236,7 +236,6 @@ describe('Ticket 11 五線譜大小', () => {
 				dpi: 150,
 				svgOutline: false,
 				scope: 'current',
-				includeStaff: false,
 			}),
 		);
 		expect(new TextDecoder('latin1').decode(out.data.slice(0, 5))).toBe('%PDF-');

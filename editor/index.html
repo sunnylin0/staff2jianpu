@@ -40,11 +40,6 @@
         <select id="part-select"></select>
       </label>
       <button id="manage-parts-btn" type="button" title="在右側面板管理分部清單、合併或排序">分部管理</button>
-      <button id="toggle-staff-btn" type="button" title="顯示或隱藏同步唯讀五線譜檢視">五線譜</button>
-      <select id="staff-layout-select" hidden title="五線譜顯示位置">
-        <option value="bottom">五線譜：下方</option>
-        <option value="side">五線譜：並排</option>
-      </select>
       <span class="divider"></span>
       <button id="play-pause-btn" type="button" title="播放或暫停試聽 (Space)">▶ 播放</button>
       <button id="stop-play-btn" type="button" disabled title="停止播放">■ 停止</button>
@@ -106,13 +101,6 @@
     <div class="workspace">
       <div id="editor-main" class="editor-main">
         <main id="canvas" class="canvas"></main>
-        <section id="staff-view" class="staff-view" hidden aria-label="唯讀同步五線譜檢視">
-          <header class="staff-view-header">
-            <strong>五線譜同步檢視（唯讀，原譜調號與音高）</strong>
-            <span id="staff-view-meta" class="staff-view-meta"></span>
-          </header>
-          <div id="staff-svg-host" class="staff-svg-host"></div>
-        </section>
         <div class="zoom-controls" role="group" aria-label="樂譜縮放">
           <button id="zoom-out-btn" type="button" title="縮小（Ctrl＋滾輪往下）" aria-label="縮小">−</button>
           <button id="zoom-reset-btn" type="button" title="回到 100%">100%</button>
@@ -254,11 +242,6 @@
               <option value="all">所有分部各自一份（.zip）</option>
             </select>
           </label>
-          <div class="panel-row inline-checks">
-            <label title="需先實作唯讀五線譜同步檢視（Ticket 06）後啟用">
-              <input id="export-include-staff-chk" type="checkbox" disabled /> 包含五線譜檢視
-            </label>
-          </div>
           <div class="inline-pair">
             <button id="export-download-btn" type="button">輸出下載</button>
             <span id="export-status" class="panel-tip"></span>

@@ -333,7 +333,7 @@ MusicXML 與 ABC 匯出改用存好的譜號，不再依八度基準或平均音
 2. 新增 `notation`、`clef`、五線譜大小設定與介面，並調整第 5 節的匯入匯出。
 3. 總譜將五線譜與簡譜的元素一起交給 `spacing.ts`，並依 3.3 節對齊行首。
 4. 分譜、總譜、PDF、PNG、SVG 都依記譜方式輸出。
-5. 移除「五線譜檢視」：工具列按鈕、`#staff-view` 區塊、`staffEngine` 與停用中的「包含五線譜檢視」勾選框。`projectToAbc` 若已無人使用也一併移除，ABC 匯出用的 `projectToFullAbc` 保留。
+5. 移除「五線譜檢視」（已完成）：工具列按鈕、`#staff-view` 區塊、`staffEngine` 與停用中的「包含五線譜檢視」勾選框。`projectToAbc` 已無人使用，也一併移除，ABC 匯出用的 `projectToFullAbc` 保留。
 
 繪圖函式目前是同步的，而 abcjs 是動態載入。只有專案含五線譜分部時才需要先載入再繪製，純簡譜專案不必載入 abcjs。
 

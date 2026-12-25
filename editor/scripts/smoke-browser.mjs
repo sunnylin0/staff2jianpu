@@ -390,7 +390,7 @@ async function main() {
 			'canvas svg render',
 		);
 
-		// 3. 驗證總譜切換與動態載入五線譜檢視
+		// 3. 驗證總譜切換，且純簡譜時不載入 abcjs
 		await client.eval(`(() => {
 			const vm = document.getElementById('view-mode-select');
 			vm.value = 'score';
@@ -468,6 +468,13 @@ async function main() {
 		if (undone !== 'jianpu:0' || !/^staff:[1-9]/.test(redone)) {
 			throw new Error(`記譜方式的復原或重做異常：${undone}、${redone}`);
 		}
+		// 播放時五線譜上的音要跟著標示，停止後清除
+		const playingNotes = () =>
+			client.eval("document.querySelectorAll('#canvas .selectable.is-playing > .staff-hit').length");
+		await client.eval("document.getElementById('play-pause-btn').click()");
+		await waitUntil(async () => (await playingNotes()) > 0, 10000, 'staff playback highlight');
+		await client.eval("document.getElementById('stop-play-btn').click()");
+		if ((await playingNotes()) > 0) throw new Error('停止播放後五線譜仍有播放標示');
 		// 五線譜點選編輯：每個音的中心都點得到自己；以真實滑鼠與鍵盤移動一個音級並復原
 		const blocked = await client.eval(`(() => {
 			const hits = [...document.querySelectorAll('#canvas .staff-hit')];
@@ -607,12 +614,6 @@ async function main() {
 			() => client.eval("document.querySelectorAll('#canvas .staff-line').length === 0"),
 			5000,
 			'score view back to jianpu',
-		);
-		await client.eval("document.getElementById('toggle-staff-btn').click()");
-		await waitUntil(
-			() => client.eval("document.querySelectorAll('#staff-svg-host svg').length > 0"),
-			15000,
-			'staff view abcjs dynamic render',
 		);
 
 		// 3b. 驗證清空樣式／單一文字字級輸入框不會將字級靜默改寫為最小值 4

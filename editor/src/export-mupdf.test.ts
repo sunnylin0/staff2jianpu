@@ -133,7 +133,6 @@ describe('exportBundleWithMupdf', () => {
 			dpi: 300,
 			svgOutline: false,
 			scope: 'current',
-			includeStaff: false,
 		});
 		const res = exportBundleWithMupdf(payload);
 		expect(res.mime).toBe('application/pdf');
@@ -165,7 +164,6 @@ describe('exportBundleWithMupdf', () => {
 					dpi,
 					svgOutline: false,
 					scope: 'current',
-					includeStaff: false,
 				}),
 			);
 			expect(pngRes.mime).toBe('image/png');
@@ -180,7 +178,6 @@ describe('exportBundleWithMupdf', () => {
 					dpi,
 					svgOutline: false,
 					scope: 'current',
-					includeStaff: false,
 				}),
 			);
 			expect(jpgRes.mime).toBe('image/jpeg');
@@ -273,7 +270,6 @@ describe('exportBundleWithMupdf', () => {
 			dpi: 300,
 			svgOutline: true,
 			scope: 'current',
-			includeStaff: false,
 		});
 		const outlinedRes = exportBundleWithMupdf(outlinedPayload);
 		expect(outlinedRes.mime).toBe('image/svg+xml');
@@ -286,7 +282,6 @@ describe('exportBundleWithMupdf', () => {
 			dpi: 300,
 			svgOutline: false,
 			scope: 'all',
-			includeStaff: false,
 		});
 		const zipRes = exportBundleWithMupdf(zipPayload);
 		expect(zipRes.mime).toBe('application/zip');
@@ -310,7 +305,6 @@ describe('exportBundleWithMupdf', () => {
 			dpi: 300,
 			svgOutline: false,
 			scope: 'current',
-			includeStaff: false,
 		});
 		const res = exportBundleWithMupdf(payload, { kai: kaiBytes });
 		expect(res.data.byteLength).toBeLessThan(180 * 1024);
@@ -329,7 +323,6 @@ describe('exportBundleWithMupdf', () => {
 			dpi: 300,
 			svgOutline: false,
 			scope: 'score',
-			includeStaff: false,
 		});
 		const a3Res = exportBundleWithMupdf(a3Payload);
 		const a3Doc = mupdf.Document.openDocument(a3Res.data, 'application/pdf');
@@ -373,7 +366,6 @@ describe('exportBundleWithMupdf', () => {
 			dpi: 300,
 			svgOutline: false,
 			scope: 'score',
-			includeStaff: false,
 		});
 		const fullPdf = exportBundleWithMupdf(fullPayload, kaiBytes ? { kai: kaiBytes } : undefined);
 		const fullDoc = mupdf.Document.openDocument(fullPdf.data, 'application/pdf');

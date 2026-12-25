@@ -329,7 +329,6 @@ describe('Ticket 12 五線譜的連結線與圓滑線', () => {
 					dpi: 150,
 					svgOutline: false,
 					scope: 'current',
-					includeStaff: false,
 				}),
 			).data;
 		const svg = new TextDecoder().decode(run('svg'));

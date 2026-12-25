@@ -238,7 +238,6 @@ describe('embedded-project round-trip', () => {
 			dpi: 300,
 			svgOutline: false,
 			scope: 'current',
-			includeStaff: false,
 			embedProject: true,
 		});
 		const pdfRes = exportBundleWithMupdf(pdfPayload);
@@ -252,7 +251,6 @@ describe('embedded-project round-trip', () => {
 			dpi: 300,
 			svgOutline: true,
 			scope: 'current',
-			includeStaff: false,
 			embedProject: true,
 		});
 		const outlineRes = exportBundleWithMupdf(outlinePayload);
@@ -269,7 +267,6 @@ describe('embedded-project round-trip', () => {
 			dpi: 300,
 			svgOutline: false,
 			scope: 'score',
-			includeStaff: false,
 			embedProject: true,
 		});
 		const scoreSvgRes = exportBundleWithMupdf(scoreSvgPayload);
@@ -289,7 +286,6 @@ describe('embedded-project round-trip', () => {
 				dpi: 300,
 				svgOutline: false,
 				scope: 'current',
-				includeStaff: false,
 				embedProject: false,
 			}),
 		);
@@ -301,7 +297,6 @@ describe('embedded-project round-trip', () => {
 				dpi: 300,
 				svgOutline: false,
 				scope: 'current',
-				includeStaff: false,
 				embedProject: false,
 			}),
 		);
@@ -318,7 +313,6 @@ describe('embedded-project round-trip', () => {
 				dpi: 300,
 				svgOutline: false,
 				scope: 'all',
-				includeStaff: false,
 				embedProject: true,
 			}),
 		);
@@ -341,7 +335,6 @@ describe('embedded-project round-trip', () => {
 					dpi: 300,
 					svgOutline: false,
 					scope: 'current',
-					includeStaff: false,
 					embedProject: true,
 				}),
 			).data,
@@ -400,7 +393,6 @@ describe('embedded-project round-trip', () => {
 				dpi: 300,
 				svgOutline: false,
 				scope: 'current',
-				includeStaff: false,
 				embedProject: true,
 			}),
 		);
@@ -428,7 +420,6 @@ describe('embedded-project round-trip', () => {
 				dpi: 300,
 				svgOutline: true,
 				scope: 'current',
-				includeStaff: false,
 				embedProject: true,
 			}),
 		);
@@ -448,7 +439,6 @@ describe('embedded-project round-trip', () => {
 				dpi: 300,
 				svgOutline: false,
 				scope: 'all',
-				includeStaff: false,
 				embedProject: true,
 			}),
 		);

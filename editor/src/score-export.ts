@@ -15,14 +15,12 @@ export interface ExportOptions {
 	dpi: ExportDpi;
 	svgOutline: boolean;
 	scope: ExportScope;
-	includeStaff: boolean;
 	embedProject?: boolean;
 }
 
 export interface ExportRequestItem {
 	name: string;
 	svgs: string[];
-	staffSvgs?: string[];
 	projectJson?: string;
 }
 
@@ -45,7 +43,6 @@ export function buildExportPayload(
 	project: JianpuProject,
 	currentPartIdx: number,
 	options: ExportOptions,
-	staffSvgsProvider?: (partIdx: number) => string[],
 ): ExportRequestPayload {
 	const archiveName = project.meta.title?.trim() || 'jianpu_export';
 	const shouldEmbed =
@@ -65,9 +62,6 @@ export function buildExportPayload(
 						{
 							name: `${archiveName}_總譜`,
 							svgs,
-							...(options.includeStaff && staffSvgsProvider
-								? { staffSvgs: staffSvgsProvider(currentPartIdx) }
-								: {}),
 							...(projectJson ? { projectJson } : {}),
 						},
 					]
@@ -94,13 +88,10 @@ export function buildExportPayload(
 	const items: ExportRequestItem[] = views.map((indices) => {
 		const idx = indices[0]!;
 		const svgs = renderPartPagesSvg(project, idx);
-		const staffSvgs =
-			options.includeStaff && staffSvgsProvider ? indices.flatMap((i) => staffSvgsProvider(i)) : undefined;
 		const projectJson = shouldEmbed ? JSON.stringify(sliceProjectForParts(project, indices)) : undefined;
 		return {
 			name: partViewName(indices.map((i) => project.parts[i]!)) || `part_${idx + 1}`,
 			svgs,
-			...(staffSvgs && staffSvgs.length > 0 ? { staffSvgs } : {}),
 			...(projectJson ? { projectJson } : {}),
 		};
 	});
@@ -119,7 +110,6 @@ export async function exportGraphicBundle(
 	project: JianpuProject,
 	currentPartIdx: number,
 	options: ExportOptions,
-	staffSvgsProvider?: (partIdx: number) => string[],
 ): Promise<BrowserExportResult> {
 	const partIndices = options.scope === 'all' ? project.parts.map((_, idx) => idx) : [currentPartIdx];
 	const needsStaff =
@@ -127,7 +117,7 @@ export async function exportGraphicBundle(
 			? scoreHasStaff(project)
 			: partIndices.some((idx) => partViewHasStaff(project, idx));
 	if (needsStaff) await loadStaffBuilder();
-	const payload = buildExportPayload(project, currentPartIdx, options, staffSvgsProvider);
+	const payload = buildExportPayload(project, currentPartIdx, options);
 	if (payload.items.length === 0) {
 		throw new Error('目前沒有可輸出的分部頁面');
 	}
