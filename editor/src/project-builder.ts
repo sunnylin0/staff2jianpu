@@ -1,3 +1,4 @@
+import { separateSlurIds } from './slur-ids';
 import type {
 	Clef,
 	DurationValue,
@@ -156,6 +157,7 @@ export interface BuildJianpuProjectOptions {
 
 /** 建立標準 `jianpu-project` v1 專案物件，統一版面與樣式預設結構。 */
 export function buildJianpuProject(options: BuildJianpuProjectOptions): JianpuProject {
+	options.parts.forEach(separateSlurIds);
 	return {
 		format: 'jianpu-project',
 		version: 1,

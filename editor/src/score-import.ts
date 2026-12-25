@@ -6,6 +6,7 @@ import { normalizeFactors } from './measure-widths';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import { runMupdfEmbeddedPdfImport, runMupdfPdfImport } from './mupdf-worker-client';
 import { DEFAULT_PROJECT_LAYOUT } from './project-builder';
+import { separateSlurIds } from './slur-ids';
 import type { Clef, JianpuProject, Notation, ProjectLayout } from './types';
 
 export type ScoreFileKind = 'enc' | 'pdf' | 'svg' | 'zip' | 'json' | 'abc' | 'musicxml' | 'midi';
@@ -116,6 +117,7 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 		const lineStarts = normalizeLineStarts(part.lineStarts);
 		if (lineStarts) part.lineStarts = lineStarts;
 		else delete part.lineStarts;
+		separateSlurIds(part);
 	}
 	normalizeGrandStaves(project);
 	return {
