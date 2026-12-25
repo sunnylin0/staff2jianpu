@@ -773,9 +773,9 @@ async function main() {
 			}
 
 			// 複製、貼上與清空小節：按鍵與右鍵選單
-			const pressCtrl = async (key) => {
+			const pressCtrl = async (key, shift = false) => {
 				for (const type of ['rawKeyDown', 'keyUp']) {
-					await client.send('Input.dispatchKeyEvent', { type, key, code: key, modifiers: 2 });
+					await client.send('Input.dispatchKeyEvent', { type, key, code: key, modifiers: shift ? 10 : 2 });
 				}
 			};
 			const pitchesOf = (partIdx, no) =>
@@ -800,7 +800,10 @@ async function main() {
 			const pasted = await pitchesOf(1, 6);
 			const cleared = (await menuOp('clear')) ? await pitchesOf(1, 6) : '無法清空';
 			const pastedByMenu = (await menuOp('paste')) ? await pitchesOf(1, 6) : '無法貼上';
-			for (let i = 0; i < 3; i += 1) {
+			await clickSpot(1, 7);
+			await pressCtrl('V', true);
+			const pastedByNote = await pitchesOf(1, 7);
+			for (let i = 0; i < 4; i += 1) {
 				await client.eval("document.getElementById('undo-btn').click()");
 			}
 			const restored = await pitchesOf(1, 6);
@@ -809,10 +812,11 @@ async function main() {
 				pasted !== pitchesBefore[0] ||
 				/[1-7]/.test(cleared) ||
 				pastedByMenu !== pitchesBefore[0] ||
+				pastedByNote !== pitchesBefore[0] ||
 				restored !== pitchesBefore[1]
 			) {
 				throw new Error(
-					`複製貼上小節異常：${JSON.stringify({ pitchesBefore, pasted, cleared, pastedByMenu, restored })}`,
+					`複製貼上小節異常：${JSON.stringify({ pitchesBefore, pasted, cleared, pastedByMenu, pastedByNote, restored })}`,
 				);
 			}
 

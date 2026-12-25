@@ -254,9 +254,13 @@ export function validatePartBeats(globalMeasures: GlobalMeasure[], part: Part): 
 	for (const pm of part.measures) byNo.set(pm.no, pm);
 
 	const issues: BeatValidationIssue[] = [];
+	let restUntilNo = 0;
 	for (const gm of globalMeasures) {
 		const pm = byNo.get(gm.no);
+		if (pm?.multiRest && pm.multiRest > 1) restUntilNo = gm.no + pm.multiRest;
 		if (!pm || (pm.multiRest && pm.multiRest > 1)) continue;
+		// 數小節休止中間的小節已合併顯示，沒有音符是正常的
+		if (gm.no < restUntilNo && pm.voices.every((v) => v.events.length === 0)) continue;
 		const expectedBeats = (gm.time[0] * 4) / gm.time[1];
 		const voices = pm.voices.length > 0 ? pm.voices : [{ events: [] }];
 		let worstDiff = 0;

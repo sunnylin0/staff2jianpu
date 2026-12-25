@@ -60,6 +60,7 @@ import {
 } from './jianpu';
 import { partViewIndices } from './grand-staff';
 import { moveLineStarts, toggleLineStart } from './line-starts';
+import { reflowClip } from './note-reflow';
 import {
 	clearMeasuresCommand,
 	copyMeasures,
@@ -207,7 +208,7 @@ export interface ContextMenuModel {
 	};
 }
 
-export type MeasureContentOp = 'copy' | 'cut' | 'paste' | 'clear';
+export type MeasureContentOp = 'copy' | 'cut' | 'paste' | 'pasteNotes' | 'clear';
 
 export type ContextMenuAction =
 	| { type: 'toggleSysBreak' }
@@ -802,14 +803,14 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		);
 	}
 
-	function pasteMeasures(sel: MeasureSelection): boolean {
+	/** 貼上複製的小節；`byNote` 為真時依目標拍號重新分配音符。 */
+	function pasteMeasures(sel: MeasureSelection, byNote: boolean): boolean {
 		if (!project) return false;
 		if (!measureClip) {
 			showStatus('尚未複製任何小節');
 			return false;
 		}
-		const clip = measureClip;
-		const copied = clip.parts.length;
+		const copied = measureClip.parts.length;
 		let { partIdxs } = sel;
 		if (copied === 1 && partIdxs.length > 1) {
 			partIdxs = [partIdxs.includes(activePartIdx) ? activePartIdx : partIdxs[0]!];
@@ -822,6 +823,8 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			showStatus(`複製了 ${copied} 個分部，但選取了 ${partIdxs.length} 個分部，數量相同才能貼上`);
 			return false;
 		}
+		const targets = project.global.measures.filter(({ no }) => no >= sel.fromNo);
+		const clip = byNote ? reflowClip(measureClip, targets) : measureClip;
 		const target = {
 			...sel,
 			partIdxs,
@@ -831,19 +834,21 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		};
 		const added = missingMeasures(project, clip, sel.fromNo);
 		const extended = added > 0 ? `；曲尾已補 ${added} 小節` : '';
-		return mutateMeasures(target, `已貼到${describeMeasures(target)}${extended}`, (proj) =>
-			pasteMeasuresCommand(proj, clip, partIdxs, sel.fromNo),
+		return mutateMeasures(
+			target,
+			`已${byNote ? '以音符' : ''}貼到${describeMeasures(target)}${extended}`,
+			(proj) => pasteMeasuresCommand(proj, clip, partIdxs, sel.fromNo),
 		);
 	}
 
 	/** 對選取的小節執行複製、剪下、貼上或清空；回傳是否修改了樂譜。 */
 	function runMeasureContentOp(op: MeasureContentOp, sel: MeasureSelection): boolean {
 		if (!project) return false;
-		if (op === 'paste') return pasteMeasures(sel);
+		if (op === 'paste' || op === 'pasteNotes') return pasteMeasures(sel, op === 'pasteNotes');
 		const target = describeMeasures(sel);
 		if (op !== 'clear') measureClip = copyMeasures(project, sel);
 		if (op === 'copy') {
-			showStatus(`已複製${target}（選取目標小節後按 Ctrl＋V 貼上）`);
+			showStatus(`已複製${target}（選取目標小節後按 Ctrl＋V 以小節貼上，Ctrl＋Shift＋V 以音符貼上）`);
 			return false;
 		}
 		const verb = op === 'cut' ? '剪下' : '清空';
@@ -1707,7 +1712,9 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 						: 'clear'
 					: ctrlOrMeta && !shiftKey
 						? ({ c: 'copy', x: 'cut', v: 'paste' } as const)[key.toLowerCase()]
-						: undefined;
+						: ctrlOrMeta && key.toLowerCase() === 'v'
+							? 'pasteNotes'
+							: undefined;
 			if (contentOp && !altKey) {
 				return { handled: true, mutated: runMeasureContentOp(contentOp, measureSelection) };
 			}

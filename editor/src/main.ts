@@ -1617,7 +1617,7 @@ function syncContextMenuDom(st: WorkspaceSnapshot): void {
 	});
 	contextMenu.querySelectorAll<HTMLButtonElement>('[data-ctx-action="measureContent"]').forEach((btn) => {
 		const { copyMeasures, pasteMeasures } = menu.availability;
-		btn.disabled = !(btn.dataset['ctxArg'] === 'paste' ? pasteMeasures : copyMeasures);
+		btn.disabled = !(btn.dataset['ctxArg']?.startsWith('paste') ? pasteMeasures : copyMeasures);
 	});
 	ctxSysBreakBtn.disabled = !menu.availability.measure;
 	ctxPageBreakBtn.disabled = !menu.availability.measure;
@@ -2027,7 +2027,7 @@ function parseContextMenuButtonAction(action: string, arg: string | null): Conte
 		case 'widthOp':
 			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'widthOp', op: arg } : null;
 		case 'measureContent':
-			return arg === 'copy' || arg === 'cut' || arg === 'paste' || arg === 'clear'
+			return arg === 'copy' || arg === 'cut' || arg === 'paste' || arg === 'pasteNotes' || arg === 'clear'
 				? { type: 'measureContent', op: arg }
 				: null;
 		case 'resetLines':

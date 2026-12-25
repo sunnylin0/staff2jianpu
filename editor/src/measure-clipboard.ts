@@ -3,11 +3,13 @@ import { extendLineStarts } from './line-starts';
 import { pairSlurs } from './slur-ids';
 import type { JianpuProject, NoteEvent, Part, PartMeasure } from './types';
 
-type MeasureContent = Pick<PartMeasure, 'multiRest' | 'voices' | 'dynamics' | 'texts'>;
+export type MeasureContent = Pick<PartMeasure, 'multiRest' | 'voices' | 'dynamics' | 'texts'>;
 
 /** 複製的內容：每個分部各有相同數量的小節。 */
 export interface MeasureClip {
 	parts: MeasureContent[][];
+	/** 複製時各小節依拍號應有的四分音符拍數。 */
+	beats: number[];
 }
 
 /** 連續小節與分部的範圍。 */
@@ -17,7 +19,7 @@ export interface MeasureRange {
 	toNo: number;
 }
 
-const emptyContent = (multiRest: number | null = null): MeasureContent => ({
+export const emptyContent = (multiRest: number | null = null): MeasureContent => ({
 	multiRest,
 	voices: [{ events: [] }],
 	dynamics: [],
@@ -135,7 +137,10 @@ const indexOfMeasure = (project: JianpuProject, no: number): number =>
 export function copyMeasures(project: JianpuProject, { partIdxs, fromNo, toNo }: MeasureRange): MeasureClip {
 	const from = indexOfMeasure(project, fromNo);
 	const count = indexOfMeasure(project, toNo) - from + 1;
-	return { parts: partIdxs.map((idx) => extractMeasures(project.parts[idx]!.measures, from, count)) };
+	return {
+		parts: partIdxs.map((idx) => extractMeasures(project.parts[idx]!.measures, from, count)),
+		beats: project.global.measures.slice(from, from + count).map(({ time }) => (time[0] * 4) / time[1]),
+	};
 }
 
 /** 清空範圍內的小節內容，數小節休止維持原樣；原本就沒有內容時回傳 `false`。 */
