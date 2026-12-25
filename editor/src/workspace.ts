@@ -58,6 +58,7 @@ import {
 	type PlayerState,
 } from './playback';
 import { selectionToDomSelectors } from './selection-codec';
+import { getStaffBuilder, isStaffPart, loadStaffBuilder } from './staff-loader';
 import { clampFinite, resolveLayout, toggleMeasureBreak } from './styles';
 import type { BarLineLeft, BarLineRight, JianpuProject, NoteEvent, Offset2D, Part } from './types';
 
@@ -555,6 +556,12 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			for (const issue of partIssues) {
 				nextIssues.push({ partIdx: activePartIdx, partName: part?.name ?? '', issue });
 			}
+			beatIssues = nextIssues;
+			if (isStaffPart(project, activePartIdx) && !getStaffBuilder()) {
+				pagesSvg = [];
+				void loadStaffBuilderAndRedraw();
+				return;
+			}
 			pagesSvg = renderPartPagesSvg(project, activePartIdx, {
 				selected: selection,
 				invalidMeasures,
@@ -562,6 +569,20 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			});
 		}
 		beatIssues = nextIssues;
+	}
+
+	/** 首次顯示五線譜時載入繪圖模組，完成後重畫目前畫面。 */
+	async function loadStaffBuilderAndRedraw(): Promise<void> {
+		try {
+			await loadStaffBuilder();
+		} catch (err) {
+			statusMessage = `五線譜載入失敗：${err instanceof Error ? err.message : String(err)}`;
+			emit(['status']);
+			return;
+		}
+		if (pagesSvg.length > 0) return;
+		recomputePagesAndIssues();
+		emit(['pages', 'selection']);
 	}
 
 	async function syncStaffView(): Promise<void> {

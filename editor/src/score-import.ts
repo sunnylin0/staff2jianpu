@@ -3,7 +3,7 @@ import { parseEncToProject } from './enc';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import { runMupdfEmbeddedPdfImport, runMupdfPdfImport } from './mupdf-worker-client';
 import { DEFAULT_PROJECT_LAYOUT } from './project-builder';
-import type { JianpuProject, ProjectLayout } from './types';
+import type { Clef, JianpuProject, Notation, ProjectLayout } from './types';
 
 export type ScoreFileKind = 'enc' | 'pdf' | 'svg' | 'zip' | 'json' | 'abc' | 'musicxml' | 'midi';
 
@@ -47,6 +47,9 @@ export function detectScoreFileKind(filename: string): ScoreFileKind | null {
 	if (lower.endsWith('.mid') || lower.endsWith('.midi')) return 'midi';
 	return null;
 }
+
+const NOTATIONS: ReadonlySet<string> = new Set<Notation>(['jianpu', 'staff']);
+const CLEFS: ReadonlySet<string> = new Set<Clef>(['treble', 'alto', 'bass']);
 
 /** 解析並驗證 `.jianpu.json` 專案檔結構，缺漏可選欄位時補齊安全預設值。 */
 export function parseJianpuProjectJson(rawText: string): JianpuProject {
@@ -93,8 +96,13 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 			}
 		: { ...DEFAULT_PROJECT_LAYOUT };
 
+	const project = parsed as unknown as JianpuProject;
+	for (const part of project.parts) {
+		if (part.notation !== undefined && !NOTATIONS.has(part.notation)) delete part.notation;
+		if (part.clef !== undefined && !CLEFS.has(part.clef)) delete part.clef;
+	}
 	return {
-		...(parsed as unknown as JianpuProject),
+		...project,
 		texts: Array.isArray(parsed['texts']) ? (parsed['texts'] as JianpuProject['texts']) : [],
 		styles: isRecord(parsed['styles']) ? (parsed['styles'] as JianpuProject['styles']) : {},
 		layout: normalizedLayout,

@@ -405,6 +405,50 @@ async function main() {
 		if (hasLoadedAbcjs(DIST_DIR, requestedAssets)) {
 			throw new Error('純簡譜操作不應載入 abcjs');
 		}
+
+		// 3a. 切換成五線譜：首次才載入 abcjs，第一個音符頭對齊共用拍點，可復原與重做
+		const changeSelect = (id, value) =>
+			client.eval(`(() => {
+				const el = document.getElementById('${id}');
+				el.value = '${value}';
+				el.dispatchEvent(new Event('change'));
+			})()`);
+		await changeSelect('view-mode-select', 'part');
+		await changeSelect('notation-select', 'staff');
+		await waitUntil(
+			() => client.eval("document.querySelectorAll('#canvas .staff-line .abcjs-notehead').length > 0"),
+			15000,
+			'staff notation part view',
+		);
+		const staffPart = await client.eval(`(() => {
+			const svg = document.querySelector('#canvas svg');
+			const head = svg.querySelector('.staff-line .abcjs-notehead').getBoundingClientRect();
+			const rect = svg.querySelector('.measure-group rect[data-at0-x]');
+			const box = svg.getBoundingClientRect();
+			const scale = box.width / svg.viewBox.baseVal.width;
+			return {
+				error: Math.abs((head.left + head.width / 2 - box.left) / scale - Number(rect.dataset.at0X)),
+				clef: document.getElementById('clef-select').value,
+				clefHidden: document.getElementById('clef-control').hidden,
+				hasNaN: /NaN|undefined|Infinity/.test(svg.outerHTML),
+			};
+		})()`);
+		if (!(staffPart.error <= 0.1) || staffPart.clef !== 'treble' || staffPart.clefHidden || staffPart.hasNaN) {
+			throw new Error(`五線譜分譜繪製異常：${JSON.stringify(staffPart)}`);
+		}
+		const notationState = () =>
+			client.eval(
+				"document.getElementById('notation-select').value + ':' + document.querySelectorAll('#canvas .staff-line').length",
+			);
+		await client.eval("document.getElementById('undo-btn').click()");
+		const undone = await notationState();
+		await client.eval("document.getElementById('redo-btn').click()");
+		const redone = await notationState();
+		if (undone !== 'jianpu:0' || !/^staff:[1-9]/.test(redone)) {
+			throw new Error(`記譜方式的復原或重做異常：${undone}、${redone}`);
+		}
+		await changeSelect('notation-select', 'jianpu');
+		await changeSelect('view-mode-select', 'score');
 		await client.eval("document.getElementById('toggle-staff-btn').click()");
 		await waitUntil(
 			() => client.eval("document.querySelectorAll('#staff-svg-host svg').length > 0"),

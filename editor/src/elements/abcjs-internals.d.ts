@@ -4,9 +4,14 @@
  */
 
 declare module 'abcjs/src/parse/abc_parse.js' {
+	export interface ParsedElement {
+		el_type: string;
+		direction?: string;
+	}
 	export interface ParsedStaff {
 		clef: unknown;
-		voices: unknown[][];
+		meter?: unknown;
+		voices: ParsedElement[][];
 	}
 	export interface ParsedTune {
 		formatting: Record<string, unknown>;
@@ -39,6 +44,8 @@ declare module 'abcjs/src/write/creation/abstract-engraver.js' {
 		startx: number;
 		height: number;
 		voices: AbcVoiceElement[];
+		/** 第一線的 y，繪製後才有值。 */
+		staffs: Array<{ bottomLine: number }>;
 		setWidth(width: number): void;
 		setHeight(): void;
 	}

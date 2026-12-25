@@ -61,6 +61,23 @@
     </header>
     <section id="part-settings" class="subbar" hidden>
       <label class="control">
+        記譜方式：
+        <select id="notation-select" title="分譜的顯示方式，不改動音高；總譜目前一律顯示簡譜">
+          <option value="jianpu" selected>簡譜</option>
+          <option value="staff">五線譜</option>
+        </select>
+      </label>
+      <label id="clef-control" class="control" hidden>
+        譜號：
+        <select id="clef-select">
+          <option value="treble">高音譜號</option>
+          <option value="alto">中音譜號</option>
+          <option value="bass">低音譜號</option>
+          <option value="auto">自動（依音高判斷）</option>
+        </select>
+      </label>
+      <span class="divider"></span>
+      <label class="control">
         八度基準：
         <select id="octave-base-select">
           <option value="C3">C3</option>

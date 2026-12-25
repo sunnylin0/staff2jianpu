@@ -17,7 +17,16 @@ import {
 	naturalWidth,
 	type SpacingScale,
 } from './elements/spacing';
+import { sameBeamGroup, ticksPerBeat, type BeamMeta } from './elements/beaming';
 import { stackAbove, techniqueMetrics, textMarkWidth, type MarkBox } from './elements/marks';
+import {
+	isFullMeasureRest,
+	isStaffGlyph,
+	STAFF_BASE_SCALE,
+	toStaffElements,
+	type StaffBox,
+	type StaffMeasure,
+} from './elements/staff-elements';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
 import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
 import {
@@ -30,10 +39,19 @@ import {
 	type ResolvedLayout,
 	type ResolvedStyles,
 } from './styles';
-import { eventDurationTicks, keyAlter, keySignatureLabel, pitchToJianpu, resolveJianpuKey } from './theory';
+import { getStaffBuilder, isStaffPart, type StaffBuilder } from './staff-loader';
+import {
+	eventDurationTicks,
+	inferClef,
+	keyAlter,
+	keySignatureLabel,
+	pitchToJianpu,
+	resolveJianpuKey,
+} from './theory';
 import type {
 	BarLineLeft,
 	BarLineRight,
+	Clef,
 	ElementStyle,
 	GlobalMeasure,
 	JianpuProject,
@@ -87,6 +105,18 @@ interface MeasureSlot {
 	keyChangeLabel: string | null;
 	inlineTimeChange: boolean;
 	midLineRepeatStart: boolean;
+	/** 小節開頭調號與拍號變更占用的寬度；只用於不在行首的五線譜小節。 */
+	signatureWidth: number;
+	/** 以五線譜顯示時的內容；簡譜為 `null`。 */
+	staff: { measure: StaffMeasure; signatureWidth: number } | null;
+}
+
+/** 以五線譜繪製一個分部所需的工具與大小。 */
+interface StaffContext {
+	builder: StaffBuilder;
+	clef: Clef;
+	/** 相對於 abcjs 原尺寸的倍率。 */
+	scale: number;
 }
 
 /** 預設音符字級下的固定尺寸，換算成目前字級。 */
@@ -134,16 +164,28 @@ interface LineLayout {
 	topSpace: number;
 	bottomSpace: number;
 	lineHeight: number;
+	/** 五線譜圖形；簡譜為 `null`。 */
+	staff: StaffLineGraphic | null;
 }
 
-interface PlacedNoteMeta {
+/** 一行五線譜的圖形；高度相對於最下面一線。 */
+interface StaffLineGraphic {
+	/** 左右位置已固定，只差垂直位置。 */
+	render: (bottomLineY: number) => string;
+	/** 第一個小節的左緣，已扣除譜號與調號。 */
+	contentX: number;
+	staffHeight: number;
+	/** 內容最高處與第五線的距離。 */
+	above: number;
+	/** 內容最低處與第一線的距離。 */
+	below: number;
+}
+
+interface PlacedNoteMeta extends BeamMeta {
 	centerX: number;
 	underlineLevels: number;
-	beatIndex: number;
 	/** 連音括弧顯示的數字；不屬於連音時為 `null`。 */
 	tupletActual: number | null;
-	tupletKey: string | null;
-	beam?: 'auto' | 'break' | 'join';
 }
 
 interface SlurAnchor {
@@ -176,18 +218,10 @@ export interface RenderScoreOptions {
 	onCrowdedLines?: (lines: CrowdedLine[]) => void;
 }
 
-function sameUnderlineGroup(a: PlacedNoteMeta, b: PlacedNoteMeta): boolean {
-	if (b.beam === 'break') return false;
-	if (b.beam === 'join') return true;
-	if (a.tupletActual !== null || b.tupletActual !== null) {
-		return a.tupletKey !== null && a.tupletKey === b.tupletKey;
-	}
-	return a.beatIndex === b.beatIndex;
-}
-
 interface SlotTrackerState {
 	prevKey: number | null;
 	prevTs: string | null;
+	prevStaff: StaffMeasure | null;
 }
 
 /** 取出影響占寬的字級。 */
@@ -207,19 +241,20 @@ function createMeasureSlot(
 	tracker: SlotTrackerState,
 	sizes: JianpuSizes,
 	suppressLyrics = false,
+	staff: StaffContext | null = null,
 ): MeasureSlot {
 	const effectiveKey = resolveJianpuKey(part, globalMeasure.no, globalMeasure.key);
 	const tsLabel = `${globalMeasure.time[0]}/${globalMeasure.time[1]}`;
 	const keyChangeLabel =
-		tracker.prevKey !== null && effectiveKey !== tracker.prevKey
+		!staff && tracker.prevKey !== null && effectiveKey !== tracker.prevKey
 			? `1 = ${keySignatureLabel(effectiveKey)}`
 			: null;
-	const inlineTimeChange = tracker.prevTs !== null && tsLabel !== tracker.prevTs;
+	const inlineTimeChange = !staff && tracker.prevTs !== null && tsLabel !== tracker.prevTs;
 	tracker.prevKey = effectiveKey;
 	tracker.prevTs = tsLabel;
 
 	const keyScaleAlter = keyAlter(effectiveKey);
-	const voiceElements =
+	const jianpuElements =
 		partMeasure.multiRest && partMeasure.multiRest > 1
 			? [[new JianpuElement({ kind: 'multi', onset: 0, weight: 64, multiRest: partMeasure.multiRest })]]
 			: (partMeasure.voices.length > 0 ? partMeasure.voices : [{ events: [] }]).map((v, vIdx) =>
@@ -229,9 +264,15 @@ function createMeasureSlot(
 						part,
 						keyScaleAlter,
 						sizes,
-						vIdx === 0 && !suppressLyrics,
+						vIdx === 0 && !suppressLyrics && !staff,
 					),
 				);
+	const staffContent = staff ? createStaffContent(globalMeasure, partMeasure, staff, tracker) : null;
+	const voiceElements = staffContent
+		? jianpuElements.map((elements, v) =>
+				toStaffElements(elements, staffContent.boxes[v] ?? [], staff!.scale),
+			)
+		: jianpuElements;
 	const voiceWeights = voiceElements.map((elements) =>
 		measureVoiceWeight(elements, { noteScale: sizes.note / DEFAULT_NOTE_SIZE, lyricSize: sizes.lyric }),
 	);
@@ -254,15 +295,42 @@ function createMeasureSlot(
 		keyChangeLabel,
 		inlineTimeChange,
 		midLineRepeatStart: false,
+		signatureWidth: 0,
+		staff: staffContent,
 	};
 }
 
-function buildVisibleSlots(globalMeasures: GlobalMeasure[], part: Part, sizes: JianpuSizes): MeasureSlot[] {
+/** 建立五線譜小節並量測占寬；數小節休止由簡譜的記號繪製，因此沒有音符。 */
+function createStaffContent(
+	{ key, time }: GlobalMeasure,
+	partMeasure: PartMeasure,
+	{ builder, clef, scale }: StaffContext,
+	tracker: SlotTrackerState,
+): { measure: StaffMeasure; signatureWidth: number; boxes: StaffBox[][] } {
+	const isMultiRest = Boolean(partMeasure.multiRest && partMeasure.multiRest > 1);
+	const measure: StaffMeasure = {
+		voices: isMultiRest || partMeasure.voices.length === 0 ? [[]] : partMeasure.voices.map((v) => v.events),
+		isBlank: isMultiRest,
+		key,
+		time,
+		clef,
+	};
+	const { boxes, signatureWidth } = builder.measureStaffMeasure(measure, tracker.prevStaff ?? undefined);
+	tracker.prevStaff = measure;
+	return { measure, signatureWidth: signatureWidth * scale, boxes };
+}
+
+function buildVisibleSlots(
+	globalMeasures: GlobalMeasure[],
+	part: Part,
+	sizes: JianpuSizes,
+	staff: StaffContext | null,
+): MeasureSlot[] {
 	const byNo = new Map<number, PartMeasure>();
 	for (const m of part.measures) byNo.set(m.no, m);
 
 	const slots: MeasureSlot[] = [];
-	const tracker: SlotTrackerState = { prevKey: null, prevTs: null };
+	const tracker: SlotTrackerState = { prevKey: null, prevTs: null, prevStaff: null };
 	for (let i = 0; i < globalMeasures.length;) {
 		const globalMeasure = globalMeasures[i]!;
 		const partMeasure = byNo.get(globalMeasure.no) ?? {
@@ -272,7 +340,7 @@ function buildVisibleSlots(globalMeasures: GlobalMeasure[], part: Part, sizes: J
 			dynamics: [],
 			texts: [],
 		};
-		slots.push(createMeasureSlot(globalMeasure, partMeasure, part, tracker, sizes, false));
+		slots.push(createMeasureSlot(globalMeasure, partMeasure, part, tracker, sizes, false, staff));
 		i += partMeasure.multiRest && partMeasure.multiRest > 1 ? partMeasure.multiRest : 1;
 	}
 	return slots;
@@ -288,7 +356,7 @@ function buildExpandedScoreSlots(
 	for (const m of part.measures) byNo.set(m.no, m);
 	const suppressLyrics = part.showLyricsInScore === false;
 	const slots: MeasureSlot[] = [];
-	const tracker: SlotTrackerState = { prevKey: null, prevTs: null };
+	const tracker: SlotTrackerState = { prevKey: null, prevTs: null, prevStaff: null };
 	let activeMultiSpan = 0;
 
 	for (const globalMeasure of globalMeasures) {
@@ -444,6 +512,89 @@ function computeLineLayoutMetrics(
 		topSpace,
 		bottomSpace,
 		lineHeight,
+		staff: null,
+	};
+}
+
+/** 五線譜行首的譜號、調號與拍號寬度；拍號只在第一行與拍號改變時顯示。 */
+function staffLead(slots: readonly MeasureSlot[], index: number, { builder, scale }: StaffContext): number {
+	return builder.measureStaffLead(slots[index]!.staff!.measure, showsTime(slots, index)) * scale;
+}
+
+/** 以該小節為行首時是否顯示拍號。 */
+function showsTime(slots: readonly MeasureSlot[], index: number): boolean {
+	const time = slots[index]!.globalMeasure.time.join('/');
+	return index === 0 || slots[index - 1]!.globalMeasure.time.join('/') !== time;
+}
+
+/**
+ * 計算一行五線譜的拍點、圖形與高度。
+ *
+ * @param staffX 五線譜左緣
+ * @param contentX 第一個小節的左緣，已扣除譜號與調號
+ */
+function layoutStaffLine(
+	slots: MeasureSlot[],
+	styles: ResolvedStyles,
+	layout: ResolvedLayout,
+	{ widths, unit }: { widths: number[]; unit: number },
+	{ builder, scale }: StaffContext,
+	{ staffX, contentX, showTime }: { staffX: number; contentX: number; showTime: boolean },
+): LineLayout {
+	const noteScale = styles.note.size / DEFAULT_NOTE_SIZE;
+	const toLocal = (x: number): number => (x - staffX) / scale;
+	let cursorX = contentX;
+	const placed = slots.map((slot, i) => {
+		const x0 = cursorX;
+		cursorX += widths[i]!;
+		const beats = layoutMeasureBeats([slot], x0, widths[i]!, unit, styles);
+		const { measure } = slot.staff!;
+		const noteXs = measure.voices.map((events, v) => {
+			// 占滿整小節的休止符置中
+			if (isFullMeasureRest(events, measure.time)) return [toLocal(beats.contentX + beats.contentWidth / 2)];
+			return slot.voiceElements[v]!.filter(isStaffGlyph).map((el) => toLocal(el.x));
+		});
+		return {
+			...measure,
+			signatureX: toLocal(beats.contentX - slot.signatureWidth),
+			noteXs,
+			barX: toLocal(cursorX),
+		};
+	});
+	const drawn = builder.drawStaffLine(placed, toLocal(cursorX), showTime);
+	const staff: StaffLineGraphic = {
+		render: (bottomLineY) =>
+			`<g class="staff-line" transform="translate(${staffX.toFixed(2)} ${(bottomLineY - drawn.bottomLineY * scale).toFixed(2)}) scale(${scale.toFixed(4)})">${drawn.content}</g>`,
+		contentX,
+		staffHeight: (drawn.bottomLineY - drawn.topLineY) * scale,
+		above: drawn.topLineY * scale,
+		below: (drawn.height - drawn.bottomLineY) * scale,
+	};
+
+	const textHeight = (sizes: number[], gap: number): number =>
+		sizes.length > 0 ? Math.max(...sizes) + gap : 0;
+	const dynamics = slots.flatMap((s) => s.partMeasure.dynamics.map((d) => d.size ?? styles.dynamics.size));
+	const texts = slots.flatMap((s) => s.partMeasure.texts.map((t) => t.size ?? styles.expression.size));
+	const hasSection = slots.some((s) => s.globalMeasure.section);
+	const hasVolta = slots.some((s) => s.globalMeasure.volta);
+	const topSpace =
+		8 +
+		styles.measureNo.size +
+		(hasSection ? styles.section.size + 6 : 0) +
+		(hasVolta ? 14 * noteScale : 0) +
+		staff.above +
+		staff.staffHeight;
+	const bottomSpace = staff.below + 12 + textHeight(dynamics, 3.5) + textHeight(texts, 4);
+	return {
+		slots,
+		measureWidths: widths,
+		unit,
+		maxChord: 1,
+		maxVoices: 1,
+		topSpace,
+		bottomSpace,
+		lineHeight: topSpace + bottomSpace + layout.lineGap,
+		staff,
 	};
 }
 
@@ -459,6 +610,8 @@ interface MeasureMetric {
 	minWidth: number;
 	/** 不在行首時，反覆記號另外占用的寬度。 */
 	midLineExtra: number;
+	/** 不在行首時另外增加的線權重，用於五線譜的調號與拍號變更。 */
+	midLineWeight: number;
 	hasPageBreak: boolean;
 	hasManualTrue: boolean;
 	allManualFalse: boolean;
@@ -526,34 +679,40 @@ function shouldBreakLine(
  *
  * `auto` 與 `source` 模式在音符太密或最小寬放不下時換行；`fixed` 模式只標記放不下的行。
  * 每行至少一個小節，因此單一小節超過行寬時仍會完成排版。
+ *
+ * @param leadWidth 以指定小節為行首時，譜號與調號占用的寬度
  */
 function breakLines(
 	metrics: readonly MeasureMetric[],
 	usableWidth: number,
 	noteScale: number,
 	layout: ResolvedLayout,
+	leadWidth: (index: number) => number = () => 0,
 ): BrokenLine[] {
 	const lines: BrokenLine[] = [];
 	let line: BrokenLine = { indices: [], measures: [], crowded: false };
 	let lineWeight = 0;
 	let lineMinWidth = 0;
+	let lineWidth = usableWidth;
 	metrics.forEach((metric, index) => {
 		const scaledWeight = metric.rhythmWeight * noteScale + metric.lyricWeight;
 		const overflows =
-			lineWeight + scaledWeight > usableWidth * LINE_COMPRESSION ||
-			lineMinWidth + metric.minWidth + metric.midLineExtra > usableWidth;
+			lineWeight + scaledWeight > lineWidth * LINE_COMPRESSION ||
+			lineMinWidth + metric.minWidth + metric.midLineExtra > lineWidth;
 		if (shouldBreakLine(metric, line.indices.length, overflows, layout)) {
 			lines.push(line);
 			line = { indices: [], measures: [], crowded: false };
 			lineWeight = 0;
 			lineMinWidth = 0;
 		}
-		const minWidth = metric.minWidth + (line.indices.length > 0 ? metric.midLineExtra : 0);
+		const isMidLine = line.indices.length > 0;
+		if (!isMidLine) lineWidth = usableWidth - leadWidth(index);
+		const minWidth = metric.minWidth + (isMidLine ? metric.midLineExtra : 0);
 		line.indices.push(index);
-		line.measures.push({ weight: metric.weight, minWidth });
+		line.measures.push({ weight: metric.weight + (isMidLine ? metric.midLineWeight : 0), minWidth });
 		lineWeight += scaledWeight;
 		lineMinWidth += minWidth;
-		line.crowded = lineMinWidth > usableWidth;
+		line.crowded = lineMinWidth > lineWidth;
 	});
 	if (line.indices.length > 0) lines.push(line);
 	return lines;
@@ -1002,6 +1161,8 @@ interface RenderMeasureSlotContext {
 	showSectionVolta?: boolean;
 	isLineStart: boolean;
 	rowTop: RowTop;
+	/** 該行的五線譜圖形；簡譜為 `null`。 */
+	staff: StaffLineGraphic | null;
 	slurEndpoints: Map<string, SlurTrackerEntry>;
 	pendingTieByPartVoice: Map<string, string>;
 	autoTieSeqRef: { val: number };
@@ -1061,12 +1222,13 @@ function layoutMeasureBeats(
 		MEASURE_END_UNITS +
 		(slots[0]!.globalMeasure.barRight === 'repeatEnd' ? REPEAT_END_UNITS : 0);
 	// 寬度吃緊時先縮小標示的留白，把空間留給音符
-	const spareUnit = (measureWidth - minContentWidth(slots, scale)) / totalUnits;
+	const signatureWidth = Math.max(...slots.map((slot) => slot.signatureWidth));
+	const spareUnit = (measureWidth - signatureWidth - minContentWidth(slots, scale)) / totalUnits;
 	const headerUnit = Math.min(unit, Math.max(minHeaderUnit(scale.noteScale), spareUnit));
-	const contentX = measureX0 + headerUnits * headerUnit;
+	const contentX = measureX0 + headerUnits * headerUnit + signatureWidth;
 	const contentWidth = Math.max(
 		MIN_CONTENT_WIDTH,
-		measureWidth - headerUnits * headerUnit - measureEndWidth(slots[0]!, headerUnit),
+		measureWidth - headerUnits * headerUnit - signatureWidth - measureEndWidth(slots[0]!, headerUnit),
 	);
 	const beatUnit = layoutBeats(
 		slots.flatMap((slot) => slot.voiceElements),
@@ -1240,7 +1402,7 @@ function renderVoiceUnderlinesAndTuplets(params: {
 			while (endIdx + 1 < placedNotes.length) {
 				const curItem = placedNotes[endIdx]!;
 				const nextItem = placedNotes[endIdx + 1]!;
-				if (nextItem.underlineLevels <= lv || !sameUnderlineGroup(curItem, nextItem)) {
+				if (nextItem.underlineLevels <= lv || !sameBeamGroup(curItem, nextItem)) {
 					break;
 				}
 				endIdx += 1;
@@ -1890,6 +2052,23 @@ function renderKeyChange(
 	);
 }
 
+/** 五線譜的數小節休止：橫跨小節的粗線，數字寫在譜表上方。 */
+function renderStaffMultiRest(ctx: RenderMeasureSlotContext, count: number): string {
+	const { beats, barTop, barBottom, st } = ctx;
+	const noteScale = st.note.size / DEFAULT_NOTE_SIZE;
+	const midY = (barTop + barBottom) / 2;
+	const left = beats.contentX + 4;
+	const width = Math.max(4, beats.contentWidth - 8);
+	const cap = (x: number): string =>
+		`<line x1="${x.toFixed(1)}" y1="${(midY - 5.6 * noteScale).toFixed(1)}" x2="${x.toFixed(1)}" y2="${(midY + 5.6 * noteScale).toFixed(1)}" stroke="#111" stroke-width="0.9" />`;
+	return (
+		`<rect x="${left.toFixed(1)}" y="${(midY - 2 * noteScale).toFixed(1)}" width="${width.toFixed(1)}" height="${scaled(4, noteScale)}" fill="#111" />` +
+		cap(left) +
+		cap(left + width) +
+		`<text x="${(left + width / 2).toFixed(1)}" y="${(barTop - 4 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(10, noteScale)}" font-weight="700" fill="#111">${count}</text>`
+	);
+}
+
 /**
  * 繪製單一小節外框、標頭（調拍／反覆／段落／跳房）、多聲部內容、底部附註歌詞與右側小節線，
  * 並回寫包含 `data-at0-x` 與 `data-baseline-y` 的底層透明感應矩形。
@@ -1926,7 +2105,6 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 	const voiceGap = Math.max(fontSize * 2.55, chordSize * 2.2);
 	const measureNo = slot.globalMeasure.no;
 	const effectiveKey = resolveJianpuKey(part, measureNo, slot.globalMeasure.key);
-	const [tsBeats, tsBeatType] = slot.globalMeasure.time;
 	const scales: MeasureNoteScales = {
 		fontSize,
 		noteScale,
@@ -1938,7 +2116,7 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		dashStroke: Number((1.2 * noteScale).toFixed(2)),
 		halfDigit: fontSize * 0.32,
 		keyScaleAlter: keyAlter(effectiveKey),
-		ticksPerBeat: tsBeatType === 8 && tsBeats % 3 === 0 ? 288 : 192,
+		ticksPerBeat: ticksPerBeat(slot.globalMeasure.time),
 	};
 
 	const hitTop = Math.min(barTop, lineY);
@@ -1967,7 +2145,8 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		});
 	let maxSlotBottomY = baselineY + 8 * noteScale;
 
-	slot.voiceElements.forEach((elements, voiceIdx) => {
+	const jianpuVoices = ctx.staff ? [] : slot.voiceElements;
+	jianpuVoices.forEach((elements, voiceIdx) => {
 		const voiceBottomY = renderMeasureVoiceRow({
 			elements,
 			voiceIdx,
@@ -1995,18 +2174,30 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		maxSlotBottomY = Math.max(maxSlotBottomY, voiceBottomY);
 	});
 
+	if (ctx.staff) {
+		for (const el of slot.voiceElements[0]!) {
+			if (el.eventIndex !== undefined && isStaffGlyph(el)) eventCenterXByIdx.set(el.eventIndex, el.x);
+		}
+		const { multiRest } = slot.partMeasure;
+		if (multiRest && multiRest > 1) els.push(renderStaffMultiRest(ctx, multiRest));
+		topMarks.push({ left: measureX0, topY: barTop - ctx.staff.above });
+		maxSlotBottomY = barBottom + ctx.staff.below;
+	}
+
 	ctx.rowTop.marks.push(...topMarks);
 	const topIdx = els.length;
 	els.push('');
 	ctx.rowTop.finish.push((chordNameY) => {
 		const topEls: string[] = [];
 		const topCtx = { ...ctx, els: topEls };
-		const marks = [...topMarks, ...renderChordNames(topCtx, measureNo, chordNameY, eventCenterXByIdx)];
+		const chordNames = ctx.staff ? [] : renderChordNames(topCtx, measureNo, chordNameY, eventCenterXByIdx);
+		const marks = [...topMarks, ...chordNames];
 		const voltaY = renderVolta(topCtx, marks);
 		renderKeyChange(topCtx, measureNo, marks, voltaY);
 		els[topIdx] = topEls.join('');
 	});
-	renderMeasureAnnotationsAndLyrics(ctx, measureNo, maxSlotBottomY, eventCenterXByIdx);
+	const annotationCtx = ctx.staff ? { ...ctx, suppressLyrics: true } : ctx;
+	renderMeasureAnnotationsAndLyrics(annotationCtx, measureNo, maxSlotBottomY, eventCenterXByIdx);
 
 	const rightBarX = measureX0 + measureWidth;
 	els.push(
@@ -2071,7 +2262,8 @@ function renderPageHeader(params: {
 	partIndexForMeta: number;
 	firstMeasure: GlobalMeasure | undefined;
 	lastMeasureNo: number;
-	keyForInfo: number;
+	/** `null` 表示調號與拍號已標示在五線譜上，頁首不再重複。 */
+	keyForInfo: number | null;
 	st: ResolvedStyles;
 	lyCfg: ResolvedLayout;
 	pageWidth: number;
@@ -2162,11 +2354,13 @@ function renderPageHeader(params: {
 
 	if (firstMeasure) {
 		const curTs = `${firstMeasure.time[0]}/${firstMeasure.time[1]}`;
-		const infoPrefix = `1 = ${keySignatureLabel(keyForInfo)}\u3000${curTs}`;
+		const infoPrefix = keyForInfo === null ? '' : `1 = ${keySignatureLabel(keyForInfo)}\u3000${curTs}`;
 		const infoY = pageNo === 1 ? marginTop + 42 + subtitleExtraY : marginTop + 30;
-		els.push(`<text x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}>${escapeXml(infoPrefix)}</text>`);
+		if (infoPrefix) {
+			els.push(`<text x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}>${escapeXml(infoPrefix)}</text>`);
+		}
 		if (firstMeasure.tempo) {
-			const prefixWidth = estimateTextWidth(infoPrefix, st.info.size) + st.info.size * 0.8;
+			const prefixWidth = infoPrefix ? estimateTextWidth(infoPrefix, st.info.size) + st.info.size * 0.8 : 0;
 			els.push(
 				wrapMetaSvg(
 					`<text x="${(marginLeft + prefixWidth).toFixed(1)}" y="${infoY}" ${styleAttrs(st.info)}>♩ = ${firstMeasure.tempo.bpm}</text>`,
@@ -2405,8 +2599,15 @@ function finalizeSvgPages(
 	);
 }
 
+/** 取得五線譜分部的繪圖工具；呼叫前須先以 `loadStaffBuilder()` 載入。 */
+function createStaffContext(part: Part, noteScale: number): StaffContext {
+	const builder = getStaffBuilder();
+	if (!builder) throw new Error('五線譜繪圖模組尚未載入');
+	return { builder, clef: part.clef ?? inferClef(part), scale: STAFF_BASE_SCALE * noteScale };
+}
+
 /**
- * 渲染單一分部之簡譜分頁 SVG 字串陣列。
+ * 渲染單一分部的分頁 SVG 字串陣列，依分部的記譜方式繪製簡譜或五線譜。
  *
  * @param project 簡譜專案資料
  * @param partIndex 目標分部索引（預設 `0`）
@@ -2429,15 +2630,28 @@ export function renderPartPagesSvg(
 	const staffEndX = pageWidth - marginRight;
 	const usableWidth = Math.max(80, staffEndX - staffStartX);
 
-	const slots = buildVisibleSlots(project.global.measures, part, jianpuSizes(st));
+	const staff = isStaffPart(project, partIndex) ? createStaffContext(part, noteScale) : null;
+	const slots = buildVisibleSlots(project.global.measures, part, jianpuSizes(st), staff);
+	const leadWidth = (index: number): number => (staff ? staffLead(slots, index, staff) : 0);
 	const metrics = collectMeasureMetrics([slots], st);
-	const brokenLines = breakLines(metrics, usableWidth, noteScale, lyCfg);
+	const brokenLines = breakLines(metrics, usableWidth, noteScale, lyCfg, leadWidth);
 	options?.onCrowdedLines?.(crowdedLines(brokenLines, metrics));
 	const allLines = brokenLines.map(({ indices, measures }) => {
 		const lineSlots = indices.map((index, posInLine) => ({
 			...slots[index]!,
-			midLineRepeatStart: posInLine > 0 && slots[index]!.globalMeasure.barLeft === 'repeatStart',
+			// 五線譜行首的反覆記號要排在譜號之後，與行中的畫法相同
+			midLineRepeatStart:
+				(posInLine > 0 || staff !== null) && slots[index]!.globalMeasure.barLeft === 'repeatStart',
+			signatureWidth: posInLine > 0 ? (slots[index]!.staff?.signatureWidth ?? 0) : 0,
 		}));
+		if (staff) {
+			const lead = leadWidth(indices[0]!);
+			return layoutStaffLine(lineSlots, st, lyCfg, distributeWidths(measures, usableWidth - lead), staff, {
+				staffX: staffStartX - 4,
+				contentX: staffStartX + lead,
+				showTime: showsTime(slots, indices[0]!),
+			});
+		}
 		return computeLineLayoutMetrics(lineSlots, st, lyCfg, distributeWidths(measures, usableWidth));
 	});
 	const pagesLines = paginateByHeight(
@@ -2462,15 +2676,16 @@ export function renderPartPagesSvg(
 				? lastSlot.partMeasure.multiRest - 1
 				: 0;
 		const lastEndNo = (lastSlot?.globalMeasure.no ?? 1) + restSpan;
-		const keyForInfo = firstSlot
+		const jianpuKey = firstSlot
 			? resolveJianpuKey(part, firstSlot.globalMeasure.no, firstSlot.globalMeasure.key)
 			: 0;
+		const keyForInfo = staff ? null : jianpuKey;
 
 		renderPageHeader({
 			els,
 			pageNo,
 			project,
-			partLabel: `${part.name}簡譜`,
+			partLabel: staff ? part.name : `${part.name}簡譜`,
 			partIndexForMeta: partIndex,
 			firstMeasure: firstSlot?.globalMeasure,
 			lastMeasureNo: lastEndNo,
@@ -2484,11 +2699,12 @@ export function renderPartPagesSvg(
 		let lineY = shell.pageTopBodyY(pageNo);
 		lines.forEach((line, lineIdx) => {
 			const baselineY = lineY + line.topSpace;
-			const barTop = baselineY - fontSize - 2;
-			const barBottom = baselineY + (line.maxVoices - 1) * voiceGap + 8 * noteScale;
+			const barTop = line.staff ? baselineY - line.staff.staffHeight : baselineY - fontSize - 2;
+			const barBottom = line.staff ? baselineY : baselineY + (line.maxVoices - 1) * voiceGap + 8 * noteScale;
+			if (line.staff) els.push(line.staff.render(baselineY));
 
 			const firstMeasureNo = line.slots[0]?.globalMeasure.no ?? 1;
-			const firstBarLeft = line.slots[0]?.globalMeasure.barLeft ?? 'normal';
+			const firstBarLeft = line.staff ? 'normal' : (line.slots[0]?.globalMeasure.barLeft ?? 'normal');
 			els.push(
 				wrapBarlineSvg(
 					renderLeftBarline(staffStartX - 4, barTop, barBottom, firstBarLeft),
@@ -2502,7 +2718,7 @@ export function renderPartPagesSvg(
 				),
 			);
 
-			let cursorX = staffStartX;
+			let cursorX = line.staff?.contentX ?? staffStartX;
 			const rowTop = createRowTop();
 			for (const [slotIdx, slot] of line.slots.entries()) {
 				const measureWidth = line.measureWidths[slotIdx]!;
@@ -2513,6 +2729,7 @@ export function renderPartPagesSvg(
 					slot,
 					isLineStart: slotIdx === 0,
 					rowTop,
+					staff: line.staff,
 					st,
 					lyCfg,
 					measureX0: cursorX,
@@ -2542,7 +2759,8 @@ export function renderPartPagesSvg(
 				lastSlot: line.slots[line.slots.length - 1],
 				leftBarX: staffStartX - 4,
 				rightBarX: cursorX,
-				barTop,
+				// 五線譜的譜號高出第五線，小節號要排在它的上方
+				barTop: line.staff ? barTop - line.staff.above : barTop,
 				baselineY,
 				noteSize: fontSize,
 				style: st.measureNo,
@@ -2558,7 +2776,7 @@ export function renderPartPagesSvg(
 			els,
 			project,
 			partIndexForMeta: partIndex,
-			footerLabel: project.meta.footerNote?.trim() || formatFooterOctaveText(part),
+			footerLabel: project.meta.footerNote?.trim() || (staff ? '' : formatFooterOctaveText(part)),
 			pageNo,
 			totalPages,
 			pageWidth,
@@ -2603,6 +2821,9 @@ function collectMeasureMetrics(
 		}
 		const headerUnits = Math.max(...slots.map((s) => measureHeaderUnits(s, false)));
 		const { no, barLeft } = first.globalMeasure;
+		const signatureWidth = Math.max(...slots.map((s) => s.staff?.signatureWidth ?? 0));
+		const repeatStartWidth = barLeft === 'repeatStart' ? REPEAT_START_UNITS * headerUnit : 0;
+		const hasLeadingRepeat = slots.some((s) => s.staff !== null);
 		return {
 			firstNo: no,
 			lastNo: no + Math.max(1, first.partMeasure.multiRest ?? 1) - 1,
@@ -2610,10 +2831,14 @@ function collectMeasureMetrics(
 			rhythmWeight,
 			lyricWeight,
 			minWidth: Math.max(
-				headerUnits * headerUnit + measureEndWidth(first, headerUnit) + minContentWidth(slots, scale),
+				headerUnits * headerUnit +
+					(hasLeadingRepeat ? repeatStartWidth : 0) +
+					measureEndWidth(first, headerUnit) +
+					minContentWidth(slots, scale),
 				...slots.map((s) => estimateTextWidth(s.keyChangeLabel ?? '', keyChangeSize(noteScale)) + 4),
 			),
-			midLineExtra: barLeft === 'repeatStart' ? REPEAT_START_UNITS * headerUnit : 0,
+			midLineExtra: (hasLeadingRepeat ? 0 : repeatStartWidth) + signatureWidth,
+			midLineWeight: signatureWidth / noteScale,
 			hasPageBreak: slots.some((s) => Boolean(s.partMeasure.pageBreak)),
 			hasManualTrue: slots.some((s) => s.partMeasure.manualBreak === true),
 			allManualFalse: slots.every((s) => s.partMeasure.manualBreak === false),
@@ -2749,6 +2974,7 @@ function renderScorePartRow(params: {
 			slot,
 			isLineStart: slotIdx === 0,
 			rowTop,
+			staff: null,
 			st,
 			lyCfg,
 			measureX0: cursorX,

@@ -216,3 +216,22 @@ export function jianpuToCanonicalPitch(
 		alter: Math.max(-2, Math.min(2, rawAlter)),
 	};
 }
+
+/** 依分部所有音符的平均音高選擇高音或低音譜號。 */
+export function inferClef(part: Part): 'treble' | 'bass' {
+	let sum = 0;
+	let count = 0;
+	for (const m of part.measures) {
+		for (const v of m.voices) {
+			for (const ev of v.events) {
+				if (ev.type === 'rest') continue;
+				for (const p of ev.pitches) {
+					sum += (p.octave + 1) * 12 + STEP_SEMITONES[p.step] + p.alter;
+					count += 1;
+				}
+			}
+		}
+	}
+	if (count === 0) return 'treble';
+	return sum / count < 58 ? 'bass' : 'treble';
+}

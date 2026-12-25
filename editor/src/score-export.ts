@@ -1,6 +1,7 @@
 import { sliceProjectForParts } from './embedded-project';
 import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import { runMupdfExport, type BrowserExportResult } from './mupdf-worker-client';
+import { isStaffPart, loadStaffBuilder } from './staff-loader';
 import type { JianpuProject } from './types';
 
 export type ExportFormat = 'pdf' | 'png' | 'jpg' | 'svg';
@@ -38,7 +39,7 @@ export interface ExchangeExportResult {
 	formatLabel: string;
 }
 
-/** 依輸出選項為目前分部、全部分部或合併總譜產生無選取外框、無拍數紅底之乾淨印刷 SVG 頁面。 */
+/** 依輸出選項為目前分部、全部分部或合併總譜產生無選取外框、無拍數紅底之乾淨印刷 SVG 頁面；含五線譜分譜時須先載入繪圖模組。 */
 export function buildExportPayload(
 	project: JianpuProject,
 	currentPartIdx: number,
@@ -115,6 +116,10 @@ export async function exportGraphicBundle(
 	options: ExportOptions,
 	staffSvgsProvider?: (partIdx: number) => string[],
 ): Promise<BrowserExportResult> {
+	const partIndices = options.scope === 'all' ? project.parts.map((_, idx) => idx) : [currentPartIdx];
+	if (options.scope !== 'score' && partIndices.some((idx) => isStaffPart(project, idx))) {
+		await loadStaffBuilder();
+	}
 	const payload = buildExportPayload(project, currentPartIdx, options, staffSvgsProvider);
 	if (payload.items.length === 0) {
 		throw new Error('目前沒有可輸出的分部頁面');

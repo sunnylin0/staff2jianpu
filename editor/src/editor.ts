@@ -7,8 +7,11 @@ import {
 	pitchToJianpu,
 	removePartJianpuKeySegment,
 	resolveJianpuKey,
+	inferClef,
 } from './theory';
 import type {
+	Clef,
+	Notation,
 	BarLineLeft,
 	BarLineRight,
 	DurationValue,
@@ -1593,5 +1596,26 @@ export function setAnchoredTextSizeCommand(
 	const normalized = size === null ? null : clampFinite(Number(size.toFixed(1)), 6, 48, 12);
 	if ((item.size ?? null) === normalized) return false;
 	item.size = normalized;
+	return true;
+}
+
+/**
+ * 設定分部的記譜方式與譜號，不改動音高。首次切換成五線譜而沒有譜號時，依音高判斷一次並保存。
+ *
+ * @param change `clef` 為 `auto` 時重新依目前音高判斷
+ */
+export function setPartNotationCommand(
+	project: JianpuProject,
+	partIdx: number,
+	change: { notation?: Notation; clef?: Clef | 'auto' },
+): boolean {
+	const part = project.parts[partIdx];
+	if (!part) return false;
+	const notation = change.notation ?? part.notation ?? 'jianpu';
+	let clef = change.clef === 'auto' ? inferClef(part) : (change.clef ?? part.clef);
+	if (notation === 'staff') clef ??= inferClef(part);
+	if (notation === (part.notation ?? 'jianpu') && clef === part.clef) return false;
+	part.notation = notation;
+	if (clef) part.clef = clef;
 	return true;
 }

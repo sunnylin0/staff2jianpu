@@ -1,6 +1,11 @@
 import './style.css';
 import type { AbcConversionResult } from './abc';
-import { setAnchoredTextSizeCommand, type ArticulationAttr, type EditorSelection } from './editor';
+import {
+	setAnchoredTextSizeCommand,
+	setPartNotationCommand,
+	type ArticulationAttr,
+	type EditorSelection,
+} from './editor';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import {
 	getSortedJianpuKeySegments,
@@ -57,6 +62,7 @@ import {
 } from './styles';
 import { KEY_TONICS } from './theory';
 import type {
+	Clef,
 	BarLineLeft,
 	BarLineRight,
 	ElementStyle,
@@ -203,6 +209,9 @@ const inlineEditLabel = document.getElementById('inline-edit-label') as HTMLElem
 const inlineEditInput = document.getElementById('inline-edit-input') as HTMLInputElement;
 
 const partSettingsEl = document.getElementById('part-settings') as HTMLElement;
+const notationSelect = document.getElementById('notation-select') as HTMLSelectElement;
+const clefControl = document.getElementById('clef-control') as HTMLElement;
+const clefSelect = document.getElementById('clef-select') as HTMLSelectElement;
 const octaveBaseSelect = document.getElementById('octave-base-select') as HTMLSelectElement;
 const octaveShiftSelect = document.getElementById('octave-shift-select') as HTMLSelectElement;
 const keyFromInput = document.getElementById('key-from-input') as HTMLInputElement;
@@ -375,6 +384,9 @@ function syncPartControls(part: Part | null): void {
 		return;
 	}
 	partSettingsEl.hidden = false;
+	notationSelect.value = part.notation ?? 'jianpu';
+	clefControl.hidden = part.notation !== 'staff';
+	clefSelect.value = part.clef ?? 'treble';
 	octaveBaseSelect.value = part.octaveBase || 'C4';
 	octaveShiftSelect.value = String(part.octaveShift ?? 0);
 
@@ -1250,6 +1262,21 @@ importPartFileInput.addEventListener('change', () => {
 
 undoBtn.addEventListener('click', () => applyHistoryStep('undo'));
 redoBtn.addEventListener('click', () => applyHistoryStep('redo'));
+
+notationSelect.addEventListener('change', () => {
+	const pIdx = activePartIndex();
+	const notation = notationSelect.value === 'staff' ? 'staff' : 'jianpu';
+	workspace.setSelection(null);
+	runProjectEdit((proj) => setPartNotationCommand(proj, pIdx, { notation }));
+});
+
+clefSelect.addEventListener('change', () => {
+	const pIdx = activePartIndex();
+	const clef = clefSelect.value as Clef | 'auto';
+	runProjectEdit((proj) => setPartNotationCommand(proj, pIdx, { clef }));
+	// 選「自動」後顯示實際判斷的譜號
+	syncPartControls(activePart());
+});
 
 octaveBaseSelect.addEventListener('change', () => {
 	const pIdx = activePartIndex();

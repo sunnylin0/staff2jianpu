@@ -76,7 +76,8 @@ button {
   border-bottom: 1px solid #d0d7de;
 }
 
-.subbar[hidden] {
+.subbar[hidden],
+.control[hidden] {
   display: none;
 }
 

@@ -1,5 +1,5 @@
 import { resolveLayout } from './styles';
-import { STEPS, STEP_SEMITONES, keyAlter } from './theory';
+import { STEPS, inferClef, keyAlter } from './theory';
 import type {
 	CanonicalPitch,
 	DurationValue,
@@ -82,7 +82,7 @@ function ratioToAbcLength(rawNum: number, rawDen: number): string {
 	return `${num}/${den}`;
 }
 
-function abcKeyName(key: number): string {
+export function abcKeyName(key: number): string {
 	return ABC_KEYS[key] ?? 'C';
 }
 
@@ -101,25 +101,7 @@ function sanitizeAbcLyricWord(text: string): string {
 		.replace(/\s+/g, '~');
 }
 
-function inferClef(part: Part): 'treble' | 'bass' {
-	let sum = 0;
-	let count = 0;
-	for (const m of part.measures) {
-		for (const v of m.voices) {
-			for (const ev of v.events) {
-				if (ev.type === 'rest') continue;
-				for (const p of ev.pitches) {
-					sum += (p.octave + 1) * 12 + STEP_SEMITONES[p.step] + p.alter;
-					count += 1;
-				}
-			}
-		}
-	}
-	if (count === 0) return 'treble';
-	return sum / count < 58 ? 'bass' : 'treble';
-}
-
-function durationToAbcSuffix(duration: DurationValue, dots: number): string {
+export function durationToAbcSuffix(duration: DurationValue, dots: number): string {
 	const [baseNum, baseDen] = DURATION_EIGHTH_FRAC[duration] ?? [1, 1];
 	const safeDots = Math.max(0, Math.min(2, Math.trunc(dots)));
 	const dotNum = (1 << (safeDots + 1)) - 1;
@@ -127,7 +109,7 @@ function durationToAbcSuffix(duration: DurationValue, dots: number): string {
 	return ratioToAbcLength(baseNum * dotNum, baseDen * dotDen);
 }
 
-function formatAbcPitch(
+export function formatAbcPitch(
 	pitch: CanonicalPitch,
 	measureAlters: Map<string, number>,
 	keyAlters: number[],
@@ -306,7 +288,7 @@ function buildAbcHeader(
 	return lines.join('\n');
 }
 
-function buildTupletPrefix(
+export function buildTupletPrefix(
 	events: NoteEvent[],
 	idx: number,
 	activeTupletId: string | null,

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseEncToProject } from '../src/enc';
 import { renderPartPagesSvg } from '../src/jianpu';
+import { isStaffPart, loadStaffBuilder } from '../src/staff-loader';
 import type { JianpuProject } from '../src/types';
 
 function loadProject(filePath: string): JianpuProject {
@@ -23,6 +24,7 @@ if (!targetPath) {
 const partIdx = Number(partArg) || 0;
 const measureNo = Number(measureArg) || 1;
 const project = loadProject(targetPath);
+if (isStaffPart(project, partIdx)) await loadStaffBuilder();
 const pages = renderPartPagesSvg(project, partIdx);
 const pageSvg = pages.find((svg) => svg.includes(`data-measure-no="${measureNo}"`)) ?? pages[0] ?? '';
 
