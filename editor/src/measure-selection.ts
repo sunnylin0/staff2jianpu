@@ -29,6 +29,8 @@ export interface MeasureSelection {
 	toNo: number;
 	/** `Shift` 點選時固定不動的一端。 */
 	anchorNo: number;
+	/** 最後點選的小節；換行調整以它所在的行為準。 */
+	focusNo: number;
 }
 
 /** 小節上方可點範圍的最小高度。 */
@@ -64,7 +66,13 @@ function columnsOf(boxes: readonly MeasureBox[]): Array<{ firstNo: number; lastN
 
 export function selectMeasure({ box, allParts }: MeasureHit, boxes: readonly MeasureBox[]): MeasureSelection {
 	const partIdxs = allParts ? [...new Set(boxes.map((b) => b.partIdx))].sort((a, b) => a - b) : [box.partIdx];
-	return { partIdxs, fromNo: box.firstNo, toNo: box.lastNo, anchorNo: box.firstNo };
+	return {
+		partIdxs,
+		fromNo: box.firstNo,
+		toNo: box.lastNo,
+		anchorNo: box.firstNo,
+		focusNo: box.firstNo,
+	};
 }
 
 /** `Shift` 點選：從固定的一端延伸到點選的小節，分部不變。 */
@@ -79,6 +87,7 @@ export function extendMeasuresTo(
 		...sel,
 		fromNo: Math.min(sel.anchorNo, box.firstNo),
 		toNo: Math.max(anchorEnd, box.lastNo),
+		focusNo: box.firstNo,
 	};
 }
 
@@ -91,7 +100,9 @@ export function stepMeasuresEnd(
 	const columns = columnsOf(boxes);
 	const next = columns[columns.findIndex((c) => c.lastNo === sel.toNo) + delta];
 	if (!next || next.lastNo < sel.fromNo) return sel;
-	return { ...sel, toNo: next.lastNo, anchorNo: sel.fromNo };
+	// 最後點選的小節被移出範圍時，改以新的尾端為準
+	const focusNo = Math.min(sel.focusNo, next.firstNo);
+	return { ...sel, toNo: next.lastNo, anchorNo: sel.fromNo, focusNo };
 }
 
 /** 重新排版後對齊目前的欄；選取的分部不在畫面上時回傳 `null`。 */
@@ -104,8 +115,13 @@ export function alignMeasureSelection(
 	const columns = columnsOf(boxes);
 	const columnAt = (no: number) =>
 		columns.find((c) => no >= c.firstNo && no <= c.lastNo) ?? columns[columns.length - 1]!;
-	const [from, to, anchor] = [columnAt(sel.fromNo), columnAt(sel.toNo), columnAt(sel.anchorNo)];
-	return { ...sel, fromNo: from.firstNo, toNo: to.lastNo, anchorNo: anchor.firstNo };
+	return {
+		...sel,
+		fromNo: columnAt(sel.fromNo).firstNo,
+		toNo: columnAt(sel.toNo).lastNo,
+		anchorNo: columnAt(sel.anchorNo).firstNo,
+		focusNo: columnAt(sel.focusNo).firstNo,
+	};
 }
 
 /** 選取底色的矩形，每行一個，涵蓋該行所有選取的小節與分部。 */

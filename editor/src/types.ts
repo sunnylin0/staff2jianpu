@@ -100,7 +100,9 @@ export interface Part {
 	clef?: Clef;
 	/** 分譜的小節寬度倍率，以小節號為鍵；未列出的小節為 1。 */
 	measureWidths?: Record<number, number>;
-	/** 相同值的兩個相鄰分部組成大譜表；分譜共用第一個分部的小節寬度倍率。 */
+	/** 分譜每行第一小節的小節號；未設定時依斷行模式換行。 */
+	lineStarts?: number[];
+	/** 相同值的兩個相鄰分部組成大譜表；分譜共用第一個分部的小節寬度倍率與逐行小節數。 */
 	grandStaffId?: string;
 }
 
@@ -153,6 +155,8 @@ export interface ProjectLayout {
 	lyricOffsets?: Record<string, Offset2D>;
 	/** 總譜的小節寬度倍率，以小節號為鍵；未列出的小節為 1。 */
 	scoreMeasureWidths?: Record<number, number>;
+	/** 總譜每行第一小節的小節號；未設定時依斷行模式換行。 */
+	scoreLineStarts?: number[];
 }
 
 export interface StyleTemplate {

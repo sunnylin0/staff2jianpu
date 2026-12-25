@@ -52,17 +52,25 @@ export function reorderPart(project: JianpuProject, fromIdx: number, toIdx: numb
 	const toUnit = units.findIndex((unit) => unit.includes(toIdx));
 	if (fromUnit === toUnit) {
 		units[fromUnit]!.reverse();
-		// 分譜共用的寬度倍率存在第一個分部，對調後仍留在上面
+		// 分譜共用的寬度倍率與逐行小節數存在第一個分部，對調後仍留在上面
 		const [upper, lower] = [project.parts[fromIdx]!, project.parts[toIdx]!];
 		const [upperWidths, lowerWidths] = [upper.measureWidths, lower.measureWidths];
 		setMeasureWidths(upper, lowerWidths);
 		setMeasureWidths(lower, upperWidths);
+		const [upperStarts, lowerStarts] = [upper.lineStarts, lower.lineStarts];
+		setLineStarts(upper, lowerStarts);
+		setLineStarts(lower, upperStarts);
 	} else {
 		units.splice(toUnit, 0, ...units.splice(fromUnit, 1));
 	}
 	const { parts } = project;
 	project.parts = units.flat().map((idx) => parts[idx]!);
 	return true;
+}
+
+function setLineStarts(part: Part, starts: Part['lineStarts']): void {
+	if (starts) part.lineStarts = starts;
+	else delete part.lineStarts;
 }
 
 function setMeasureWidths(part: Part, widths: Part['measureWidths']): void {

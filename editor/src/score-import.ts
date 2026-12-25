@@ -1,6 +1,7 @@
 import { normalizeGrandStaves } from './grand-staff';
 import { extractProjectsFromZipBytes, parseEmbeddedProjectFromSvg } from './embedded-project';
 import { parseEncToProject } from './enc';
+import { normalizeLineStarts } from './line-starts';
 import { normalizeFactors } from './measure-widths';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import { runMupdfEmbeddedPdfImport, runMupdfPdfImport } from './mupdf-worker-client';
@@ -101,6 +102,9 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 	const scoreWidths = normalizeFactors(normalizedLayout.scoreMeasureWidths);
 	if (scoreWidths) normalizedLayout.scoreMeasureWidths = scoreWidths;
 	else delete normalizedLayout.scoreMeasureWidths;
+	const scoreLineStarts = normalizeLineStarts(normalizedLayout.scoreLineStarts);
+	if (scoreLineStarts) normalizedLayout.scoreLineStarts = scoreLineStarts;
+	else delete normalizedLayout.scoreLineStarts;
 
 	const project = parsed as unknown as JianpuProject;
 	for (const part of project.parts) {
@@ -109,6 +113,9 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 		const widths = normalizeFactors(part.measureWidths);
 		if (widths) part.measureWidths = widths;
 		else delete part.measureWidths;
+		const lineStarts = normalizeLineStarts(part.lineStarts);
+		if (lineStarts) part.lineStarts = lineStarts;
+		else delete part.lineStarts;
 	}
 	normalizeGrandStaves(project);
 	return {

@@ -19,7 +19,9 @@ import {
 	nudgeMarkCommand,
 	nudgeLyricCommand,
 	nudgeMeasureNumberCommand,
+	hasAdjustedLines,
 	hasAdjustedWidth,
+	setLineStartsCommand,
 	resetMeasureWidthCommand,
 	type MeasureWidthScope,
 	resetAllLyricOffsetsCommand,
@@ -57,6 +59,7 @@ import {
 	type CrowdedLine,
 } from './jianpu';
 import { partViewIndices } from './grand-staff';
+import { moveLineStarts } from './line-starts';
 import {
 	alignMeasureSelection,
 	extendMeasuresTo,
@@ -187,6 +190,7 @@ export interface ContextMenuModel {
 		resetAllMeasureNo: boolean;
 		resetWidth: boolean;
 		resetAllWidths: boolean;
+		resetLines: boolean;
 		resetLyric: boolean;
 		resetMark: boolean;
 		resetAllLyric: boolean;
@@ -196,6 +200,8 @@ export interface ContextMenuModel {
 export type ContextMenuAction =
 	| { type: 'toggleSysBreak' }
 	| { type: 'togglePageBreak' }
+	/** 還原自動換行：清除目前檢視的逐行小節數。 */
+	| { type: 'resetLines' }
 	| { type: 'openLyric' }
 	| { type: 'editChordName'; value?: string }
 	| { type: 'resetMark' }
@@ -754,7 +760,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		if (playbackState === 'stopped') playStartMeasureNo = sel.fromNo;
 		const range = sel.fromNo === sel.toNo ? `${sel.fromNo}` : `${sel.fromNo}～${sel.toNo}`;
 		const parts = sel.partIdxs.length > 1 ? '所有分部' : (project?.parts[sel.partIdxs[0]!]?.name ?? '此分部');
-		statusMessage = `已選取${parts}的第 ${range} 小節（Shift＋點選或 Shift＋←→ 調整範圍，Esc 取消）`;
+		statusMessage = `已選取${parts}的第 ${range} 小節（Shift＋點選或 Shift＋←→ 調整範圍，Ctrl＋←→ 調整換行，Esc 取消）`;
 		emit(['selection', 'status']);
 		const [partIdx] = sel.partIdxs;
 		if (sel.partIdxs.length === 1 && partIdx !== activePartIdx && isGrandStaffView()) {
@@ -1272,6 +1278,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				resetAllMeasureNo: ly.measureNoPosition !== 'none',
 				resetWidth: pm !== undefined && hasAdjustedWidth(project, widthScope(), pm.no),
 				resetAllWidths: hasAdjustedWidth(project, widthScope()),
+				resetLines: hasAdjustedLines(project, widthScope()),
 				resetLyric: selection?.kind === 'lyric',
 				resetMark: Boolean(selection && isMoved(readMarkOffset(project, selection))),
 				resetAllLyric: true,
@@ -1285,6 +1292,22 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	function lineBreakParts(proj: JianpuProject): Part[] {
 		if (viewMode === 'score') return proj.parts.filter((p) => p.showInScore !== false);
 		return partViewIndices(proj, activePartIdx).map((idx) => proj.parts[idx]!);
+	}
+
+	/** 把選取小節所在行的第一小節移到前一行（`-1`），或最後一小節移到後一行（`1`）。 */
+	function moveSelectedLine(measureNo: number, dir: 1 | -1): boolean {
+		if (!project) return false;
+		const parts = lineBreakParts(project);
+		const starts = moveLineStarts(
+			measureLines.map((line) => line.map(({ no }) => no)),
+			measureNo,
+			dir,
+			(no) => parts.some((p) => p.measures.some((m) => m.no === no && m.pageBreak)),
+		);
+		if (starts) return mutate((proj) => setLineStartsCommand(proj, widthScope(), starts));
+		statusMessage = dir === -1 ? '這一行前面沒有可以移入的行' : '這一行只有一小節，而且後面沒有可以移入的行';
+		emit(['status']);
+		return false;
 	}
 
 	/** 目前檢視中，在指定小節有換行的分部。 */
@@ -1387,6 +1410,8 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 					}),
 				);
 			}
+			case 'resetLines':
+				return finish(mutate((proj) => setLineStartsCommand(proj, widthScope(), undefined)));
 			case 'openLyric': {
 				if (!isSingableLyricSelection(project, selection)) return finish(false);
 				openInlineEdit(selection, selection.kind === 'lyric' ? selection.verse : 1);
@@ -1541,10 +1566,11 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			return { handled: true, mutated: redo() };
 		}
 		if (measureSelection) {
-			if (!shiftKey || altKey || ctrlOrMeta || (key !== 'ArrowLeft' && key !== 'ArrowRight')) {
-				return { handled: false, mutated: false };
-			}
-			setMeasureSelection(stepMeasuresEnd(measureSelection, key === 'ArrowRight' ? 1 : -1, measureBoxes));
+			const isArrow = key === 'ArrowLeft' || key === 'ArrowRight';
+			if (!isArrow || altKey || shiftKey === ctrlOrMeta) return { handled: false, mutated: false };
+			const dir = key === 'ArrowRight' ? 1 : -1;
+			if (ctrlOrMeta) return { handled: true, mutated: moveSelectedLine(measureSelection.focusNo, dir) };
+			setMeasureSelection(stepMeasuresEnd(measureSelection, dir, measureBoxes));
 			return { handled: true, mutated: false };
 		}
 		if (!selection || ctrlOrMeta) return { handled: false, mutated: false };

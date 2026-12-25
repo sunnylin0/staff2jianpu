@@ -45,6 +45,7 @@ import {
 	type MeasureLine,
 	type MeasureWidthFactors,
 } from './measure-widths';
+import type { LineStarts } from './line-starts';
 import type { MeasureBox } from './measure-selection';
 import { createRestEvent } from './project-builder';
 import { escapeXmlAttr as escapeXml, wrapSelectableGroup } from './selection-codec';
@@ -958,6 +959,10 @@ function dashClearExtra(slots: readonly MeasureSlot[], scale: SpacingScale): num
 	return Math.max(0, width - minContentWidth(slots, scale));
 }
 
+/** 使用者安排的行首是否在這一欄；數小節休止不拆開。 */
+const startsLine = ({ firstNo, lastNo }: MeasureMetric, lineStarts: LineStarts): boolean =>
+	lineStarts.some((no) => no >= firstNo && no <= lastNo);
+
 /** 判斷下一個小節是否要換到新的一行。 */
 function shouldBreakLine(
 	metric: MeasureMetric,
@@ -993,6 +998,7 @@ function sourceLineEnd(metrics: readonly MeasureMetric[], start: number, lineWid
  *
  * `auto` 與 `source` 模式在音符太密或最小寬放不下時換行；`fixed` 模式只標記放不下的行。
  * `source` 模式中，原譜的一行只要最小寬放得下就不拆開。
+ * 指定 `lineStarts` 時只依各行起始小節與手動換頁換行，不看換行模式，只標記放不下的行。
  * 每行至少一個小節，因此單一小節超過行寬時仍會完成排版。
  *
  * @param leadWidth 以指定小節為行首時，譜號與調號占用的寬度
@@ -1002,7 +1008,8 @@ function breakLines(
 	usableWidth: number,
 	noteScale: number,
 	layout: ResolvedLayout,
-	leadWidth: (index: number) => number = () => 0,
+	leadWidth: (index: number) => number,
+	lineStarts: LineStarts | undefined,
 ): BrokenLine[] {
 	const lines: BrokenLine[] = [];
 	let line: BrokenLine = { indices: [], measures: [], crowded: false };
@@ -1018,7 +1025,10 @@ function breakLines(
 			index >= keepUntil &&
 			(lineWeight + scaledWeight > lineWidth * LINE_COMPRESSION ||
 				lineMinWidth + metric.minWidth + metric.midLineExtra > lineWidth);
-		if (shouldBreakLine(metric, line.indices.length, overflows, layout)) {
+		const breaks = lineStarts
+			? line.indices.length > 0 && (metric.hasPageBreak || startsLine(metric, lineStarts))
+			: shouldBreakLine(metric, line.indices.length, overflows, layout);
+		if (breaks) {
 			lines.push(line);
 			line = { indices: [], measures: [], crowded: false };
 			lineWeight = 0;
@@ -3154,7 +3164,8 @@ export function renderPartPagesSvg(
 	const leadWidth = (index: number): number => maxStaffLead([{ slots, staff }], index);
 	const metrics = collectMeasureMetrics([slots], spacingSt);
 	const spacingNoteScale = spacingSt.note.size / DEFAULT_NOTE_SIZE;
-	const brokenLines = breakLines(metrics, usableWidth, spacingNoteScale, lyCfg, leadWidth);
+	const { lineStarts } = part;
+	const brokenLines = breakLines(metrics, usableWidth, spacingNoteScale, lyCfg, leadWidth, lineStarts);
 	options?.onCrowdedLines?.(crowdedLines(brokenLines, metrics));
 	const lineWidths = layoutLineWidths(
 		brokenLines,
@@ -3782,6 +3793,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderScor
 			staffStartX: marginLeft + partLabelColumnW + braceColumnW,
 			labelSize,
 			widthFactors: project.layout.scoreMeasureWidths,
+			lineStarts: project.layout.scoreLineStarts,
 			partLabel: '總譜',
 			defaultFooter: expandedByPart.some((entry) => entry.staff !== null) ? '總譜' : '簡譜總譜',
 		},
@@ -3824,6 +3836,7 @@ function renderGrandStaffPagesSvg(
 			staffStartX: marginLeft + 18,
 			labelSize: null,
 			widthFactors: parts[0]!.measureWidths,
+			lineStarts: parts[0]!.lineStarts,
 			partLabel: isJianpu ? `${name}簡譜` : name,
 			defaultFooter: isJianpu ? formatFooterOctaveText(parts[0]!) : '',
 		},
@@ -3838,6 +3851,7 @@ interface SystemPagesConfig {
 	/** 左側分部名稱的字級；分譜為 `null`，不標示也不留欄位。 */
 	labelSize: number | null;
 	widthFactors: MeasureWidthFactors | undefined;
+	lineStarts: LineStarts | undefined;
 	/** 頁首左側的名稱。 */
 	partLabel: string;
 	defaultFooter: string;
@@ -3850,7 +3864,8 @@ function renderSystemPagesSvg(
 	config: SystemPagesConfig,
 	options: RenderScoreOptions | undefined,
 ): string[] {
-	const { rows: expandedByPart, staffStartX, labelSize, widthFactors, partLabel, defaultFooter } = config;
+	const { rows: expandedByPart, staffStartX, labelSize, partLabel, defaultFooter } = config;
+	const { widthFactors, lineStarts } = config;
 	const selected = options?.selected ?? null;
 	const invalidMeasuresByPart = options?.invalidMeasuresByPart;
 	const { st, lyCfg, pageWidth, pageHeight, marginRight } = shell;
@@ -3869,7 +3884,7 @@ function renderSystemPagesSvg(
 	);
 	const spacingNoteScale = spacingSt.note.size / DEFAULT_NOTE_SIZE;
 	const leadWidth = (index: number): number => maxStaffLead(expandedByPart, index);
-	const brokenLines = breakLines(metrics, usableWidth, spacingNoteScale, lyCfg, leadWidth);
+	const brokenLines = breakLines(metrics, usableWidth, spacingNoteScale, lyCfg, leadWidth, lineStarts);
 	options?.onCrowdedLines?.(crowdedLines(brokenLines, metrics));
 	const lineWidths = layoutLineWidths(
 		brokenLines,

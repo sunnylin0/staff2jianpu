@@ -4,6 +4,7 @@ import {
 	setPartNotationCommand,
 	type ArticulationAttr,
 	type EditorSelection,
+	hasAdjustedLines,
 } from './editor';
 import type { MidiImportResult, MidiQuantizeUnit } from './midi';
 import {
@@ -206,6 +207,7 @@ const ctxResetMeasureNoBtn = document.getElementById('ctx-reset-measure-no-btn')
 const ctxResetAllMeasureNoBtn = document.getElementById('ctx-reset-all-measure-no-btn') as HTMLButtonElement;
 const ctxResetWidthBtn = document.getElementById('ctx-reset-width-btn') as HTMLButtonElement;
 const ctxResetAllWidthsBtn = document.getElementById('ctx-reset-all-widths-btn') as HTMLButtonElement;
+const ctxResetLinesBtn = document.getElementById('ctx-reset-lines-btn') as HTMLButtonElement;
 const ctxResetMarkBtn = document.getElementById('ctx-reset-mark-btn') as HTMLButtonElement;
 const ctxResetLyricBtn = document.getElementById('ctx-reset-lyric-btn') as HTMLButtonElement;
 const ctxResetAllLyricBtn = document.getElementById('ctx-reset-all-lyric-btn') as HTMLButtonElement;
@@ -452,8 +454,15 @@ function renderCrowdedChip(st: WorkspaceSnapshot): void {
 	if (!first) return;
 	const rangeLabel = ({ firstMeasureNo, lastMeasureNo }: typeof first): string =>
 		firstMeasureNo === lastMeasureNo ? `${firstMeasureNo}` : `${firstMeasureNo}–${lastMeasureNo}`;
+	const isAdjusted =
+		st.project !== null &&
+		hasAdjustedLines(st.project, st.viewMode === 'score' ? 'score' : { partIdx: st.activePartIdx });
 	const isFixed = resolveLayout(st.project?.layout).lineBreakMode === 'fixed';
-	const advice = isFixed ? '減少每行小節數、縮小字級或加大紙張' : '縮小字級或加大紙張';
+	const advice = isAdjusted
+		? '以 Ctrl＋←→ 移動小節、在小節上按右鍵選「還原自動換行」、縮小字級或加大紙張'
+		: isFixed
+			? '減少每行小節數、縮小字級或加大紙張'
+			: '縮小字級或加大紙張';
 	const shown = st.crowdedLines.slice(0, 12).map(rangeLabel).join('、');
 	const chip = document.createElement('button');
 	chip.type = 'button';
@@ -1616,6 +1625,7 @@ function syncContextMenuDom(st: WorkspaceSnapshot): void {
 	ctxResetAllMeasureNoBtn.disabled = !menu.availability.resetAllMeasureNo;
 	ctxResetWidthBtn.disabled = !menu.availability.resetWidth;
 	ctxResetAllWidthsBtn.disabled = !menu.availability.resetAllWidths;
+	ctxResetLinesBtn.disabled = !menu.availability.resetLines;
 	ctxResetMarkBtn.disabled = !menu.availability.resetMark;
 	ctxResetLyricBtn.disabled = !menu.availability.resetLyric;
 	ctxResetAllLyricBtn.disabled = !menu.availability.resetAllLyric;
@@ -2006,6 +2016,8 @@ function parseContextMenuButtonAction(action: string, arg: string | null): Conte
 			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'measureNoOp', op: arg } : null;
 		case 'widthOp':
 			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'widthOp', op: arg } : null;
+		case 'resetLines':
+			return { type: 'resetLines' };
 		case 'lyricOp':
 			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'lyricOp', op: arg } : null;
 		default:

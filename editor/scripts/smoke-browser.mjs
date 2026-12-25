@@ -771,6 +771,53 @@ async function main() {
 					`選取小節異常：${JSON.stringify({ hintInside, hintAbove, one, range, shorter, all, none })}`,
 				);
 			}
+
+			// Ctrl+←／→ 調整每行小節數，排出 5、4、5，再以右鍵選單還原
+			const lineCounts = () =>
+				client.eval(
+					`[...document.querySelectorAll('#canvas .score-part-row[data-part-idx="0"]')].map((el) => el.querySelectorAll('.measure-group').length)`,
+				);
+			const pressCtrl = async (key) => {
+				for (const type of ['rawKeyDown', 'keyUp']) {
+					await client.send('Input.dispatchKeyEvent', { type, key, code: key, modifiers: 2 });
+				}
+			};
+			const linesBefore = await lineCounts();
+			await clickSpot(1, 6);
+			await pressCtrl('ArrowRight');
+			const linesRight = await lineCounts();
+			await pressCtrl('ArrowLeft');
+			await client.eval("document.getElementById('undo-btn').click()");
+			await client.eval("document.getElementById('undo-btn').click()");
+			await clickSpot(1, 6);
+			await pressCtrl('ArrowLeft');
+			await clickSpot(1, 15);
+			await pressCtrl('ArrowLeft');
+			const linesAdjusted = await lineCounts();
+			const resetLines = () =>
+				client.eval(`(() => {
+					document.querySelector('#canvas .measure-group')
+						.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }));
+					const btn = document.getElementById('ctx-reset-lines-btn');
+					const enabled = !btn.disabled;
+					btn.click();
+					return enabled;
+				})()`);
+			const couldReset = await resetLines();
+			const linesReset = await lineCounts();
+			const canResetAgain = await resetLines();
+			await pressKey('Escape', false);
+			if (
+				linesRight[1] !== linesBefore[1] - 1 ||
+				linesAdjusted.slice(0, 3).join() !== '5,4,5' ||
+				!couldReset ||
+				canResetAgain ||
+				linesReset.join() !== linesBefore.join()
+			) {
+				throw new Error(
+					`調整每行小節數異常：${JSON.stringify({ linesBefore, linesRight, linesAdjusted, linesReset, couldReset, canResetAgain })}`,
+				);
+			}
 		}
 
 		// 3b. 驗證清空樣式／單一文字字級輸入框不會將字級靜默改寫為最小值 4

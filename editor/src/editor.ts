@@ -10,6 +10,7 @@ import {
 	type InnerBarline,
 	type MeasureWidthFactors,
 } from './measure-widths';
+import type { LineStarts } from './line-starts';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
 import {
@@ -1085,7 +1086,7 @@ export function nudgeMarkCommand(
 	return cur !== null && moveMarkCommand(project, sel, { dx: cur.dx + dx, dy: cur.dy + dy });
 }
 
-/** 小節寬度的範圍：總譜共用一組，每份分譜各有一組。 */
+/** 小節寬度與逐行小節數的範圍：總譜共用一組，每份分譜各有一組。 */
 export type MeasureWidthScope = { partIdx: number } | 'score';
 
 function setPartWidths(part: Part, factors: MeasureWidthFactors | undefined): void {
@@ -1152,6 +1153,49 @@ export function moveBarlineCommand(
 	const target = widthTarget(project, scope);
 	if (!target) return false;
 	target.write(mergeFactors(target.factors, factors));
+	return true;
+}
+
+/** 取得範圍內保存逐行小節數的欄位；大譜表共用第一個分部的設定。 */
+function lineStartsTarget(
+	project: JianpuProject,
+	scope: MeasureWidthScope,
+): { starts: LineStarts | undefined; write: (starts: LineStarts | undefined) => void } | null {
+	if (scope === 'score') {
+		const { layout } = project;
+		return {
+			starts: layout.scoreLineStarts,
+			write: (starts) => {
+				if (starts) layout.scoreLineStarts = starts;
+				else delete layout.scoreLineStarts;
+			},
+		};
+	}
+	const part = project.parts[partViewIndices(project, scope.partIdx)[0]!];
+	if (!part) return null;
+	return {
+		starts: part.lineStarts,
+		write: (starts) => {
+			if (starts) part.lineStarts = starts;
+			else delete part.lineStarts;
+		},
+	};
+}
+
+/** 範圍內是否調整過每行小節數。 */
+export function hasAdjustedLines(project: JianpuProject, scope: MeasureWidthScope): boolean {
+	return lineStartsTarget(project, scope)?.starts !== undefined;
+}
+
+/** 固定範圍內每一行的起始小節；`undefined` 還原為依斷行模式換行。 */
+export function setLineStartsCommand(
+	project: JianpuProject,
+	scope: MeasureWidthScope,
+	starts: LineStarts | undefined,
+): boolean {
+	const target = lineStartsTarget(project, scope);
+	if (!target || (!starts && !target.starts)) return false;
+	target.write(starts);
 	return true;
 }
 

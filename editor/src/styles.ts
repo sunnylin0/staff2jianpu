@@ -423,8 +423,12 @@ export function createStyleTemplate(
 
 /** 替換版面設定；總譜的小節寬度屬於樂譜內容，不隨版面設定或範本改變。 */
 export function replaceLayout(project: JianpuProject, next: ProjectLayout): void {
-	const { scoreMeasureWidths } = project.layout;
-	project.layout = scoreMeasureWidths ? { ...next, scoreMeasureWidths } : next;
+	const { scoreMeasureWidths, scoreLineStarts } = project.layout;
+	project.layout = {
+		...next,
+		...(scoreMeasureWidths && { scoreMeasureWidths }),
+		...(scoreLineStarts && { scoreLineStarts }),
+	};
 }
 
 export function applyStyleTemplate(project: JianpuProject, template: StyleTemplate): void {
