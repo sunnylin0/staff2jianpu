@@ -19,6 +19,9 @@ import {
 	nudgeMarkCommand,
 	nudgeLyricCommand,
 	nudgeMeasureNumberCommand,
+	hasAdjustedWidth,
+	resetMeasureWidthCommand,
+	type MeasureWidthScope,
 	resetAllLyricOffsetsCommand,
 	resetAllMeasureNumberOffsetsCommand,
 	resetLyricOffsetCommand,
@@ -175,6 +178,8 @@ export interface ContextMenuModel {
 		delete: boolean;
 		resetMeasureNo: boolean;
 		resetAllMeasureNo: boolean;
+		resetWidth: boolean;
+		resetAllWidths: boolean;
 		resetLyric: boolean;
 		resetMark: boolean;
 		resetAllLyric: boolean;
@@ -196,6 +201,7 @@ export type ContextMenuAction =
 	| { type: 'skeleton'; field: 'time' | 'key' | 'tempo' | 'volta' | 'section'; value?: string }
 	| { type: 'measureOp'; op: 'insertAfter' | 'delete' }
 	| { type: 'measureNoOp'; op: 'resetOne' | 'resetAll' }
+	| { type: 'widthOp'; op: 'resetOne' | 'resetAll' }
 	| { type: 'lyricOp'; op: 'resetOne' | 'resetAll' }
 	| { type: 'pitch'; degree: number }
 	| { type: 'chord'; degree: number }
@@ -959,6 +965,9 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	}
 
 	/** 總譜中各分部的小節號與索引相同，須限定在該分部的列內。 */
+	/** 目前檢視使用的小節寬度範圍。 */
+	const widthScope = (): MeasureWidthScope => (viewMode === 'score' ? 'score' : { partIdx: activePartIdx });
+
 	const isGrandStaffView = (): boolean =>
 		viewMode === 'part' && project !== null && partViewIndices(project, activePartIdx).length > 1;
 
@@ -1126,8 +1135,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		const target = st.target;
 		if (target.kind === 'barline') {
 			selection = target;
-			const scope = viewMode === 'score' ? 'score' : { partIdx: activePartIdx };
-			const changed = mutate((proj) => moveBarlineCommand(proj, scope, st.barline!, svgDx));
+			const changed = mutate((proj) => moveBarlineCommand(proj, widthScope(), st.barline!, svgDx));
 			if (!changed) emit(['selection']);
 			return changed;
 		}
@@ -1272,6 +1280,8 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				delete: selection !== null,
 				resetMeasureNo: hasMeasure && ly.measureNoPosition !== 'none',
 				resetAllMeasureNo: ly.measureNoPosition !== 'none',
+				resetWidth: pm !== undefined && hasAdjustedWidth(project, widthScope(), pm.no),
+				resetAllWidths: hasAdjustedWidth(project, widthScope()),
 				resetLyric: selection?.kind === 'lyric',
 				resetMark: Boolean(selection && isMoved(readMarkOffset(project, selection))),
 				resetAllLyric: true,
@@ -1455,6 +1465,14 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 					return finish(mutate((proj) => resetMeasureNumberOffsetCommand(proj, pIdx, mNo)));
 				}
 				return finish(mutate((proj) => resetAllMeasureNumberOffsetsCommand(proj, pIdx)));
+			}
+			case 'widthOp': {
+				if (action.op === 'resetAll') {
+					return finish(mutate((proj) => resetMeasureWidthCommand(proj, widthScope())));
+				}
+				if (contextMeasureNo === null) return finish(false);
+				const mNo = contextMeasureNo;
+				return finish(mutate((proj) => resetMeasureWidthCommand(proj, widthScope(), mNo)));
 			}
 			case 'lyricOp': {
 				const pIdx = contextPartIdx;

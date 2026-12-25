@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { setPartNotationCommand } from './editor';
+import { deleteMeasureCommand, insertMeasureCommand, setPartNotationCommand } from './editor';
+import { groupGrandStaffCommand, ungroupGrandStaffCommand } from './grand-staff';
 import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import type { MeasureLine } from './measure-widths';
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
@@ -262,5 +263,97 @@ describe('Ticket 17 拖動小節線', () => {
 		applyStyleTemplate(project, template);
 		expect(project.layout.scoreMeasureWidths).toEqual(widths);
 		expect(renderScorePagesSvg(project).join('')).not.toContain('NaN');
+	});
+});
+
+describe('Ticket 18 小節寬度的還原與沿用', () => {
+	const widened = (): JianpuProject => {
+		const project = sample();
+		project.parts[0]!.measureWidths = { 2: 1.4, 5: 0.8 };
+		project.parts[1]!.measureWidths = { 3: 1.2 };
+		project.layout.scoreMeasureWidths = { 2: 1.3, 8: 0.9 };
+		return project;
+	};
+	const factorsOf = ({ parts, layout }: JianpuProject): unknown[] => [
+		parts[0]!.measureWidths,
+		parts[1]!.measureWidths,
+		layout.scoreMeasureWidths,
+	];
+	const menuAt = (ws: Workspace, measureNo: number, partIdx = 0): { one: boolean; all: boolean } => {
+		const { availability } = ws.openContextMenu({ partIdx, measureNo })!;
+		return { one: availability.resetWidth, all: availability.resetAllWidths };
+	};
+
+	it('插入與刪除小節時，總譜與所有分譜的倍率跟著小節號移動', () => {
+		const project = widened();
+		insertMeasureCommand(project, 2);
+		expect(factorsOf(project)).toEqual([{ 2: 1.4, 6: 0.8 }, { 4: 1.2 }, { 2: 1.3, 9: 0.9 }]);
+		deleteMeasureCommand(project, 3);
+		expect(factorsOf(project)).toEqual(factorsOf(widened()));
+		insertMeasureCommand(project, 0);
+		expect(factorsOf(project)).toEqual([{ 3: 1.4, 6: 0.8 }, { 4: 1.2 }, { 3: 1.3, 9: 0.9 }]);
+		deleteMeasureCommand(project, 4);
+		expect(factorsOf(project)).toEqual([{ 3: 1.4, 5: 0.8 }, undefined, { 3: 1.3, 8: 0.9 }]);
+	});
+
+	it('刪除數小節休止的第一小節後，剩下的休止沿用寬度', () => {
+		const project = sample();
+		const part = project.parts[0]!;
+		part.measures[1]!.multiRest = 3;
+		part.measureWidths = { 2: 1.5 };
+		deleteMeasureCommand(project, 2);
+		expect(part.measures[1]!.multiRest).toBe(2);
+		expect(part.measureWidths).toEqual({ 2: 1.5 });
+	});
+
+	it('右鍵可還原此小節，不影響其他檢視；可復原', () => {
+		const ws = open(widened());
+		expect(menuAt(ws, 1)).toEqual({ one: false, all: true });
+		expect(ws.executeContextAction({ type: 'widthOp', op: 'resetOne' })).toBe(false);
+		expect(menuAt(ws, 2)).toEqual({ one: true, all: true });
+		expect(ws.executeContextAction({ type: 'widthOp', op: 'resetOne' })).toBe(true);
+		expect(factorsOf(ws.getSnapshot().project!)).toEqual([{ 5: 0.8 }, { 3: 1.2 }, { 2: 1.3, 8: 0.9 }]);
+		ws.undo();
+		expect(factorsOf(ws.getSnapshot().project!)).toEqual(factorsOf(widened()));
+	});
+
+	it('全部還原只影響目前的分譜或總譜，版面回到未調整的樣子', () => {
+		const ws = open(widened());
+		menuAt(ws, 1);
+		expect(ws.executeContextAction({ type: 'widthOp', op: 'resetAll' })).toBe(true);
+		expect(svgOf(ws)).toBe(svgOf(open()));
+		expect(menuAt(ws, 2)).toEqual({ one: false, all: false });
+		ws.setViewMode('score');
+		expect(menuAt(ws, 8)).toEqual({ one: true, all: true });
+		expect(ws.executeContextAction({ type: 'widthOp', op: 'resetAll' })).toBe(true);
+		expect(factorsOf(ws.getSnapshot().project!)).toEqual([undefined, { 3: 1.2 }, undefined]);
+	});
+
+	it.each([2, 3, 5, 8])('重新換行（每行 %d 小節）後沿用倍率，但不小於最小寬', (barsPerLine) => {
+		const project = sample();
+		project.layout.barsPerLine = barsPerLine;
+		const total = lines(project).map((line) => line.reduce((sum, m) => sum + m.width, 0));
+		project.parts[0]!.measureWidths = { 2: 1.3, 6: 0.01 };
+		const adjusted = lines(project);
+		adjusted.forEach((line, i) => {
+			expect(line.reduce((sum, m) => sum + m.width, 0)).toBeCloseTo(total[i]!, 5);
+			for (const m of line) expect(m.width).toBeGreaterThanOrEqual(m.min - 1e-6);
+		});
+		const byNo = new Map(adjusted.flat().map((m) => [m.no, m]));
+		expect(byNo.get(2)!.width).toBeGreaterThan(byNo.get(1)!.width);
+		expect(byNo.get(6)!.width).toBeCloseTo(byNo.get(6)!.min, 5);
+	});
+
+	it('大譜表共用第一個分部的倍率；解散後第二個分部恢復自己的倍率', () => {
+		const project = widened();
+		groupGrandStaffCommand(project, 0);
+		const ws = open(project);
+		ws.setActivePart(1);
+		expect(menuAt(ws, 3, 1)).toEqual({ one: false, all: true });
+		expect(menuAt(ws, 2, 1)).toEqual({ one: true, all: true });
+		expect(ws.executeContextAction({ type: 'widthOp', op: 'resetOne' })).toBe(true);
+		ws.mutate((proj) => insertMeasureCommand(proj, 1));
+		ws.mutate((proj) => ungroupGrandStaffCommand(proj, 0));
+		expect(factorsOf(ws.getSnapshot().project!).slice(0, 2)).toEqual([{ 6: 0.8 }, { 4: 1.2 }]);
 	});
 });

@@ -769,6 +769,27 @@ async function main() {
 		if (barsUndone.some((bar, i) => Math.abs(bar.x - barsBefore[i].x) > 0.01)) {
 			throw new Error('復原後小節線未回到原位');
 		}
+		// 右鍵還原此小節與全部還原，整行都還原後回到原位
+		const resetWidth = (id) =>
+			client.eval(`(() => {
+				const bar = document.querySelector('#canvas .selectable[data-select-type="barline"][data-barline-side="right"]');
+				const r = bar.getBoundingClientRect();
+				bar.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left, clientY: r.top }));
+				const btn = document.getElementById('${id}');
+				const disabled = btn.disabled;
+				btn.click();
+				document.getElementById('measure-context-menu').hidden = true;
+				return disabled;
+			})()`);
+		const movedBars = async () => {
+			const bars = await barlines();
+			return bars.some((bar, i) => Math.abs(bar.x - barsBefore[i].x) > 0.01);
+		};
+		await dragX(barsUndone[0], 12);
+		if (await resetWidth('ctx-reset-width-btn')) throw new Error('調整過的小節無法還原寬度');
+		if (!(await resetWidth('ctx-reset-width-btn'))) throw new Error('已還原的小節仍可再還原');
+		if (await resetWidth('ctx-reset-all-widths-btn')) throw new Error('無法全部還原小節寬度');
+		if (await movedBars()) throw new Error('全部還原後小節線未回到原位');
 		await dragX(barsUndone.at(-1), -20);
 		const barsEnd = await barlines();
 		if (barsEnd.some((bar, i) => Math.abs(bar.x - barsBefore[i].x) > 0.01)) {

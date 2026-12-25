@@ -126,6 +126,26 @@ export function mergeFactors(
 	return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
+/** 還原指定小節的倍率，未指定時全部還原；沒有剩下任何倍率時回傳 `undefined`。 */
+export function resetFactors(
+	factors: MeasureWidthFactors | undefined,
+	measureNo?: number,
+): MeasureWidthFactors | undefined {
+	return measureNo === undefined ? undefined : mergeFactors(factors, new Map([[measureNo, 1]]));
+}
+
+/** 增刪小節後依新的小節號搬移倍率；`mapNo` 回傳 `null` 表示該小節已刪除。 */
+export function renumberFactors(
+	factors: MeasureWidthFactors | undefined,
+	mapNo: (no: number) => number | null,
+): MeasureWidthFactors | undefined {
+	const moved = Object.entries(factors ?? {}).flatMap(([no, factor]): Array<[number, number]> => {
+		const next = mapNo(Number(no));
+		return next === null ? [] : [[next, factor]];
+	});
+	return mergeFactors(undefined, new Map(moved));
+}
+
 /** 驗證專案檔中的倍率，移除無效的小節號與數值。 */
 export function normalizeFactors(raw: unknown): MeasureWidthFactors | undefined {
 	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;

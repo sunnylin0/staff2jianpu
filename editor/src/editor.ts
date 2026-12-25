@@ -1,7 +1,15 @@
 import { normalizeChordName } from './chord-name';
 import { measureBeats } from './jianpu';
 import { partViewIndices } from './grand-staff';
-import { clampBarlineShift, mergeFactors, shiftedFactors, type InnerBarline } from './measure-widths';
+import {
+	clampBarlineShift,
+	mergeFactors,
+	renumberFactors,
+	resetFactors,
+	shiftedFactors,
+	type InnerBarline,
+	type MeasureWidthFactors,
+} from './measure-widths';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
 import {
@@ -1077,28 +1085,73 @@ export function nudgeMarkCommand(
 	return cur !== null && moveMarkCommand(project, sel, { dx: cur.dx + dx, dy: cur.dy + dy });
 }
 
+/** 小節寬度的範圍：總譜共用一組，每份分譜各有一組。 */
+export type MeasureWidthScope = { partIdx: number } | 'score';
+
+function setPartWidths(part: Part, factors: MeasureWidthFactors | undefined): void {
+	if (factors) part.measureWidths = factors;
+	else delete part.measureWidths;
+}
+
+function setScoreWidths({ layout }: JianpuProject, factors: MeasureWidthFactors | undefined): void {
+	if (factors) layout.scoreMeasureWidths = factors;
+	else delete layout.scoreMeasureWidths;
+}
+
+/** 取得範圍內的倍率與寫回方式；大譜表共用第一個分部的倍率。 */
+function widthTarget(
+	project: JianpuProject,
+	scope: MeasureWidthScope,
+): {
+	factors: MeasureWidthFactors | undefined;
+	write: (factors: MeasureWidthFactors | undefined) => void;
+} | null {
+	if (scope === 'score') {
+		return {
+			factors: project.layout.scoreMeasureWidths,
+			write: (factors) => setScoreWidths(project, factors),
+		};
+	}
+	const part = project.parts[partViewIndices(project, scope.partIdx)[0]!];
+	return part ? { factors: part.measureWidths, write: (factors) => setPartWidths(part, factors) } : null;
+}
+
+/** 指定小節（未指定時為任一小節）的寬度是否調整過。 */
+export function hasAdjustedWidth(
+	project: JianpuProject,
+	scope: MeasureWidthScope,
+	measureNo?: number,
+): boolean {
+	const factors = widthTarget(project, scope)?.factors;
+	if (!factors) return false;
+	return measureNo === undefined ? Object.keys(factors).length > 0 : factors[measureNo] !== undefined;
+}
+
+/** 還原指定小節的寬度，未指定時還原範圍內的所有小節。 */
+export function resetMeasureWidthCommand(
+	project: JianpuProject,
+	scope: MeasureWidthScope,
+	measureNo?: number,
+): boolean {
+	if (!hasAdjustedWidth(project, scope, measureNo)) return false;
+	const target = widthTarget(project, scope)!;
+	target.write(resetFactors(target.factors, measureNo));
+	return true;
+}
+
 /** 移動行中的小節線；分譜寫入該分部，總譜寫入版面設定。 */
 export function moveBarlineCommand(
 	project: JianpuProject,
-	scope: { partIdx: number } | 'score',
+	scope: MeasureWidthScope,
 	barline: InnerBarline,
 	dx: number,
 ): boolean {
 	const shift = clampBarlineShift(barline, dx);
 	if (Math.abs(shift) < 0.01) return false;
 	const factors = shiftedFactors(barline, shift);
-	if (scope === 'score') {
-		const next = mergeFactors(project.layout.scoreMeasureWidths, factors);
-		if (next) project.layout.scoreMeasureWidths = next;
-		else delete project.layout.scoreMeasureWidths;
-		return true;
-	}
-	// 大譜表共用第一個分部的倍率
-	const part = project.parts[partViewIndices(project, scope.partIdx)[0]!];
-	if (!part) return false;
-	const next = mergeFactors(part.measureWidths, factors);
-	if (next) part.measureWidths = next;
-	else delete part.measureWidths;
+	const target = widthTarget(project, scope);
+	if (!target) return false;
+	target.write(mergeFactors(target.factors, factors));
 	return true;
 }
 
@@ -1184,6 +1237,9 @@ function renumberMeasuresAndShiftRefs(
 		nextSegs.sort((a, b) => a.from - b.from);
 		part.jianpuKey = nextSegs;
 	}
+	setScoreWidths(project, renumberFactors(project.layout.scoreMeasureWidths, shiftFrom));
+	for (const part of project.parts) setPartWidths(part, renumberFactors(part.measureWidths, shiftFrom));
+
 	const nextTexts: JianpuProject['texts'] = [];
 	for (const t of project.texts ?? []) {
 		if (t.anchor !== 'measure') {
@@ -1265,6 +1321,9 @@ export function deleteMeasureCommand(project: JianpuProject, measureNo: number):
 		if (removedPm.multiRest && removedPm.multiRest > 1 && rmIdx + 1 < part.measures.length) {
 			const nextSpan = removedPm.multiRest - 1;
 			part.measures[rmIdx + 1]!.multiRest = nextSpan > 1 ? nextSpan : null;
+			// 剩下的休止仍是同一欄，寬度跟著移到下一小節
+			const factor = part.measureWidths?.[measureNo];
+			if (factor !== undefined) part.measureWidths = { ...part.measureWidths, [measureNo + 1]: factor };
 		} else {
 			for (let k = 0; k < rmIdx; k += 1) {
 				const mr = part.measures[k]!.multiRest;

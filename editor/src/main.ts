@@ -210,6 +210,8 @@ const ctxTextSizeBtn = document.getElementById('ctx-textsize-btn') as HTMLButton
 const ctxDeleteBtn = document.getElementById('ctx-delete-btn') as HTMLButtonElement;
 const ctxResetMeasureNoBtn = document.getElementById('ctx-reset-measure-no-btn') as HTMLButtonElement;
 const ctxResetAllMeasureNoBtn = document.getElementById('ctx-reset-all-measure-no-btn') as HTMLButtonElement;
+const ctxResetWidthBtn = document.getElementById('ctx-reset-width-btn') as HTMLButtonElement;
+const ctxResetAllWidthsBtn = document.getElementById('ctx-reset-all-widths-btn') as HTMLButtonElement;
 const ctxResetMarkBtn = document.getElementById('ctx-reset-mark-btn') as HTMLButtonElement;
 const ctxResetLyricBtn = document.getElementById('ctx-reset-lyric-btn') as HTMLButtonElement;
 const ctxResetAllLyricBtn = document.getElementById('ctx-reset-all-lyric-btn') as HTMLButtonElement;
@@ -1624,6 +1626,8 @@ function syncContextMenuDom(st: WorkspaceSnapshot): void {
 	ctxDeleteBtn.disabled = !menu.availability.delete;
 	ctxResetMeasureNoBtn.disabled = !menu.availability.resetMeasureNo;
 	ctxResetAllMeasureNoBtn.disabled = !menu.availability.resetAllMeasureNo;
+	ctxResetWidthBtn.disabled = !menu.availability.resetWidth;
+	ctxResetAllWidthsBtn.disabled = !menu.availability.resetAllWidths;
 	ctxResetMarkBtn.disabled = !menu.availability.resetMark;
 	ctxResetLyricBtn.disabled = !menu.availability.resetLyric;
 	ctxResetAllLyricBtn.disabled = !menu.availability.resetAllLyric;
@@ -2015,6 +2019,8 @@ function parseContextMenuButtonAction(action: string, arg: string | null): Conte
 			return arg === 'insertAfter' || arg === 'delete' ? { type: 'measureOp', op: arg } : null;
 		case 'measureNoOp':
 			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'measureNoOp', op: arg } : null;
+		case 'widthOp':
+			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'widthOp', op: arg } : null;
 		case 'lyricOp':
 			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'lyricOp', op: arg } : null;
 		default:
