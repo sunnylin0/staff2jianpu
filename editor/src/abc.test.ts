@@ -876,3 +876,64 @@ describe('ABC 小節線：匯出再匯回', () => {
 		expect(bars(await abcToProject(abc))).toEqual(bars(project));
 	});
 });
+
+describe('ABC 歌詞段號：匯出再匯回', () => {
+	/** 第一分部每個音的歌詞，如 `1一+2二`；沒有歌詞為 `.`，休止為 `r`。 */
+	const words = (project: JianpuProject): string =>
+		project.parts[0]!.measures.flatMap((m) => m.voices[0]!.events)
+			.map((ev) =>
+				ev.type === 'rest' ? 'r' : ev.lyrics.map((ly) => `${ly.verse}${ly.text}`).join('+') || '.',
+			)
+			.join(' ');
+	/** 依序把歌詞放到各音符上，寫法同 `words`。 */
+	const withWords = async (body: string, text: string): Promise<JianpuProject> => {
+		const project = await loadAbc(`K:C\n${body}`);
+		const events = project.parts[0]!.measures.flatMap((m) => m.voices[0]!.events);
+		text.split(' ').forEach((item, i) => {
+			if (item === '.' || item === 'r') return;
+			events[i]!.lyrics = item
+				.split('+')
+				.map((word) => ({ verse: Number(word[0]), text: word.slice(1), syllabic: 'single' }));
+		});
+		return project;
+	};
+
+	it.each([
+		['只有第 2 段', 'C D E F |]', '2甲 2乙 . 2丁', ['w: * * * *', 'w: 甲 乙 * 丁']],
+		['只有第 3 段', 'C D E F |]', '. 3乙 3丙 3丁', ['w: * * * *', 'w: * * * *', 'w: * 乙 丙 丁']],
+		['第 1、3 段', 'C D E F |]', '1一+3甲 1二 3丙 3丁', ['w: 一 二 * *', 'w: * * * *', 'w: 甲 * 丙 丁']],
+		['各段連續', 'C D E F |]', '1一+2甲 1二+2乙 1三+2丙 1四+2丁', ['w: 一 二 三 四', 'w: 甲 乙 丙 丁']],
+		['行內有休止符', 'C z E F | z D E z |]', '2甲 r . 2乙 r 2丙 2丁 r', ['w: * * * * *', 'w: 甲 * 乙 丙 丁']],
+	])('%s時段號與對應的音符不變', async (_, body, text, lines) => {
+		const project = await withWords(body, text);
+		const abc = projectToFullAbc(project);
+		expect(abc.split('\n').filter((line) => line.startsWith('w:'))).toEqual(lines);
+		expect(words(await abcToProject(abc))).toBe(text);
+	});
+
+	it('只有第二行有第 2 段時，沒有歌詞的第一行不輸出 w:', async () => {
+		const project = await withWords('C4 | C4 |\nC4 | C4 |]', '. . 2甲 2乙');
+		project.layout.barsPerLine = 2;
+		const abc = projectToFullAbc(project);
+		expect(
+			abc
+				.split('\n')
+				.slice(-4)
+				.map((line) => line.slice(0, 2)),
+		).toEqual(['[V', '[V', 'w:', 'w:']);
+		expect(words(await abcToProject(abc))).toBe('. . 2甲 2乙');
+	});
+
+	it('第 1 段有延長線且行內有休止符時，第 2 段仍在原本的音符', async () => {
+		const project = await withWords('C z D E F |]', '1一 r . . 2乙');
+		project.parts[0]!.measures[0]!.voices[0]!.events[2]!.lyrics = [
+			{ verse: 1, text: '', syllabic: 'single', extend: true },
+		];
+		expect(words(await abcToProject(projectToFullAbc(project)))).toBe('1一 r . . 2乙');
+	});
+
+	it('匯入的 * 只略過音符，不略過休止符，且可以連寫', async () => {
+		expect(words(await loadAbc('K:C\nz C D E |]\nw: * 二 三'))).toBe('r . 1二 1三');
+		expect(words(await loadAbc('K:C\nC D E F |]\nw: **三 四'))).toBe('. . 1三 1四');
+	});
+});

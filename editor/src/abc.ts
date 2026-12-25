@@ -397,8 +397,9 @@ function renderVoiceChunk(
 
 	const lines = [lineStr];
 	if (versesInChunk.size > 0 && lyricColumns.length > 0) {
-		const sortedVerses = [...versesInChunk].sort((a, b) => a - b);
-		for (const v of sortedVerses) {
+		// ABC 依 `w:` 的順序決定段號，因此缺少的前幾段也要輸出一行 `*`
+		const lastVerse = Math.max(...versesInChunk);
+		for (let v = 1; v <= lastVerse; v++) {
 			const wLine = `w: ${lyricColumns.map((col) => col.get(v) ?? '*').join(' ')}`;
 			lines.push(wLine);
 		}

@@ -128,6 +128,16 @@ function stripJianpuDirectives(abcText: string): string {
 		.trim();
 }
 
+/**
+ * 把歌詞行的 `*` 與延長線 `_` 換成空白音節 `~`。
+ *
+ * 三者都占一個音符，但 abcjs 遇到前兩者時連休止符也算一格，會使後面的歌詞往前移。
+ * 延長線目前不匯入，因此換掉不會遺失內容。
+ */
+function normalizeLyricSkips(abcText: string): string {
+	return abcText.replace(/^w:.*$/gm, (line) => line.replace(/(?<!\\)[*_]/g, ' ~ '));
+}
+
 function keySigToFifths(ks?: ParsedKeySig): number {
 	if (!ks) return 0;
 	const accs = ks.accidentals ?? [];
@@ -626,7 +636,7 @@ function collectStaves(tune: ParsedTune, abcText: string): StaffBucket[] {
  * 匯入前會自動略過 `%%jianpu` 等顯示指令，並還原原譜音高、多聲部／多分部結構與歌詞。
  */
 export async function abcToProject(abcText: string, sourceName = 'import.abc'): Promise<JianpuProject> {
-	const cleaned = stripJianpuDirectives(abcText);
+	const cleaned = normalizeLyricSkips(stripJianpuDirectives(abcText));
 	const abcjs = await importAbcjs();
 	const tunes = abcjs.parseOnly(cleaned) as unknown as ParsedTune[];
 	const tune = tunes[0];
