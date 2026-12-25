@@ -9,6 +9,7 @@ import type {
 	StyleCategoryKey,
 	StyleTemplate,
 } from './types';
+import { escapeXml } from './xml';
 
 export interface StyleCategoryDef {
 	key: StyleCategoryKey;
@@ -495,4 +496,9 @@ export function deleteStyleTemplateFromStorage(
 		// 忽略無痕模式或 localStorage 配額已滿錯誤
 	}
 	return next;
+}
+
+export function svgColor(color: string): string {
+	const safe = sanitizeColor(color);
+	return escapeXml(safe.toLowerCase() === '#111111' ? '#111' : safe);
 }

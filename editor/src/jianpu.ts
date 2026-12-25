@@ -16,6 +16,7 @@ import {
 	naturalWidth,
 	type SpacingScale,
 } from './elements/spacing';
+import { renderArticulations } from './elements/articulations';
 import { sameBeamGroup, ticksPerBeat, type BeamMeta } from './elements/beaming';
 import type { BeatElement } from './elements/beat-element';
 import { stackAbove, techniqueMetrics, textMarkWidth, type MarkBox } from './elements/marks';
@@ -57,9 +58,9 @@ import {
 	resolveLayout,
 	resolvePaperDimensions,
 	resolveStyles,
-	sanitizeColor,
 	type ResolvedLayout,
 	type ResolvedStyles,
+	svgColor,
 } from './styles';
 import { getStaffBuilder, isStaffPart, type StaffBuilder } from './staff-loader';
 import {
@@ -85,11 +86,6 @@ import type {
 
 export const DEFAULT_PAGE_TEXT_X = 0.1;
 export const DEFAULT_PAGE_TEXT_Y = 0.92;
-
-function svgColor(color: string): string {
-	const safe = sanitizeColor(color);
-	return escapeXml(safe.toLowerCase() === '#111111' ? '#111' : safe);
-}
 
 function styleAttrs(style: ElementStyle, overrideSize?: number | null): string {
 	const size =
@@ -806,8 +802,7 @@ function layoutStaffMarks(
 		staffHeight: line.staffHeight,
 		arcs: occupied,
 		noteSize: st.staff.size,
-		articulationScale: articulationScale(articulation),
-		measureHeight: (event) => -renderArticulationsAndTremolo(0, 0, event, articulation).topY,
+		articulation,
 	});
 	const byMeasure = new Map<number, PlacedStaffMarks[]>();
 	for (const mark of marks) {
@@ -1064,7 +1059,14 @@ function crowdedLines(lines: readonly BrokenLine[], metrics: readonly MeasureMet
 		}));
 }
 
-function renderLeftBarline(x: number, top: number, bottom: number, kind: BarLineLeft): string {
+/** 小節線的水平位置與上下緣。 */
+interface BarlineSpan {
+	x: number;
+	top: number;
+	bottom: number;
+}
+
+function renderLeftBarline({ x, top, bottom }: BarlineSpan, kind: BarLineLeft): string {
 	if (kind === 'repeatStart') {
 		const mid = (top + bottom) / 2;
 		return (
@@ -1077,7 +1079,7 @@ function renderLeftBarline(x: number, top: number, bottom: number, kind: BarLine
 	return `<line x1="${x.toFixed(1)}" y1="${top}" x2="${x.toFixed(1)}" y2="${bottom}" stroke="#111" stroke-width="0.7" />`;
 }
 
-function renderRightBarline(x: number, top: number, bottom: number, kind: BarLineRight): string {
+function renderRightBarline({ x, top, bottom }: BarlineSpan, kind: BarLineRight): string {
 	if (kind === 'final') {
 		return (
 			`<line x1="${(x - 3.5).toFixed(1)}" y1="${top}" x2="${(x - 3.5).toFixed(1)}" y2="${bottom}" stroke="#111" stroke-width="0.7" />` +
@@ -1110,31 +1112,11 @@ interface SelectableNoteCtx {
 	selected?: EditorSelection | null;
 }
 
-/** 演奏記號相對於預設字級的倍率。 */
-const articulationScale = (style: ElementStyle): number => Math.max(0.5, style.size / DEFAULT_NOTE_SIZE);
-
-function renderArticulationsAndTremolo(
-	centerX: number,
-	startTopY: number,
-	ev: NoteEvent,
-	artStyle: ElementStyle,
-	ctx?: SelectableNoteCtx,
-): { svg: string; topY: number } {
-	const parts: string[] = [];
-	let topY = startTopY;
-	const sc = articulationScale(artStyle);
-	const stroke = svgColor(artStyle.color);
-	const artFont = escapeXml(artStyle.font);
-	const artItalic = artStyle.italic ? ' font-style="italic"' : '';
-	const artBold = artStyle.bold ? ' font-weight="700"' : '';
-
-	const strokeWidth09 = Number((0.9 * sc).toFixed(2));
-	const strokeWidth10 = Number((1.0 * sc).toFixed(2));
-	const strokeWidth08 = Number((0.8 * sc).toFixed(2));
-
-	const wrapAttr = (inner: string, attr: string): string => {
-		if (!ctx) return inner;
-		return wrapSelectableGroup(
+/** 將演奏記號包成可點選的群組。 */
+const wrapArticulation =
+	(ctx: SelectableNoteCtx) =>
+	(inner: string, attr: string): string =>
+		wrapSelectableGroup(
 			inner,
 			{
 				kind: 'articulation',
@@ -1146,123 +1128,15 @@ function renderArticulationsAndTremolo(
 			},
 			ctx.selected,
 		);
-	};
-
-	if (ev.tremolo > 0) {
-		const strokesCount = Math.min(4, Math.max(1, ev.tremolo));
-		const tremParts: string[] = [];
-		for (let j = 0; j < strokesCount; j += 1) {
-			const y0 = topY - (4 + j * 2.4) * sc;
-			tremParts.push(
-				`<line x1="${(centerX - 3 * sc).toFixed(1)}" y1="${y0.toFixed(1)}" x2="${(centerX + 3 * sc).toFixed(1)}" y2="${(y0 - 2 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth09}" />`,
-			);
-		}
-		parts.push(wrapAttr(tremParts.join(''), 'tremolo'));
-		topY -= (4 + strokesCount * 2.4) * sc;
-	}
-
-	const arts = ev.articulations;
-	const orns = ev.ornaments ?? [];
-	if (arts.includes('staccato')) {
-		const p1 = `${(centerX - 1.8 * sc).toFixed(1)},${(topY - 5.5 * sc).toFixed(1)}`;
-		const p2 = `${(centerX + 1.8 * sc).toFixed(1)},${(topY - 5.5 * sc).toFixed(1)}`;
-		const p3 = `${centerX.toFixed(1)},${(topY - 1.5 * sc).toFixed(1)}`;
-		parts.push(wrapAttr(`<polygon points="${p1} ${p2} ${p3}" fill="${stroke}" />`, 'staccato'));
-		topY -= 7 * sc;
-	}
-
-	const hasAccent = arts.includes('accent');
-	const hasTenuto = arts.includes('tenuto');
-	if (hasAccent && hasTenuto) {
-		parts.push(
-			wrapAttr(
-				`<text x="${centerX.toFixed(1)}" y="${(topY - 1.5 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9 * sc).toFixed(1)}"${artItalic}${artBold || ' font-weight="700"'} fill="${stroke}">&gt;</text>`,
-				'accent',
-			),
-		);
-		parts.push(
-			wrapAttr(
-				`<line x1="${(centerX - 3.2 * sc).toFixed(1)}" y1="${(topY - 8.5 * sc).toFixed(1)}" x2="${(centerX + 3.2 * sc).toFixed(1)}" y2="${(topY - 8.5 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth10}" />`,
-				'tenuto',
-			),
-		);
-		topY -= 10.5 * sc;
-	} else if (hasTenuto) {
-		parts.push(
-			wrapAttr(
-				`<line x1="${(centerX - 3.2 * sc).toFixed(1)}" y1="${(topY - 2.5 * sc).toFixed(1)}" x2="${(centerX + 3.2 * sc).toFixed(1)}" y2="${(topY - 2.5 * sc).toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth10}" />`,
-				'tenuto',
-			),
-		);
-		topY -= 5 * sc;
-	} else if (hasAccent) {
-		parts.push(
-			wrapAttr(
-				`<text x="${centerX.toFixed(1)}" y="${(topY - 1.5 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9 * sc).toFixed(1)}"${artItalic}${artBold || ' font-weight="700"'} fill="${stroke}">&gt;</text>`,
-				'accent',
-			),
-		);
-		topY -= 7.5 * sc;
-	}
-
-	if (arts.includes('marcato')) {
-		const mTop = topY - 8.5 * sc;
-		const mBottom = topY - 2 * sc;
-		const mHit = `<rect x="${(centerX - 5 * sc).toFixed(1)}" y="${(mTop - 1.5 * sc).toFixed(1)}" width="${(10 * sc).toFixed(1)}" height="${(9 * sc).toFixed(1)}" fill="transparent" />`;
-		const mPath = `<path d="M ${(centerX - 3.5 * sc).toFixed(1)} ${mBottom.toFixed(1)} L ${centerX.toFixed(1)} ${mTop.toFixed(1)} L ${(centerX + 3.5 * sc).toFixed(1)} ${mBottom.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth10}" stroke-linejoin="miter" />`;
-		parts.push(wrapAttr(mHit + mPath, 'marcato'));
-		topY -= 9.5 * sc;
-	}
-
-	if (arts.includes('fermata')) {
-		const fHit = `<rect x="${(centerX - 6 * sc).toFixed(1)}" y="${(topY - 11 * sc).toFixed(1)}" width="${(12 * sc).toFixed(1)}" height="${(10 * sc).toFixed(1)}" fill="transparent" />`;
-		const fParts =
-			fHit +
-			`<path d="M ${(centerX - 5 * sc).toFixed(1)} ${(topY - 2.5 * sc).toFixed(1)} Q ${centerX.toFixed(1)} ${(topY - 10 * sc).toFixed(1)} ${(centerX + 5 * sc).toFixed(1)} ${(topY - 2.5 * sc).toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth09}" />` +
-			`<circle cx="${centerX.toFixed(1)}" cy="${(topY - 3.5 * sc).toFixed(1)}" r="${strokeWidth09}" fill="${stroke}" />`;
-		parts.push(wrapAttr(fParts, 'fermata'));
-		topY -= 10 * sc;
-	}
-
-	if (orns.includes('trill') || arts.includes('trill')) {
-		parts.push(
-			wrapAttr(
-				`<text x="${centerX.toFixed(1)}" y="${(topY - 2 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(10 * sc).toFixed(1)}" font-style="italic"${artBold || ' font-weight="700"'} fill="${stroke}">tr</text>`,
-				'trill',
-			),
-		);
-		topY -= 10 * sc;
-	}
-	if (orns.includes('mordent') || arts.includes('mordent')) {
-		parts.push(
-			wrapAttr(
-				`<path d="M ${(centerX - 4 * sc).toFixed(1)} ${(topY - 4 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(-2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(-2 * sc).toFixed(1)} l ${(2 * sc).toFixed(1)} ${(2 * sc).toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth08}" />`,
-				'mordent',
-			),
-		);
-		topY -= 8 * sc;
-	}
-	if (orns.includes('turn') || arts.includes('turn')) {
-		parts.push(
-			wrapAttr(
-				`<text x="${centerX.toFixed(1)}" y="${(topY - 2 * sc).toFixed(1)}" text-anchor="middle" font-family="${artFont}" font-size="${(9.5 * sc).toFixed(1)}" font-style="italic"${artBold} fill="${stroke}">~</text>`,
-				'turn',
-			),
-		);
-		topY -= 8 * sc;
-	}
-
-	return { svg: parts.join(''), topY };
-}
 
 /** 繪製連接上下兩行的反覆開始記號，只有粗細兩條直線。 */
-function renderRepeatStartConnector(x: number, top: number, bottom: number): string {
-	return renderLeftBarline(x, top, bottom, 'repeatStart').replace(/<circle[^>]*\/>/g, '');
+function renderRepeatStartConnector(span: BarlineSpan): string {
+	return renderLeftBarline(span, 'repeatStart').replace(/<circle[^>]*\/>/g, '');
 }
 
 /** 繪製連接上下兩行的小節線；反覆記號只延伸直線，圓點留在各行。 */
-function renderBarlineConnector(x: number, top: number, bottom: number, kind: BarLineRight): string {
-	return renderRightBarline(x, top, bottom, kind === 'repeatEnd' ? 'final' : kind);
+function renderBarlineConnector(span: BarlineSpan, kind: BarLineRight): string {
+	return renderRightBarline(span, kind === 'repeatEnd' ? 'final' : kind);
 }
 
 /** 為左右小節線加上寬版透明點擊熱區與選取外框標記。 */
@@ -1270,9 +1144,7 @@ function wrapBarlineSvg(
 	barSvg: string,
 	measureNo: number,
 	side: 'left' | 'right',
-	x: number,
-	top: number,
-	bottom: number,
+	{ x, top, bottom }: BarlineSpan,
 	selected?: EditorSelection | null,
 	partIdx = 0,
 ): string {
@@ -1495,7 +1367,8 @@ interface SlurTrackerEntry {
 	start?: SlurAnchor;
 	end?: SlurAnchor;
 	partIdx: number;
-	rawId: string;
+	/** 圓滑線的 ID；連結線為 `null`。 */
+	slurId: string | null;
 }
 
 interface RenderMeasureSlotContext {
@@ -1658,14 +1531,13 @@ function renderMeasureSlotHeader(ctx: RenderMeasureSlotContext, measureNo: numbe
 	}
 	let contentOffset = 4 * unit;
 	if (slot.midLineRepeatStart) {
+		const leftBar = { x: measureX0 + 1, top: barTop, bottom: barBottom };
 		els.push(
 			wrapBarlineSvg(
-				renderLeftBarline(measureX0 + 1, barTop, barBottom, 'repeatStart'),
+				renderLeftBarline(leftBar, 'repeatStart'),
 				measureNo,
 				'left',
-				measureX0 + 1,
-				barTop,
-				barBottom,
+				leftBar,
 				selected,
 				partIndex,
 			),
@@ -1728,25 +1600,24 @@ function trackEventTiesAndSlurs(params: {
 	}
 	if (ev.tieStart && ev.type !== 'rest') {
 		autoTieSeqRef.val += 1;
-		const rawId = `__tie_${autoTieSeqRef.val}`;
-		const scopedKey = `${partIndex}:${rawId}`;
+		const scopedKey = `tie:${partIndex}:${autoTieSeqRef.val}`;
 		slurEndpoints.set(scopedKey, {
 			partIdx: partIndex,
-			rawId,
+			slurId: null,
 			start: { pageIdx, lineIdx, x: centerX, y: topY, measureNo, voiceIdx, eventIdx: evIdx },
 		});
 		pendingTieByPartVoice.set(tieKey, scopedKey);
 	}
 
 	for (const sid of ev.slurStart) {
-		const scopedKey = `${partIndex}:${sid}`;
-		const entry = slurEndpoints.get(scopedKey) ?? { partIdx: partIndex, rawId: sid };
+		const scopedKey = `slur:${partIndex}:${sid}`;
+		const entry = slurEndpoints.get(scopedKey) ?? { partIdx: partIndex, slurId: sid };
 		entry.start = { pageIdx, lineIdx, x: centerX, y: topY - 2, measureNo, voiceIdx, eventIdx: evIdx };
 		slurEndpoints.set(scopedKey, entry);
 	}
 	for (const sid of ev.slurEnd) {
-		const scopedKey = `${partIndex}:${sid}`;
-		const entry = slurEndpoints.get(scopedKey) ?? { partIdx: partIndex, rawId: sid };
+		const scopedKey = `slur:${partIndex}:${sid}`;
+		const entry = slurEndpoints.get(scopedKey) ?? { partIdx: partIndex, slurId: sid };
 		entry.end = { pageIdx, lineIdx, x: centerX, y: topY - 2, measureNo, voiceIdx, eventIdx: evIdx };
 		slurEndpoints.set(scopedKey, entry);
 	}
@@ -2086,18 +1957,18 @@ function renderMeasureVoiceRow(params: {
 				);
 				if (element.event && !renderedRest0ArtEvents.has(element.eventIndex)) {
 					renderedRest0ArtEvents.add(element.eventIndex);
-					const artRes = renderArticulationsAndTremolo(
+					const artRes = renderArticulations(
 						centerX,
 						rowBaselineY - fontSize * 0.9,
 						element.event,
 						st.articulation,
-						{
+						wrapArticulation({
 							partIdx: partIndex,
 							measureNo,
 							voiceIdx,
 							evIdx: element.eventIndex,
 							selected,
-						},
+						}),
 					);
 					if (artRes.svg) els.push(artRes.svg);
 					topMarks.push({ left: centerX - fontSize * 0.5, topY: artRes.topY });
@@ -2173,7 +2044,7 @@ function renderMeasureVoiceRow(params: {
 				evIdx,
 				selected,
 			};
-			const artRes = renderArticulationsAndTremolo(centerX, topY, ev, st.articulation, noteCtx);
+			const artRes = renderArticulations(centerX, topY, ev, st.articulation, wrapArticulation(noteCtx));
 			if (artRes.svg) els.push(artRes.svg);
 			topY = artRes.topY;
 
@@ -2502,7 +2373,7 @@ function renderStaffMarks(ctx: RenderMeasureSlotContext, marks: readonly PlacedS
 				selected,
 			};
 			const draw = (x: number, y: number, ev: NoteEvent): string =>
-				renderArticulationsAndTremolo(x, baselineY + y, ev, style, noteCtx).svg;
+				renderArticulations(x, baselineY + y, ev, style, wrapArticulation(noteCtx)).svg;
 			const onStem = tremolo
 				? draw(tremolo.x, tremolo.bottom, { ...event, articulations: [], ornaments: [] })
 				: '';
@@ -2695,15 +2566,13 @@ function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 	});
 	renderMeasureAnnotationsAndLyrics(ctx, measureNo, maxSlotBottomY, eventCenterXByIdx);
 
-	const rightBarX = measureX0 + measureWidth;
+	const rightBar = { x: measureX0 + measureWidth, top: barTop, bottom: barBottom };
 	els.push(
 		wrapBarlineSvg(
-			renderRightBarline(rightBarX, barTop, barBottom, slot.globalMeasure.barRight),
+			renderRightBarline(rightBar, slot.globalMeasure.barRight),
 			measureNo,
 			'right',
-			rightBarX,
-			barTop,
-			barBottom,
+			rightBar,
 			selected,
 			partIndex,
 		),
@@ -2722,19 +2591,19 @@ function flushSlurEndpoints(
 	selected: EditorSelection | null,
 ): void {
 	for (const entry of slurEndpoints.values()) {
-		const { start, end, partIdx, rawId } = entry;
+		const { start, end, partIdx, slurId } = entry;
 		if (!start && !end) continue;
-		const isTie = rawId.startsWith('__tie_');
 		const anchor = start ?? end!;
-		const selTarget: EditorSelection = isTie
-			? {
-					kind: 'tie',
-					partIdx,
-					measureNo: anchor.measureNo,
-					voiceIdx: anchor.voiceIdx,
-					eventIdx: anchor.eventIdx,
-				}
-			: { kind: 'slur', partIdx, slurId: rawId };
+		const selTarget: EditorSelection =
+			slurId === null
+				? {
+						kind: 'tie',
+						partIdx,
+						measureNo: anchor.measureNo,
+						voiceIdx: anchor.voiceIdx,
+						eventIdx: anchor.eventIdx,
+					}
+				: { kind: 'slur', partIdx, slurId };
 
 		const pushArc = (pageIdx: number, x0: number, y0: number, x1: number, y1: number): void => {
 			pageElements[pageIdx]!.push(
@@ -3328,14 +3197,13 @@ function renderScorePartRow(params: {
 
 	const firstMeasureNo = line.slots[0]?.globalMeasure.no ?? 1;
 	const firstBarLeft = hasStaff ? 'normal' : (line.slots[0]?.globalMeasure.barLeft ?? 'normal');
+	const leftBar = { x: staffStartX - 4, top: barTop, bottom: barBottom };
 	els.push(
 		wrapBarlineSvg(
-			renderLeftBarline(staffStartX - 4, barTop, barBottom, firstBarLeft),
+			renderLeftBarline(leftBar, firstBarLeft),
 			firstMeasureNo,
 			'left',
-			staffStartX - 4,
-			barTop,
-			barBottom,
+			leftBar,
 			selected,
 			partIndex,
 		),
@@ -3437,24 +3305,24 @@ function renderGrandStaffFrames(
 			const { grandStaffId } = lower.row.part;
 			if (!grandStaffId || upper.row.part.grandStaffId !== grandStaffId) return '';
 			const { geometry, slots } = lower.row.line;
-			const [top, bottom] = [upper.barBottom, lower.barTop];
+			const spanAt = (x: number): BarlineSpan => ({ x, top: upper.barBottom, bottom: lower.barTop });
 			let barX = geometry.contentX;
 			const bars = slots.map(({ globalMeasure }, slotIdx) => {
 				barX += geometry.measureWidths[slotIdx]!;
 				// 下一小節的反覆開始與這條小節線在同一處，拖動時一起移動
 				const next = slots[slotIdx + 1]?.midLineRepeatStart
-					? renderRepeatStartConnector(barX + 1, top, bottom)
+					? renderRepeatStartConnector(spanAt(barX + 1))
 					: '';
-				const bar = renderBarlineConnector(barX, top, bottom, globalMeasure.barRight);
+				const bar = renderBarlineConnector(spanAt(barX), globalMeasure.barRight);
 				return `<g class="grand-staff-bar" data-bar-no="${escapeXml(globalMeasure.no)}">${bar}${next}</g>`;
 			});
 			const first = slots[0];
 			const startBar = first?.midLineRepeatStart
-				? renderLeftBarline(startBarX, top, bottom, 'normal') +
-					renderRepeatStartConnector(geometry.contentX + 1, top, bottom)
+				? renderLeftBarline(spanAt(startBarX), 'normal') +
+					renderRepeatStartConnector(spanAt(geometry.contentX + 1))
 				: first?.globalMeasure.barLeft === 'repeatStart'
-					? renderRepeatStartConnector(startBarX, top, bottom)
-					: renderLeftBarline(startBarX, top, bottom, 'normal');
+					? renderRepeatStartConnector(spanAt(startBarX))
+					: renderLeftBarline(spanAt(startBarX), 'normal');
 			return renderBrace(systemLineX - BRACE.gap, upper.barTop, lower.barBottom) + startBar + bars.join('');
 		})
 		.join('');

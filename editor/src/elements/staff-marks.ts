@@ -1,6 +1,7 @@
 /** 五線譜共用記號的垂直位置：由音符上下緣往外堆疊，與已占用的範圍重疊時再往外錯開。 */
-import type { NoteEvent } from '../types';
+import type { ElementStyle, NoteEvent } from '../types';
 import { DEFAULT_NOTE_SIZE } from '../styles';
+import { articulationHalfWidth, renderArticulations, tremoloBottom } from './articulations';
 import { stackAbove, techniqueMetrics, textMarkWidth, type MarkBox } from './marks';
 
 /** 一個音符頭的左右緣與中心高度。 */
@@ -39,30 +40,8 @@ export interface PlacedStaffMarks extends Omit<StaffMarkInput, 'box'> {
 	techniqueYs: number[];
 }
 
-/** 各記號由中心到邊緣的寬度，為預設字級下的像素。 */
-const MARK_HALF_WIDTHS: Record<string, number> = {
-	staccato: 1.8,
-	tenuto: 3.2,
-	accent: 3.2,
-	marcato: 3.5,
-	fermata: 5,
-	trill: 5,
-	mordent: 4,
-	turn: 3.5,
-};
-const TREMOLO_HALF_WIDTH = 3;
 /** 記號與音符、譜線的間隙。 */
 const MARK_GAP = 1.5;
-
-/** 震音斜線組的下緣，使整組落在符桿區段中央；尺寸與 `renderArticulationsAndTremolo` 一致。 */
-function tremoloBottom(stem: { top: number; bottom: number }, strokes: number, scale: number): number {
-	return (stem.top + stem.bottom) / 2 + (5 + (strokes - 1) * 1.2) * scale;
-}
-
-function marksHalfWidth(ev: NoteEvent, hasTremolo: boolean, scale: number): number {
-	const names = [...ev.articulations, ...(ev.ornaments ?? [])];
-	return Math.max(hasTremolo ? TREMOLO_HALF_WIDTH : 0, ...names.map((n) => MARK_HALF_WIDTHS[n] ?? 0)) * scale;
-}
 
 const flip = ({ left, right, top, bottom }: MarkBox): MarkBox => ({
 	left,
@@ -76,8 +55,7 @@ const flip = ({ left, right, top, bottom }: MarkBox): MarkBox => ({
  *
  * @param notes 整行的音符與休止符
  * @param noteSize 記號依此字級縮放
- * @param articulationScale 演奏記號相對於預設字級的倍率
- * @param measureHeight 傳回指定音符演奏記號的總高度
+ * @param articulation 演奏記號的樣式
  * @returns 各音符的記號位置，以及所有記號的上下緣（沒有記號時為 `null`）
  */
 export function placeStaffMarks(
@@ -85,14 +63,12 @@ export function placeStaffMarks(
 	{
 		staffHeight,
 		noteSize,
-		articulationScale,
-		measureHeight,
+		articulation,
 		arcs,
 	}: {
 		staffHeight: number;
 		noteSize: number;
-		articulationScale: number;
-		measureHeight: (event: NoteEvent) => number;
+		articulation: ElementStyle;
 		/** 弧線在譜表上下兩側占用的範圍，記號要往外讓開。 */
 		arcs: { above: readonly MarkBox[]; below: readonly MarkBox[] };
 	},
@@ -126,15 +102,13 @@ export function placeStaffMarks(
 		};
 
 		const onStem = event.tremolo > 0 && box.stem !== null;
-		const height = measureHeight(onStem ? { ...event, tremolo: 0 } : event);
-		const half = marksHalfWidth(event, event.tremolo > 0 && !onStem, articulationScale);
-		const strokes = Math.min(4, Math.max(1, event.tremolo));
+		const outside = onStem ? { ...event, tremolo: 0 } : event;
+		const height = -renderArticulations(0, 0, outside, articulation).topY;
+		const half = articulationHalfWidth(outside, articulation);
 		return {
 			...note,
 			articulationY: height > 0 ? place(half, height) : 0,
-			tremolo: onStem
-				? { x: box.stem!.x, bottom: tremoloBottom(box.stem!, strokes, articulationScale) }
-				: null,
+			tremolo: onStem ? { x: box.stem!.x, bottom: tremoloBottom(box.stem!, event, articulation) } : null,
 			techniqueYs: event.techniques.map((text) =>
 				place((textMarkWidth('technique', text, size) + gap) / 2, rowHeight),
 			),
