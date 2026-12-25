@@ -1615,6 +1615,10 @@ function syncContextMenuDom(st: WorkspaceSnapshot): void {
 	contextMenu.querySelectorAll<HTMLButtonElement>('[data-ctx-action="dynamic"]').forEach((btn) => {
 		btn.disabled = !menu.availability.dynamic;
 	});
+	contextMenu.querySelectorAll<HTMLButtonElement>('[data-ctx-action="measureContent"]').forEach((btn) => {
+		const { copyMeasures, pasteMeasures } = menu.availability;
+		btn.disabled = !(btn.dataset['ctxArg'] === 'paste' ? pasteMeasures : copyMeasures);
+	});
 	ctxSysBreakBtn.disabled = !menu.availability.measure;
 	ctxPageBreakBtn.disabled = !menu.availability.measure;
 	ctxLyricBtn.disabled = !menu.availability.lyric;
@@ -1949,10 +1953,16 @@ canvas.addEventListener('contextmenu', (e) => {
 	const selectableEl = target?.closest('.selectable');
 	const hit = decodeSelectionFromElement(selectableEl ?? null, partIdx);
 	const group = target?.closest('[data-measure-no]');
-	const measureNo = group ? parseFiniteIntAttr(group, 'data-measure-no') : null;
+	const measure = measureHitAt(e);
+	const measureNo = group ? parseFiniteIntAttr(group, 'data-measure-no') : (measure?.box.firstNo ?? null);
 	contextClientX = e.clientX;
 	contextClientY = e.clientY;
-	const opened = workspace.openContextMenu({ partIdx, measureNo, hit });
+	const opened = workspace.openContextMenu({
+		partIdx: group || !measure ? partIdx : measure.box.partIdx,
+		measureNo,
+		hit,
+		measure,
+	});
 	if (opened) e.preventDefault();
 });
 
@@ -2016,6 +2026,10 @@ function parseContextMenuButtonAction(action: string, arg: string | null): Conte
 			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'measureNoOp', op: arg } : null;
 		case 'widthOp':
 			return arg === 'resetOne' || arg === 'resetAll' ? { type: 'widthOp', op: arg } : null;
+		case 'measureContent':
+			return arg === 'copy' || arg === 'cut' || arg === 'paste' || arg === 'clear'
+				? { type: 'measureContent', op: arg }
+				: null;
 		case 'resetLines':
 			return { type: 'resetLines' };
 		case 'lyricOp':

@@ -379,6 +379,13 @@
         <button type="button" class="ctx-mini" data-ctx-action="measureOp" data-ctx-arg="insertAfter">後方插入小節</button>
         <button type="button" class="ctx-mini" data-ctx-action="measureOp" data-ctx-arg="delete">刪除此小節</button>
       </div>
+      <div class="ctx-row" title="作用於選取的小節；沒有選取時為按右鍵的這一小節">
+        <span class="ctx-row-label">內容</span>
+        <button type="button" class="ctx-mini" data-ctx-action="measureContent" data-ctx-arg="copy" title="Ctrl+C">複製</button>
+        <button type="button" class="ctx-mini" data-ctx-action="measureContent" data-ctx-arg="cut" title="Ctrl+X">剪下</button>
+        <button type="button" class="ctx-mini" data-ctx-action="measureContent" data-ctx-arg="paste" title="Ctrl+V">以小節貼上</button>
+        <button type="button" class="ctx-mini" data-ctx-action="measureContent" data-ctx-arg="clear" title="Delete">清空小節</button>
+      </div>
       <hr class="ctx-sep" />
       <button id="ctx-reset-lines-btn" type="button" data-ctx-action="resetLines" title="清除目前分譜或總譜以 Ctrl＋←→ 調整的每行小節數">還原自動換行</button>
       <button id="ctx-reset-width-btn" type="button" data-ctx-action="widthOp" data-ctx-arg="resetOne">還原此小節寬度</button>

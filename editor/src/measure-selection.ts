@@ -75,6 +75,12 @@ export function selectMeasure({ box, allParts }: MeasureHit, boxes: readonly Mea
 	};
 }
 
+/** 點選的小節是否已在選取範圍內。 */
+export function coversMeasure(sel: MeasureSelection, { box, allParts }: MeasureHit): boolean {
+	const inParts = allParts ? sel.partIdxs.length > 1 : sel.partIdxs.includes(box.partIdx);
+	return inParts && box.firstNo >= sel.fromNo && box.lastNo <= sel.toNo;
+}
+
 /** `Shift` 點選：從固定的一端延伸到點選的小節，分部不變。 */
 export function extendMeasuresTo(
 	sel: MeasureSelection,

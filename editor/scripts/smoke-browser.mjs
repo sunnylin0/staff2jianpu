@@ -772,16 +772,55 @@ async function main() {
 				);
 			}
 
-			// Ctrl+←／→ 調整每行小節數，排出 5、4、5，再以右鍵選單還原
-			const lineCounts = () =>
-				client.eval(
-					`[...document.querySelectorAll('#canvas .score-part-row[data-part-idx="0"]')].map((el) => el.querySelectorAll('.measure-group').length)`,
-				);
+			// 複製、貼上與清空小節：按鍵與右鍵選單
 			const pressCtrl = async (key) => {
 				for (const type of ['rawKeyDown', 'keyUp']) {
 					await client.send('Input.dispatchKeyEvent', { type, key, code: key, modifiers: 2 });
 				}
 			};
+			const pitchesOf = (partIdx, no) =>
+				client.eval(
+					`[...document.querySelectorAll('#canvas .score-part-row[data-part-idx="${partIdx}"] .measure-group[data-measure-no="${no}"] [data-select-type="pitch"]')].map((el) => el.textContent.trim()).join('')`,
+				);
+			const menuOp = (op) =>
+				client.eval(`(() => {
+					const rect = document.querySelector('#canvas .score-part-row[data-part-idx="1"] .measure-group[data-measure-no="6"] > rect');
+					const box = rect.getBoundingClientRect();
+					rect.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: box.left + 3, clientY: box.bottom - 3 }));
+					const btn = document.querySelector('[data-ctx-action="measureContent"][data-ctx-arg="${op}"]');
+					const enabled = !btn.disabled;
+					btn.click();
+					return enabled;
+				})()`);
+			const pitchesBefore = [await pitchesOf(1, 5), await pitchesOf(1, 6)];
+			await clickSpot(1, 5);
+			await pressCtrl('c');
+			await clickSpot(1, 6);
+			await pressCtrl('v');
+			const pasted = await pitchesOf(1, 6);
+			const cleared = (await menuOp('clear')) ? await pitchesOf(1, 6) : '無法清空';
+			const pastedByMenu = (await menuOp('paste')) ? await pitchesOf(1, 6) : '無法貼上';
+			for (let i = 0; i < 3; i += 1) {
+				await client.eval("document.getElementById('undo-btn').click()");
+			}
+			const restored = await pitchesOf(1, 6);
+			if (
+				pitchesBefore[0] === pitchesBefore[1] ||
+				pasted !== pitchesBefore[0] ||
+				/[1-7]/.test(cleared) ||
+				pastedByMenu !== pitchesBefore[0] ||
+				restored !== pitchesBefore[1]
+			) {
+				throw new Error(
+					`複製貼上小節異常：${JSON.stringify({ pitchesBefore, pasted, cleared, pastedByMenu, restored })}`,
+				);
+			}
+
+			// Ctrl+←／→ 調整每行小節數，排出 5、4、5，再以右鍵選單還原
+			const lineCounts = () =>
+				client.eval(
+					`[...document.querySelectorAll('#canvas .score-part-row[data-part-idx="0"]')].map((el) => el.querySelectorAll('.measure-group').length)`,
+				);
 			const linesBefore = await lineCounts();
 			await clickSpot(1, 6);
 			await pressCtrl('ArrowRight');

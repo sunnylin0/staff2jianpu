@@ -11,6 +11,7 @@ import {
 	type MeasureWidthFactors,
 } from './measure-widths';
 import type { LineStarts } from './line-starts';
+import { splitRestsAround } from './measure-clipboard';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { clampFinite, resolveLayout } from './styles';
 import {
@@ -346,18 +347,7 @@ export function moveNoteSelection(
 /** 在數小節休止的範圍內填入音符時，把該小節移出，前後各自保留剩下的休止。 */
 function splitCoveringRest(part: Part, measureNo: number): void {
 	const target = part.measures.findIndex((m) => m.no === measureNo);
-	const start = part.measures.findIndex(
-		(m, i) => i <= target && (m.multiRest ?? 1) > 1 && i + m.multiRest! > target,
-	);
-	if (start < 0) return;
-	const end = start + part.measures[start]!.multiRest!;
-	const setSpan = (from: number, count: number): void => {
-		const measure = part.measures[from];
-		if (measure && count > 0) measure.multiRest = count > 1 ? count : null;
-	};
-	setSpan(start, target - start);
-	part.measures[target]!.multiRest = null;
-	setSpan(target + 1, end - target - 1);
+	if (target >= 0) splitRestsAround(part, target, target);
 }
 
 /** 改寫選取音符（或單一和弦單音）簡譜級數 1–7，或傳入 0 轉為休止符；空小節可填入新音符。 */

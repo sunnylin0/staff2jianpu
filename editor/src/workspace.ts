@@ -61,7 +61,15 @@ import {
 import { partViewIndices } from './grand-staff';
 import { moveLineStarts } from './line-starts';
 import {
+	clearMeasuresCommand,
+	copyMeasures,
+	pastableCount,
+	pasteMeasuresCommand,
+	type MeasureClip,
+} from './measure-clipboard';
+import {
 	alignMeasureSelection,
+	coversMeasure,
 	extendMeasuresTo,
 	selectMeasure,
 	stepMeasuresEnd,
@@ -191,17 +199,23 @@ export interface ContextMenuModel {
 		resetWidth: boolean;
 		resetAllWidths: boolean;
 		resetLines: boolean;
+		copyMeasures: boolean;
+		pasteMeasures: boolean;
 		resetLyric: boolean;
 		resetMark: boolean;
 		resetAllLyric: boolean;
 	};
 }
 
+export type MeasureContentOp = 'copy' | 'cut' | 'paste' | 'clear';
+
 export type ContextMenuAction =
 	| { type: 'toggleSysBreak' }
 	| { type: 'togglePageBreak' }
 	/** 還原自動換行：清除目前檢視的逐行小節數。 */
 	| { type: 'resetLines' }
+	/** 複製、剪下、以小節貼上或清空選取的小節。 */
+	| { type: 'measureContent'; op: MeasureContentOp }
 	| { type: 'openLyric' }
 	| { type: 'editChordName'; value?: string }
 	| { type: 'resetMark' }
@@ -315,6 +329,7 @@ export interface Workspace {
 		partIdx: number;
 		measureNo: number | null;
 		hit?: EditorSelection | null;
+		measure?: MeasureHit | null;
 	}): ContextMenuModel | null;
 	executeContextAction(action: ContextMenuAction): boolean;
 	closeContextMenu(): void;
@@ -469,6 +484,10 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 	let selection: EditorSelection | null = null;
 	let measureSelection: MeasureSelection | null = null;
 	let measureBoxes: MeasureBox[] = [];
+	/** 複製的小節；改開其他專案後仍可貼上。 */
+	let measureClip: MeasureClip | null = null;
+	/** 右鍵選單的複製、貼上等項目作用的小節。 */
+	let contextMeasures: MeasureSelection | null = null;
 	const onMeasureBox = (box: MeasureBox): void => {
 		measureBoxes.push(box);
 	};
@@ -754,13 +773,91 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		measureSelection = null;
 	}
 
+	/** 小節選取的名稱，例如「二胡的第 3～7 小節」。 */
+	function describeMeasures({ partIdxs, fromNo, toNo }: MeasureSelection): string {
+		const range = fromNo === toNo ? `${fromNo}` : `${fromNo}～${toNo}`;
+		const parts = partIdxs.length > 1 ? '所有分部' : (project?.parts[partIdxs[0]!]?.name ?? '此分部');
+		return `${parts}的第 ${range} 小節`;
+	}
+
+	function showStatus(message: string): void {
+		statusMessage = message;
+		emit(['status']);
+	}
+
+	/** 修改小節內容，並改選受影響的小節。 */
+	function mutateMeasures(
+		sel: MeasureSelection,
+		message: string,
+		mutator: (proj: JianpuProject) => boolean,
+	): boolean {
+		return mutate(
+			(proj) => {
+				if (!mutator(proj)) return false;
+				selectElement(null);
+				measureSelection = sel;
+				return true;
+			},
+			{ statusMessage: message },
+		);
+	}
+
+	function pasteMeasures(sel: MeasureSelection): boolean {
+		if (!project) return false;
+		if (!measureClip) {
+			showStatus('尚未複製任何小節');
+			return false;
+		}
+		const clip = measureClip;
+		const copied = clip.parts.length;
+		let { partIdxs } = sel;
+		if (copied === 1 && partIdxs.length > 1) {
+			partIdxs = [partIdxs.includes(activePartIdx) ? activePartIdx : partIdxs[0]!];
+		}
+		if (copied > 1 && partIdxs.length === 1) {
+			showStatus('複製的是所有分部，請先選取所有分部的小節');
+			return false;
+		}
+		if (copied !== partIdxs.length) {
+			showStatus(`複製了 ${copied} 個分部，但選取了 ${partIdxs.length} 個分部，數量相同才能貼上`);
+			return false;
+		}
+		const total = clip.parts[0]!.length;
+		const count = pastableCount(project, clip, sel.fromNo);
+		const target = {
+			...sel,
+			partIdxs,
+			toNo: sel.fromNo + count - 1,
+			anchorNo: sel.fromNo,
+			focusNo: sel.fromNo,
+		};
+		const cropped = count < total ? `；曲尾放不下，只貼上 ${total} 小節中的前 ${count} 小節` : '';
+		return mutateMeasures(target, `已貼到${describeMeasures(target)}${cropped}`, (proj) =>
+			pasteMeasuresCommand(proj, clip, partIdxs, sel.fromNo),
+		);
+	}
+
+	/** 對選取的小節執行複製、剪下、貼上或清空；回傳是否修改了樂譜。 */
+	function runMeasureContentOp(op: MeasureContentOp, sel: MeasureSelection): boolean {
+		if (!project) return false;
+		if (op === 'paste') return pasteMeasures(sel);
+		const target = describeMeasures(sel);
+		if (op !== 'clear') measureClip = copyMeasures(project, sel);
+		if (op === 'copy') {
+			showStatus(`已複製${target}（選取目標小節後按 Ctrl＋V 貼上）`);
+			return false;
+		}
+		const verb = op === 'cut' ? '剪下' : '清空';
+		const changed = mutateMeasures(sel, `已${verb}${target}`, (proj) => clearMeasuresCommand(proj, sel));
+		if (!changed) showStatus(op === 'cut' ? `已複製${target}，原本就沒有內容` : `${target}原本就沒有內容`);
+		return changed;
+	}
+
 	function setMeasureSelection(sel: MeasureSelection): void {
 		selection = null;
 		measureSelection = sel;
 		if (playbackState === 'stopped') playStartMeasureNo = sel.fromNo;
-		const range = sel.fromNo === sel.toNo ? `${sel.fromNo}` : `${sel.fromNo}～${sel.toNo}`;
-		const parts = sel.partIdxs.length > 1 ? '所有分部' : (project?.parts[sel.partIdxs[0]!]?.name ?? '此分部');
-		statusMessage = `已選取${parts}的第 ${range} 小節（Shift＋點選或 Shift＋←→ 調整範圍，Ctrl＋←→ 調整換行，Esc 取消）`;
+		statusMessage = `已選取${describeMeasures(sel)}（Shift＋點選或 Shift＋←→ 調整範圍，Ctrl＋←→ 調整換行，Esc 取消）`;
 		emit(['selection', 'status']);
 		const [partIdx] = sel.partIdxs;
 		if (sel.partIdxs.length === 1 && partIdx !== activePartIdx && isGrandStaffView()) {
@@ -1214,6 +1311,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		partIdx: number;
 		measureNo: number | null;
 		hit?: EditorSelection | null;
+		measure?: MeasureHit | null;
 	}): ContextMenuModel | null {
 		cancelInlineEdit();
 		if (!project) {
@@ -1237,7 +1335,13 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			closeContextMenu();
 			return null;
 		}
-		if (parsedSel) {
+		const measure = target.measure ?? null;
+		// 在選取範圍內按右鍵時保留範圍，點到音符也一樣
+		const keepsMeasures =
+			measure !== null && measureSelection !== null && coversMeasure(measureSelection, measure);
+		if (keepsMeasures) {
+			// 選取不變
+		} else if (parsedSel) {
 			const sameMulti =
 				parsedSel.kind === 'pitch' &&
 				selection?.kind === 'pitch' &&
@@ -1248,9 +1352,15 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				followSelectedPart();
 				syncPlayStartFromSelection(parsedSel);
 			}
-		} else if (pm && selection && 'measureNo' in selection && selection.measureNo !== pm.no) {
-			selection = null;
+		} else if (!(pm && selection && 'measureNo' in selection && selection.measureNo === pm.no)) {
+			if (measure) setMeasureSelection(selectMeasure(measure, measureBoxes));
+			else selectElement(null);
 		}
+		contextMeasures = keepsMeasures
+			? measureSelection
+			: measure
+				? selectMeasure(measure, measureBoxes)
+				: null;
 
 		contextMeasureNo = pm ? pm.no : null;
 		const ly = resolveLayout(project.layout);
@@ -1279,6 +1389,8 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				resetWidth: pm !== undefined && hasAdjustedWidth(project, widthScope(), pm.no),
 				resetAllWidths: hasAdjustedWidth(project, widthScope()),
 				resetLines: hasAdjustedLines(project, widthScope()),
+				copyMeasures: contextMeasures !== null,
+				pasteMeasures: contextMeasures !== null && measureClip !== null,
 				resetLyric: selection?.kind === 'lyric',
 				resetMark: Boolean(selection && isMoved(readMarkOffset(project, selection))),
 				resetAllLyric: true,
@@ -1412,6 +1524,8 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			}
 			case 'resetLines':
 				return finish(mutate((proj) => setLineStartsCommand(proj, widthScope(), undefined)));
+			case 'measureContent':
+				return finish(contextMeasures !== null && runMeasureContentOp(action.op, contextMeasures));
 			case 'openLyric': {
 				if (!isSingableLyricSelection(project, selection)) return finish(false);
 				openInlineEdit(selection, selection.kind === 'lyric' ? selection.verse : 1);
@@ -1566,6 +1680,17 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			return { handled: true, mutated: redo() };
 		}
 		if (measureSelection) {
+			const contentOp =
+				key === 'Delete' || key === 'Backspace'
+					? ctrlOrMeta
+						? undefined
+						: 'clear'
+					: ctrlOrMeta && !shiftKey
+						? ({ c: 'copy', x: 'cut', v: 'paste' } as const)[key.toLowerCase()]
+						: undefined;
+			if (contentOp && !altKey) {
+				return { handled: true, mutated: runMeasureContentOp(contentOp, measureSelection) };
+			}
 			const isArrow = key === 'ArrowLeft' || key === 'ArrowRight';
 			if (!isArrow || altKey || shiftKey === ctrlOrMeta) return { handled: false, mutated: false };
 			const dir = key === 'ArrowRight' ? 1 : -1;
