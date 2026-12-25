@@ -679,6 +679,19 @@ describe('曲中的速度變更', () => {
 		expect(pages.join('').match(/= 63</g)).toHaveLength(1);
 	});
 
+	it('不顯示頁首時，換頁後第一小節的速度標在小節上', () => {
+		const project = tempoProject();
+		project.parts[0]!.measures[1]!.pageBreak = true;
+		project.layout = { ...project.layout, showHeader: false };
+		expect(render(project).match(/= 63</g)).toHaveLength(1);
+	});
+
+	it('專案檔中的拍數不是數字時，不會變成網頁標籤', () => {
+		const project = tempoProject();
+		project.global.measures[1]!.tempo = { beat: '4', bpm: '<img src=x>' as unknown as number };
+		expect(render(project)).not.toContain('<img');
+	});
+
 	it('總譜只在最上方的分部標一次', () => {
 		const project = tempoProject();
 		project.parts = [project.parts[0]!, { ...project.parts[0]!, id: 'k2', name: '第二分部' }];

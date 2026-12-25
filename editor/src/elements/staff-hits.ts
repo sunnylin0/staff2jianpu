@@ -1,7 +1,7 @@
 /** 五線譜音符的點選範圍：每個音符頭、休止符與倚音各一塊，對應到專案檔中的音。 */
 import { STEPS } from '../theory';
 import type { NoteEvent } from '../types';
-import type { StaffMarkInput } from './staff-marks';
+import type { HeadBox, StaffMarkInput } from './staff-marks';
 
 /** 一塊點選範圍；高度以第一線為 0，Y 軸向下。 */
 export interface StaffHit {
@@ -78,7 +78,7 @@ export function layoutStaffHits(
 	const hits = notes.flatMap(({ event, eventIndex, measureNo, voiceIndex, box }): StaffHit[] => {
 		const base = { measureNo, voiceIndex };
 		const headHit = (
-			{ left, right, y }: { left: number; right: number; y: number },
+			{ left, right, y }: HeadBox,
 			target: { eventIndex: number; pitchIndex: number },
 			[isLowest, isHighest]: [boolean, boolean],
 		): StaffHit => ({
@@ -90,11 +90,7 @@ export function layoutStaffHits(
 			bottom: y + (HIT.half + (isLowest ? HIT.outer : 0)) * space,
 			centerY: y,
 		});
-		const chordHits = (
-			heads: ReadonlyArray<{ left: number; right: number; y: number }>,
-			target: NoteEvent,
-			targetIndex: number,
-		): StaffHit[] => {
+		const chordHits = (heads: readonly HeadBox[], target: NoteEvent, targetIndex: number): StaffHit[] => {
 			const order = pitchOrder(target);
 			return heads.map((head, i) =>
 				headHit(head, { eventIndex: targetIndex, pitchIndex: order[i] ?? 0 }, [

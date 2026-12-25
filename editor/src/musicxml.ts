@@ -14,6 +14,7 @@ import { pairSlurs } from './slur-ids';
 import {
 	eventDurationTicks,
 	eventQuarterBeats,
+	parseTempoBeat,
 	pitchToMidi,
 	resolveClef,
 	wholeFractionToDuration,
@@ -785,12 +786,8 @@ function noteEventDurationTicks(ev: NoteEvent): number {
 }
 
 function formatTempoBeatTags(tempo: { beat: string; bpm: number }): string[] {
-	const raw = tempo.beat.trim();
-	let dots = 0;
-	if (raw.endsWith('..')) dots = 2;
-	else if (raw.endsWith('.')) dots = 1;
-	const stripped = raw.replace(/\.+$/, '');
-	const unit = DURATION_TO_BEAT_UNIT[stripped] ?? 'quarter';
+	const { base, dots } = parseTempoBeat(tempo.beat);
+	const unit = DURATION_TO_BEAT_UNIT[base] ?? 'quarter';
 	const safeBpm = Number.isFinite(tempo.bpm) && tempo.bpm > 0 ? Math.round(tempo.bpm) : 100;
 	const lines = [
 		'<direction placement="above">',
@@ -1119,11 +1116,18 @@ export function projectToMusicXml(project: JianpuProject): string {
 					.map(({ globalMeasure, measures }) => [globalMeasure.no, restLength(measures[0])]),
 			),
 	);
+	/** 從指定小節往後，找出第一個沒有任何分部在休止中間的結束位置；皆為索引。 */
+	const restEnd = (index: number): number => {
+		const ends = partRestStarts.flatMap((starts) =>
+			[...starts].map(([no, length]) => ({ start: no - gms[0]!.no, end: no - gms[0]!.no + length - 1 })),
+		);
+		const crossing = ends.find(({ start, end }) => start <= index && index < end);
+		return crossing ? restEnd(crossing.end) : index;
+	};
 	const voltaEnds = new Map(
 		voltaSpans(gms).map((span) => {
 			// 不封口的跳房從數小節休止開始時，延伸到休止結束，標記才不會落在休止中間
-			const rests = partRestStarts.map((starts) => starts.get(gms[span.start]!.no) ?? 1);
-			return [span.closed ? span.end : span.start + Math.max(...rests) - 1, span];
+			return [span.closed ? span.end : restEnd(span.start), span];
 		}),
 	);
 	project.parts.forEach((part, pIdx) => {

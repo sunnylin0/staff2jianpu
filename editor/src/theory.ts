@@ -26,12 +26,20 @@ export const DURATION_QUARTER_BEATS: Record<DurationValue, number> = {
 	'64': 0.0625,
 };
 
-/** 解析速度記號拍位字串（例如 `'4'`、`'4.'`、`'8..'`）為四分音符拍數倍率。 */
-export function tempoBeatQuarters(beat: string): number {
+/** 拆開速度記號的拍子單位（例如 `'4'`、`'4.'`、`'8..'`）；無法辨識的時值當作四分音符。 */
+export function parseTempoBeat(beat: string): { base: DurationValue; dots: 0 | 1 | 2 } {
 	const raw = beat.trim();
-	const dotMult = raw.endsWith('..') ? 1.75 : raw.endsWith('.') ? 1.5 : 1;
-	const base = raw.replace(/\.+$/, '') as DurationValue;
-	return (DURATION_QUARTER_BEATS[base] ?? 1) * dotMult;
+	const name = raw.replace(/\.+$/, '');
+	return {
+		base: name in DURATION_QUARTER_BEATS ? (name as DurationValue) : '4',
+		dots: raw.endsWith('..') ? 2 : raw.endsWith('.') ? 1 : 0,
+	};
+}
+
+/** 速度記號的拍子單位相當於幾個四分音符。 */
+export function tempoBeatQuarters(beat: string): number {
+	const { base, dots } = parseTempoBeat(beat);
+	return DURATION_QUARTER_BEATS[base] * (2 - 0.5 ** dots);
 }
 
 /** 計算單一音符或休止事件換算成四分音符的拍數（含附點與連音比例）。 */

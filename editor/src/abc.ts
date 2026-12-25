@@ -1,6 +1,6 @@
 import { resolveLayout } from './styles';
 import { isMultiRest, measureColumns, restLength } from './multi-rest';
-import { STEPS, keyAlter, resolveClef } from './theory';
+import { STEPS, keyAlter, parseTempoBeat, resolveClef } from './theory';
 import type {
 	CanonicalPitch,
 	DurationValue,
@@ -139,17 +139,9 @@ export function formatAbcPitch(
 }
 
 function formatAbcTempo(tempo: { beat: string; bpm: number }): string {
-	const rawBeat = tempo.beat.trim();
-	let baseDur: DurationValue = '4';
-	let dots = 0;
-	if (rawBeat.endsWith('..')) dots = 2;
-	else if (rawBeat.endsWith('.')) dots = 1;
-	const stripped = rawBeat.replace(/\.+$/, '');
-	if (stripped in DURATION_EIGHTH_FRAC) {
-		baseDur = stripped as DurationValue;
-	}
+	const { base, dots } = parseTempoBeat(tempo.beat);
 	// 附點以分數表示，例如附點四分音符為 3/8
-	const unit = `${2 ** (dots + 1) - 1}/${Number(baseDur) * 2 ** dots}`;
+	const unit = `${2 ** (dots + 1) - 1}/${Number(base) * 2 ** dots}`;
 	const safeBpm = Number.isFinite(tempo.bpm) && tempo.bpm > 0 ? tempo.bpm : 100;
 	return `${unit}=${Math.max(20, Math.min(360, Math.round(safeBpm)))}`;
 }

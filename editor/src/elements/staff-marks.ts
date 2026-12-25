@@ -3,14 +3,21 @@ import type { NoteEvent } from '../types';
 import { DEFAULT_NOTE_SIZE } from '../styles';
 import { stackAbove, techniqueMetrics, textMarkWidth, type MarkBox } from './marks';
 
+/** 一個音符頭的左右緣與中心高度。 */
+export interface HeadBox {
+	left: number;
+	right: number;
+	y: number;
+}
+
 /** 音符在頁面上的範圍；高度以第一線為 0，Y 軸向下。 */
 export interface StaffNoteBox extends MarkBox {
 	/** 可以畫震音斜線的符桿區段；沒有符桿時為 `null`。 */
 	stem: { x: number; top: number; bottom: number } | null;
 	/** 各音符頭，由低音到高音；休止符為空陣列。 */
-	heads: ReadonlyArray<{ left: number; right: number; y: number }>;
+	heads: readonly HeadBox[];
 	/** 主音左側的倚音音符頭，每個倚音一組，由左到右；各組由低音到高音。 */
-	graces: ReadonlyArray<ReadonlyArray<{ left: number; right: number; y: number }>>;
+	graces: ReadonlyArray<readonly HeadBox[]>;
 }
 
 export interface StaffMarkInput {

@@ -138,7 +138,11 @@ function stripJianpuDirectives(abcText: string): string {
  *   後面的音會少算一段。
  */
 function normalizeLyricLines(abcText: string): string {
-	const lines = abcText.split('\n');
+	// 註解行會隔開相鄰的歌詞行，歌詞行尾的註解會吃掉補上的音節，因此先移除
+	const lines = abcText
+		.split('\n')
+		.filter((line) => !/^%(?!%)/.test(line))
+		.map((line) => (line.startsWith('w:') ? line.replace(/(?<!\\)%.*$/, '') : line));
 	/** 這幾段歌詞所屬音樂的音符數上限。 */
 	let noteLimit = 0;
 	return lines
@@ -253,7 +257,8 @@ function convertLyrics(rawLyrics: ParsedLyricItem[] | undefined): LyricEntry[] {
 		const item = rawLyrics[i]!;
 		const rawSyl = decodeLyricText(item.syllable ?? '');
 		if (!rawSyl) continue;
-		if (rawSyl === '_') {
+		// 還原前就是 `_` 才是延長線；歌詞文字中的底線寫成 `\u005f`
+		if (item.syllable?.trim() === '_') {
 			out.push({ verse: i + 1, text: '', syllabic: 'end', extend: true });
 			continue;
 		}

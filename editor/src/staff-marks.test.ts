@@ -149,6 +149,46 @@ describe('Ticket 11 五線譜的附屬記號', () => {
 		expect([count('accidentals.sharp'), count('accidentals.flat')]).toEqual([1, 1]);
 	});
 
+	it.each([
+		['升降記號', ['C#5', 'E#5', 'G#5']],
+		['二度', ['G5', 'A5']],
+		['同音級', ['C5', 'C#5']],
+	])('倚音和弦的%s不壓到前一個倚音，各音符頭不重疊', async (_, names) => {
+		const pitchOf = (name: string): NoteEvent['pitches'][number] => ({
+			step: name[0] as Step,
+			octave: Number(name.at(-1)),
+			alter: name.includes('#') ? 1 : 0,
+		});
+		const graceOf = (...list: string[]): NoteEvent =>
+			createNoteEvent({ type: 'note', pitches: list.map(pitchOf), duration: '16', grace: true });
+		const { drawStaffLine } = await loadStaffBuilder();
+		const drawn = drawStaffLine(
+			[
+				{
+					isBlank: false,
+					key: 0,
+					time: [4, 4],
+					clef: 'treble',
+					voices: [[graceOf('A5'), graceOf(...names), note('G')]],
+					signatureX: 0,
+					noteXs: [[100]],
+					barX: 130,
+				},
+			],
+			130,
+			false,
+		);
+		const [first, chord] = drawn.noteExtents[0]![0]!.graces;
+		const signs = [...drawn.content.matchAll(/data-name="accidentals\.sharp"[^>]*/g)];
+		expect(signs).toHaveLength(names.filter((name) => name.includes('#')).length);
+		const xs = [...drawn.content.matchAll(/<path[^>]*data-name="accidentals\.sharp"[^>]*>/g)].map(([tag]) =>
+			Number(/ d="M\s*(-?[\d.]+)/.exec(tag)![1]),
+		);
+		const left = Math.min(...chord!.map((head) => head.left), ...xs);
+		expect(left).toBeGreaterThan(first![0]!.right);
+		if (names.length === 2) expect(chord![0]!.right).toBeLessThanOrEqual(chord![1]!.left + 0.5);
+	});
+
 	it('曲中的速度變更標在譜線上方', async () => {
 		const project = staffProject([[[note('C')]], [[note('C', {}, 6)]]]);
 		project.global.measures[1]!.tempo = { beat: '4.', bpm: 63 };

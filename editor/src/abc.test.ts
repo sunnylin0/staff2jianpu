@@ -1040,7 +1040,7 @@ describe('ABC 歌詞的特殊文字與段號', () => {
 			m.voices[0]!.events.map((ev) => ev.lyrics.map((l) => `${l.verse}:${l.text}`).join(' ')),
 		);
 
-	it.each(['a*b', 'two words', 'a-b', 'a_b', 'a~b', 'a|b', '50%', 'a\\b', '你&我', '*', '-'])(
+	it.each(['a*b', 'two words', 'a-b', 'a_b', 'a~b', 'a|b', '50%', 'a\\b', '你&我', '*', '-', '_'])(
 		'歌詞「%s」匯出再匯回不變',
 		async (text) => {
 			const project = await load('C D E F |]');
@@ -1065,6 +1065,8 @@ describe('ABC 歌詞的特殊文字與段號', () => {
 			['1:a 2:k', '2:l', '2:m', '2:n', '1:b 2:o', '2:p', '2:q', '2:r', '1:y', '1:z'],
 		],
 		['中間有休止', 'C z E F |]\nw: a\nw: k l m', ['1:a 2:k', '', '2:l', '2:m']],
+		['行尾有註解', 'C D E F |]\nw: a b % c\nw: k l m n', ['1:a 2:k', '1:b 2:l', '2:m', '2:n']],
+		['兩段之間有註解', 'C D E F |]\nw: a b\n% abc\nw: k l m n', ['1:a 2:k', '1:b 2:l', '2:m', '2:n']],
 	])('%s', async (_, body, expected) => {
 		expect(lyrics(await load(body))).toEqual(expected);
 	});

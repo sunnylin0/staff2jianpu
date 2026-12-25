@@ -2429,7 +2429,7 @@ function renderChangeMarks(
 	const { slot, part, partIndex, measureX0, barTop, st, lyCfg, isLineStart, lineIdx, selected, els } = ctx;
 	const label = slot.keyChangeLabel;
 	// 每頁第一小節的速度已標示在頁首
-	const tempo = isLineStart && lineIdx === 0 ? null : slot.tempoChange;
+	const tempo = lyCfg.showHeader && isLineStart && lineIdx === 0 ? null : slot.tempoChange;
 	if (!label && !tempo) return;
 	let x = measureX0 + 2;
 	if (isLineStart && lyCfg.measureNoPosition === 'lineStart') {

@@ -730,4 +730,11 @@ describe('MusicXML 跳房的編號與數小節休止', () => {
 		const parts = projectToMusicXml(project).match(/<part id[\s\S]*?<\/part>/g)!;
 		expect(parts.map((part) => endings(part).slice(-2))).toEqual([last, last]);
 	});
+
+	it('各分部的休止前後交錯時，結束標記不落在任何休止中間', async () => {
+		const project = await load(
+			'%%score 1 2\nV:1\nV:2\n[V:1] C |[1 Z3 | D | E | F |\n[V:2] C |[1 D | Z4 | E |',
+		);
+		expect(endings(projectToMusicXml(project)).slice(0, 2)).toEqual(['2 start "1"', '6 discontinue "1"']);
+	});
 });

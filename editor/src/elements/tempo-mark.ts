@@ -1,6 +1,7 @@
 /** 速度標示：拍子單位的音符、等號與每分鐘拍數。 */
-import { DURATION_QUARTER_BEATS } from '../theory';
+import { parseTempoBeat } from '../theory';
 import type { GlobalMeasure } from '../types';
+import { escapeXml } from '../xml';
 import { estimateTextWidth } from './text-metrics';
 
 type Tempo = NonNullable<GlobalMeasure['tempo']>;
@@ -10,12 +11,6 @@ const NOTE_CHARS: Record<string, string> = { '4': '♩', '8': '♪' };
 
 /** 圖形音符的寬度，相對於字級。 */
 const GLYPH_WIDTH = 0.62;
-
-/** 拆出拍子單位的時值與附點；無法辨識時當作四分音符。 */
-function parseBeat(beat: string): { base: string; dots: string } {
-	const [, name = '', dots = ''] = /^([^.]*)(\.{0,2})/.exec(beat.trim())!;
-	return { base: name in DURATION_QUARTER_BEATS ? name : '4', dots };
-}
 
 /** 以圖形繪製一個音符，基線與文字相同。 */
 function noteGlyph(base: string, x: number, y: number, size: number, color: string): string {
@@ -36,8 +31,8 @@ function noteGlyph(base: string, x: number, y: number, size: number, color: stri
 
 /** 拆成音符字元與其餘文字；沒有對應字元時 `char` 為空字串。 */
 function tempoParts(tempo: Tempo): { base: string; char: string; rest: string } {
-	const { base, dots } = parseBeat(tempo.beat);
-	return { base, char: NOTE_CHARS[base] ?? '', rest: `${dots} = ${tempo.bpm}` };
+	const { base, dots } = parseTempoBeat(tempo.beat);
+	return { base, char: NOTE_CHARS[base] ?? '', rest: `${'.'.repeat(dots)} = ${tempo.bpm}` };
 }
 
 /** 估計速度標示的寬度。 */
@@ -61,7 +56,7 @@ export function renderTempoMark(
 ): string {
 	const { base, char, rest } = tempoParts(tempo);
 	const text = (left: number, content: string): string =>
-		`<text x="${left.toFixed(1)}" y="${Number(y.toFixed(1))}" ${textAttrs}>${content}</text>`;
+		`<text x="${left.toFixed(1)}" y="${Number(y.toFixed(1))}" ${textAttrs}>${escapeXml(content)}</text>`;
 	if (char) return text(x, char + rest);
 	return `<g class="tempo-note" data-beat="${base}">${noteGlyph(base, x, y, size, color)}</g>${text(x + GLYPH_WIDTH * size, rest)}`;
 }
