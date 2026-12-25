@@ -282,12 +282,11 @@ async function main() {
 	const tempDir = mkdtempSync(path.join(os.tmpdir(), 'jianpu-e2e-'));
 	let cleanupBrowser = () => {};
 	const probeDir = path.join(tempDir, 'staff-probe');
-	const probeBuild = buildStaffProbe(probeDir).then(
-		() => null,
-		(err) => err,
-	);
 
 	try {
+		// 打包會占住主執行緒，使同一程序內的靜態伺服器無法回應，須在開啟瀏覽器前完成
+		await buildStaffProbe(probeDir);
+
 		const { client, cleanup } = await launchBrowserAndConnect(browserExe, url);
 		cleanupBrowser = cleanup;
 
@@ -1333,8 +1332,6 @@ async function main() {
 		}
 
 		// 6. 驗證五線譜轉接模組（abcjs 內部模組）的打包與定位
-		const probeBuildError = await probeBuild;
-		if (probeBuildError) throw probeBuildError;
 		const staffMaxError = await verifyStaffProbe(client, probeDir);
 
 		const exceptions = client.events.filter((e) => e.method === 'Runtime.exceptionThrown');
@@ -1348,7 +1345,6 @@ async function main() {
 	} finally {
 		cleanupBrowser();
 		server.close();
-		await probeBuild;
 		rmSync(tempDir, { recursive: true, force: true });
 	}
 }
