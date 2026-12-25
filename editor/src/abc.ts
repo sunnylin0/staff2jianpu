@@ -77,8 +77,14 @@ function sanitizeAbcQuoteText(text: string): string {
 	return text.replace(/["\\\r\n]/g, ' ').trim();
 }
 
+/**
+ * 把歌詞文字寫成 ABC 的一個音節。
+ *
+ * 在歌詞行有特殊意義的字元改用 ABC 標準的 `\uXXXX` 寫法，才不會被當成分隔或略過。
+ */
 function sanitizeAbcLyricWord(text: string): string {
 	return text
+		.replace(/[\\*_~|%&-]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
 		.replace(/[\r\n]+/g, ' ')
 		.trim()
 		.replace(/\s+/g, '~');

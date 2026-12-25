@@ -137,7 +137,7 @@
 
 | 項目 | 專案檔 `.json` | ABC 寫法 | MusicXML 寫法 | Encore `.enc` | 備註 |
 |---|---|---|---|---|---|
-| 歌詞 | `"lyrics":[{"verse":1,"text":"一","syllabic":"single"}]` | `w: 一 二`（沒字的音寫 `*`）出✓ 入✓ | `<lyric number="1"><text>一</text></lyric>` 出✓ 入✓ | `0x60` 事件，UTF-16 文字 入✓ | |
+| 歌詞 | `"lyrics":[{"verse":1,"text":"一","syllabic":"single"}]` | `w: 一 二`（沒字的音寫 `*`）出✓ 入✓ | `<lyric number="1"><text>一</text></lyric>` 出✓ 入✓ | `0x60` 事件，UTF-16 文字 入✓ | ABC 歌詞文字中的 `* _ ~ - \\| % & \\\\` 寫成標準的 `\\uXXXX`；不支援這種寫法的軟體會直接顯示代碼 |
 | 多段歌詞 | `"verse":2`、`3` | 每段一行 `w:` 出✓ 入✓ | `<lyric number="2">` 出✓ 入✓ | 同一音符上依序排第 1、2…段 入✓ | ABC 依 `w:` 的順序決定段號，缺少的前幾段輸出一行 `*` |
 | 分音節 | `"syllabic":"begin"`／`"end"` | `hel- lo` 出✓ 入✓ | `<syllabic>begin</syllabic>` 出✓ 入✓ | 詞尾 `-` 視為 `begin` 入✓，但 `-` 會留在文字裡 | |
 | 一個音含空白的詞 | `"text":"two words"` | `two~words` 出✓ 入✓ | `<text>two words</text>` 出✓ 入✓ | 照原文字讀入 入✓ | |

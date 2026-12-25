@@ -1031,3 +1031,41 @@ describe('ABC 倚音和弦', () => {
 		expect(beatIssues(back)).toEqual([]);
 	});
 });
+
+describe('ABC 歌詞的特殊文字與段號', () => {
+	const load = (body: string): Promise<JianpuProject> =>
+		abcToProject(`X:1\nT:t\nM:4/4\nL:1/4\nK:C\n${body}\n`);
+	const lyrics = (project: JianpuProject): string[] =>
+		project.parts[0]!.measures.flatMap((m) =>
+			m.voices[0]!.events.map((ev) => ev.lyrics.map((l) => `${l.verse}:${l.text}`).join(' ')),
+		);
+
+	it.each(['a*b', 'two words', 'a-b', 'a_b', 'a~b', 'a|b', '50%', 'a\\b', '你&我', '*', '-'])(
+		'歌詞「%s」匯出再匯回不變',
+		async (text) => {
+			const project = await load('C D E F |]');
+			project.parts[0]!.measures[0]!.voices[0]!.events.forEach((ev, i) => {
+				ev.lyrics = [{ verse: 1, text: i === 0 ? text : `x${i}`, syllabic: 'single', extend: false }];
+			});
+			expect(lyrics(await abcToProject(projectToFullAbc(project)))).toEqual([
+				`1:${text}`,
+				'1:x1',
+				'1:x2',
+				'1:x3',
+			]);
+		},
+	);
+
+	it.each([
+		['第 1 段比音符短', 'C D E F |]\nw: a b\nw: k l m n', ['1:a 2:k', '1:b 2:l', '2:m', '2:n']],
+		['三段長短不一', 'C D E F |]\nw: a\nw: k l\nw: p q r s', ['1:a 2:k 3:p', '2:l 3:q', '3:r', '3:s']],
+		[
+			'以小節線對齊並跨多行',
+			'C D E F | G A B c |\nw: a | b\nw: k l m n o p q r\nC D |]\nw: y z',
+			['1:a 2:k', '2:l', '2:m', '2:n', '1:b 2:o', '2:p', '2:q', '2:r', '1:y', '1:z'],
+		],
+		['中間有休止', 'C z E F |]\nw: a\nw: k l m', ['1:a 2:k', '', '2:l', '2:m']],
+	])('%s', async (_, body, expected) => {
+		expect(lyrics(await load(body))).toEqual(expected);
+	});
+});

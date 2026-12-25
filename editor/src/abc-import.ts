@@ -130,13 +130,29 @@ function stripJianpuDirectives(abcText: string): string {
 }
 
 /**
- * 把歌詞行的 `*` 與延長線 `_` 換成空白音節 `~`。
+ * 整理歌詞行，讓 abcjs 把每段歌詞對到正確的音與段號。
  *
- * 三者都占一個音符，但 abcjs 遇到前兩者時連休止符也算一格，會使後面的歌詞往前移。
- * 延長線目前不匯入，因此換掉不會遺失內容。
+ * - `*` 與延長線 `_` 換成空白音節 `~`：三者都占一個音符，但 abcjs 遇到前兩者時連休止符
+ *   也算一格，會使後面的歌詞往前移。延長線目前不匯入，因此換掉不會遺失內容。
+ * - 後面還有下一段時補足空白音節：abcjs 依各音已有幾個音節決定段號，前一段比音符短時，
+ *   後面的音會少算一段。
  */
-function normalizeLyricSkips(abcText: string): string {
-	return abcText.replace(/^w:.*$/gm, (line) => line.replace(/(?<!\\)[*_]/g, ' ~ '));
+function normalizeLyricLines(abcText: string): string {
+	const lines = abcText.split('\n');
+	/** 這幾段歌詞所屬音樂的音符數上限。 */
+	let noteLimit = 0;
+	return lines
+		.map((line, i) => {
+			if (!line.startsWith('w:')) {
+				const letters = line.match(/[A-Ga-g]/g)?.length ?? 0;
+				noteLimit = lines[i - 1]?.startsWith('w:') ? letters : noteLimit + letters;
+				return line;
+			}
+			const lyric = line.replace(/(?<!\\)[*_]/g, ' ~ ');
+			const continues = lyric.trimEnd().endsWith('\\');
+			return lines[i + 1]?.startsWith('w:') && !continues ? lyric + ' ~'.repeat(noteLimit) : lyric;
+		})
+		.join('\n');
 }
 
 /** 以空白取代註解與引號內的文字，保持其他文字的位置不變。 */
@@ -222,12 +238,20 @@ function convertChordName(chords: ParsedElem['chord']): string | undefined {
 	return normalizeChordName((chord?.name ?? '').split('\n')[0]!) ?? undefined;
 }
 
+/** 還原歌詞文字：`~` 與 abcjs 換成的不斷行空白都是空白，`\uXXXX` 為指定的字元。 */
+function decodeLyricText(syllable: string): string {
+	return syllable
+		.replace(/[~\u00a0]/g, ' ')
+		.trim()
+		.replace(/\\u([0-9a-f]{4})/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)));
+}
+
 function convertLyrics(rawLyrics: ParsedLyricItem[] | undefined): LyricEntry[] {
 	if (!rawLyrics || rawLyrics.length === 0) return [];
 	const out: LyricEntry[] = [];
 	for (let i = 0; i < rawLyrics.length; i++) {
 		const item = rawLyrics[i]!;
-		const rawSyl = (item.syllable ?? '').replace(/~/g, ' ').trim();
+		const rawSyl = decodeLyricText(item.syllable ?? '');
 		if (!rawSyl) continue;
 		if (rawSyl === '_') {
 			out.push({ verse: i + 1, text: '', syllabic: 'end', extend: true });
@@ -662,7 +686,7 @@ function collectStaves(tune: ParsedTune, abcText: string): StaffBucket[] {
  * 匯入前會自動略過 `%%jianpu` 等顯示指令，並還原原譜音高、多聲部／多分部結構與歌詞。
  */
 export async function abcToProject(abcText: string, sourceName = 'import.abc'): Promise<JianpuProject> {
-	const cleaned = normalizeLyricSkips(stripJianpuDirectives(abcText));
+	const cleaned = normalizeLyricLines(stripJianpuDirectives(abcText));
 	const abcjs = await importAbcjs();
 	const tunes = abcjs.parseOnly(cleaned) as unknown as ParsedTune[];
 	const tune = tunes[0];
