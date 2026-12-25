@@ -92,16 +92,27 @@ export function durationToAbcSuffix(duration: DurationValue, dots: number): stri
 	return ratioToAbcLength(baseNum * dotNum, baseDen * dotDen);
 }
 
+/**
+ * 輸出一個音的 ABC 寫法，必要時加上升降或還原記號。
+ *
+ * 臨時記號只適用同八度，畫五線譜與本編輯器的匯入都依此規則。ABC 標準則預設適用所有八度，
+ * 因此匯出檔案時以 `acrossOctaves` 指定兩種讀法都要正確，只要有一種會讀錯就寫出記號。
+ *
+ * @param measureAlters 小節內目前的升降：`C4` 記同八度，`C` 記所有八度
+ */
 export function formatAbcPitch(
 	pitch: CanonicalPitch,
 	measureAlters: Map<string, number>,
 	keyAlters: number[],
+	acrossOctaves = false,
 ): string {
 	const letterIdx = STEPS.indexOf(pitch.step);
 	const alterKey = `${pitch.step}${pitch.octave}`;
-	const currentAlter = measureAlters.get(alterKey) ?? keyAlters[letterIdx] ?? 0;
+	const keyAlterOfStep = keyAlters[letterIdx] ?? 0;
+	const sameOctaveAlter = measureAlters.get(alterKey) ?? keyAlterOfStep;
+	const anyOctaveAlter = measureAlters.get(pitch.step) ?? keyAlterOfStep;
 	let acc = '';
-	if (pitch.alter !== currentAlter) {
+	if (pitch.alter !== sameOctaveAlter || (acrossOctaves && pitch.alter !== anyOctaveAlter)) {
 		acc =
 			pitch.alter === 2
 				? '^^'
@@ -113,6 +124,7 @@ export function formatAbcPitch(
 							? '_'
 							: '__';
 		measureAlters.set(alterKey, pitch.alter);
+		measureAlters.set(pitch.step, pitch.alter);
 	}
 	if (pitch.octave >= 5) {
 		return `${acc}${pitch.step.toLowerCase()}${"'".repeat(pitch.octave - 5)}`;
@@ -187,9 +199,9 @@ function formatEventToken(ev: NoteEvent, measureAlters: Map<string, number>, key
 	}
 	const tie = ev.tieStart ? '-' : '';
 	if (ev.pitches.length === 1) {
-		return `${decPrefix}${formatAbcPitch(ev.pitches[0]!, measureAlters, keyAlters)}${durSuffix}${tie}`;
+		return `${decPrefix}${formatAbcPitch(ev.pitches[0]!, measureAlters, keyAlters, true)}${durSuffix}${tie}`;
 	}
-	const chordNotes = ev.pitches.map((p) => formatAbcPitch(p, measureAlters, keyAlters)).join('');
+	const chordNotes = ev.pitches.map((p) => formatAbcPitch(p, measureAlters, keyAlters, true)).join('');
 	return `${decPrefix}[${chordNotes}]${durSuffix}${tie}`;
 }
 
@@ -297,7 +309,7 @@ function emitMeasureEvents(
 			let graceBody = '';
 			while (idx < events.length && events[idx]!.grace) {
 				for (const p of events[idx]!.pitches) {
-					graceBody += formatAbcPitch(p, measureAlters, keyAlters);
+					graceBody += formatAbcPitch(p, measureAlters, keyAlters, true);
 				}
 				idx += 1;
 			}

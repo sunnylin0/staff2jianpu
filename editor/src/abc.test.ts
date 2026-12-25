@@ -937,3 +937,31 @@ describe('ABC 歌詞段號：匯出再匯回', () => {
 		expect(words(await loadAbc('K:C\nC D E F |]\nw: **三 四'))).toBe('. . 1三 1四');
 	});
 });
+
+describe('ABC 同小節不同八度的升降記號', () => {
+	const pitches = (project: JianpuProject): string =>
+		project.parts[0]!.measures.map((m) =>
+			m.voices[0]!.events.map((ev) =>
+				ev.pitches.map((p) => `${p.step}${p.octave}:${p.alter}`).join('+'),
+			).join(' '),
+		).join(' | ');
+
+	// 匯入時臨時記號只適用同八度，因此輸入可以省略其他八度的記號
+	it.each([
+		['升記號後接高八度的本位音', 'K:C\n^C c z2 |]', '^C2 =c2 z4 |]'],
+		['高八度在前', 'K:C\n^c C z2 |]', '^c2 =C2 z4 |]'],
+		['來回交替', 'K:C\n^C c C c |]', '^C2 =c2 ^C2 =c2 |]'],
+		['還原記號後接調號內的升音', 'K:G\n=F f z2 |]', '=F2 ^f2 z4 |]'],
+		['同時發聲的和弦', 'K:C\n[^Cc]4 |]', '[^C=c]8 |]'],
+		['倚音影響後面的音', 'K:C\n{^c}C4 |]', '{^c} =C8 |]'],
+		['跨小節後重新計算', 'K:C\n^C4 | c4 |]', '^C8 | c8 |]'],
+		['升降相同的八度', 'K:C\n^C ^c C c |]', '^C2 ^c2 C2 c2 |]'],
+		['不同音名', 'K:C\n^C d ^F g |]', '^C2 d2 ^F2 g2 |]'],
+		['調號內的音', 'K:G\nF f F f |]', 'F2 f2 F2 f2 |]'],
+	])('%s', async (_, body, expected) => {
+		const project = await loadAbc(body);
+		const abc = projectToFullAbc(project);
+		expect(abc.split('\n').at(-1)!.replace('[V:P1] ', '')).toBe(expected);
+		expect(pitches(await abcToProject(abc))).toBe(pitches(project));
+	});
+});
