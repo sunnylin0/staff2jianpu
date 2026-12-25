@@ -12,7 +12,7 @@
 
 完整說明見[格式對照表](../docs/format-support.md)的「已知問題」。2026-12-26 已全部實測重現，並拆成 9 張 ticket，互不阻擋，建議照編號做；驗收條件以 ticket 為準。
 
-- [ ] [01](../.scratch/abc-musicxml-round-trip-fixes/issues/01-abc-staccato-and-dotted-tempo.md)：ABC 斷奏與附點速度改用標準寫法。
+- [x] [01](../.scratch/abc-musicxml-round-trip-fixes/issues/01-abc-staccato-and-dotted-tempo.md)：ABC 斷奏與附點速度改用標準寫法。
 - [ ] [02](../.scratch/abc-musicxml-round-trip-fixes/issues/02-abc-whole-measure-rest-import.md)：ABC 的 `Z` 與 `X` 休止正確匯入。
 - [ ] [03](../.scratch/abc-musicxml-round-trip-fixes/issues/03-abc-double-bar-before-repeat.md)：ABC 雙小節線後接左反覆時保留雙小節線。
 - [ ] [04](../.scratch/abc-musicxml-round-trip-fixes/issues/04-abc-second-verse-only-lyrics.md)：ABC 只有第 2 段歌詞時保留段號。

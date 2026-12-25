@@ -130,16 +130,8 @@ function formatAbcTempo(tempo: { beat: string; bpm: number }): string {
 	if (stripped in DURATION_EIGHTH_FRAC) {
 		baseDur = stripped as DurationValue;
 	}
-	const unitMap: Record<DurationValue, string> = {
-		'1': '1/1',
-		'2': '1/2',
-		'4': '1/4',
-		'8': '1/8',
-		'16': '1/16',
-		'32': '1/32',
-		'64': '1/64',
-	};
-	const unit = dots > 0 ? `1/${baseDur}${'.'.repeat(dots)}` : unitMap[baseDur];
+	// 附點以分數表示，例如附點四分音符為 3/8
+	const unit = `${2 ** (dots + 1) - 1}/${Number(baseDur) * 2 ** dots}`;
 	const safeBpm = Number.isFinite(tempo.bpm) && tempo.bpm > 0 ? tempo.bpm : 100;
 	return `${unit}=${Math.max(20, Math.min(360, Math.round(safeBpm)))}`;
 }
@@ -181,7 +173,7 @@ const ABC_ARTICULATION_DECORATIONS: ReadonlyArray<[string, string]> = [
 	['marcato', '!marcato!'],
 	['accent', '!accent!'],
 	['tenuto', '!tenuto!'],
-	['staccato', '!staccato!'],
+	['staccato', '.'],
 	['fermata', '!fermata!'],
 ];
 

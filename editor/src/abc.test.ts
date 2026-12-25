@@ -556,3 +556,55 @@ describe('Ticket 08 — ABC 雙向匯出與匯入 (Seam 1)', () => {
 		expect(roundTripped.parts[0]!.measures[1]!.voices[0]!.events[2]!.articulations).toEqual(['fermata']);
 	});
 });
+
+describe('ABC 標準寫法：匯出再匯回', () => {
+	const load = (body: string): Promise<JianpuProject> =>
+		abcToProject(`X:1\nT:t\nM:4/4\nL:1/8\nQ:1/4=100\nK:C\n${body}\n`);
+	const warnings = (abc: string): unknown => abcjs.parseOnly(abc)[0]!.warnings ?? [];
+	const articulations = (project: JianpuProject): string[][] =>
+		project.parts[0]!.measures.flatMap((m) => m.voices[0]!.events.map((ev) => ev.articulations));
+
+	it('斷奏寫成 .C，與其他記號、和弦、連結線、圓滑線、三連音並用時都保留', async () => {
+		const project = await load('C2 [CEG]2 C2- C2 | (C2 D2) (3CDE z2 |]');
+		const [first, second] = project.parts[0]!.measures.map((m) => m.voices[0]!.events);
+		first![0]!.articulations = ['staccato'];
+		first![1]!.articulations = ['staccato', 'accent'];
+		first![2]!.articulations = ['tenuto', 'staccato', 'fermata'];
+		second![0]!.articulations = ['staccato'];
+		for (const ev of second!.slice(2, 5)) ev.articulations = ['staccato'];
+
+		const abc = projectToFullAbc(project);
+		expect(abc).toContain('.C2 ');
+		expect(abc).not.toContain('!staccato!');
+		expect(warnings(abc)).toEqual([]);
+		const back = await abcToProject(abc);
+		expect(articulations(back).map((a) => [...a].sort())).toEqual(
+			articulations(project).map((a) => [...a].sort()),
+		);
+		expect(projectToFullAbc(back)).toBe(abc);
+	});
+
+	it.each([
+		['4', '1/4'],
+		['4.', '3/8'],
+		['2.', '3/4'],
+		['8.', '3/16'],
+		['1.', '3/2'],
+		['4..', '7/16'],
+		['8', '1/8'],
+	])('拍位 %s 的速度寫成 Q:%s=72，曲首與曲中都保留', async (beat, unit) => {
+		const project = await load('C8 | C8 |]');
+		project.global.measures[0]!.tempo = { beat, bpm: 72 };
+		project.global.measures[1]!.tempo = { beat, bpm: 90 };
+
+		const abc = projectToFullAbc(project);
+		expect(abc).toContain(`\nQ:${unit}=72\n`);
+		expect(abc).toContain(`[Q:${unit}=90]`);
+		expect(warnings(abc)).toEqual([]);
+		const back = await abcToProject(abc);
+		expect(back.global.measures.map((m) => m.tempo)).toEqual([
+			{ beat, bpm: 72 },
+			{ beat, bpm: 90 },
+		]);
+	});
+});
