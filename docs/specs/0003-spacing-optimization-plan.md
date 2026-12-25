@@ -1,6 +1,6 @@
 # 五線譜分部與拍點對齊方案
 
-> 狀態：設計已定案，尚未實作。
+> 狀態：已完成。以下保留規劃時的內容，「現有」、「目前」指動工前的程式。
 > 相關文件：[三專案比較](../arch/notation-spacing-comparison.md)、[ADR-0006](../adr/0006-abcjs-layout-with-own-beat-positions.md)、[詞彙表](../../GLOSSARY.md)。
 
 ## 白話摘要

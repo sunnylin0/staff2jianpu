@@ -36,7 +36,7 @@ ticket 01–11 見 `.scratch/abc-musicxml-round-trip-fixes/issues/`，各格式�
 - [ ] 在瀏覽器確認合併不同長度分部時的說明文字，以及合併後按 `Ctrl+Z` 還原。
 - [ ] 總譜的「取消手動換頁」只作用在點選的分部。
 - [ ] `pnpm run check` 的 600 dpi 輸出測試在這台電腦可能逾時。
-- [ ] 文件過時：ADR-0006 仍寫「尚未實作」；ADR-0002、0003 仍提到已移除的「五線譜檢視」；`設計規格.md` 的速度範例寫 `"beat": "quarter"`，程式用的是 `"4"`。
+- [x] 文件過時：ADR-0006 仍寫「尚未實作」；ADR-0002、0003 仍提到已移除的「五線譜檢視」；`設計規格.md` 的速度範例寫 `"beat": "quarter"`，程式用的是 `"4"`。
 
 ### D. 跳房、歌詞、播放與譜面的小問題（已完成）
 
@@ -84,7 +84,7 @@ ticket 沒寫的線索：
 - [x] [13](../.scratch/branch-review-fixes/issues/13-deduplicate-small-helpers.md)：合併重複的小段程式並釐清命名。
 - [x] [14](../.scratch/branch-review-fixes/issues/14-shared-mark-sizes-and-arc-kind.md)：記號尺寸與連結線種類只定義一次。
 - [x] [15](../.scratch/branch-review-fixes/issues/15-split-workspace.md)：拆分編輯器狀態管理。
-- [ ] [16](../.scratch/branch-review-fixes/issues/16-outdated-documents.md)：更新過時的文件。
+- [x] [16](../.scratch/branch-review-fixes/issues/16-outdated-documents.md)：更新過時的文件。
 
 ## 1. 先讀這些
 
