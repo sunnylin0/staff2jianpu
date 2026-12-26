@@ -1163,3 +1163,51 @@ describe('ABC 換行依換行模式與換行標記', () => {
 		expect(linesOf(projectToFullAbc(project))).toEqual([2, 2]);
 	});
 });
+
+describe('分部子名稱 sname', () => {
+	it('匯出時寫在分部第一個聲部，與 name 同一行', async () => {
+		const project = await loadAbc('K:C\nV:1 name="笛子"\nV:2 name="二胡"\n[V:1] C4 |]\n[V:2] D4 |]');
+		project.parts[0]!.subName = '笛';
+		project.parts[1]!.subName = '胡';
+		const abc = projectToFullAbc(project);
+		expect(abc).toMatch(/V:\w+ clef=\w+ name="笛子" sname="笛"/);
+		expect(abc).toMatch(/V:\w+ clef=\w+ name="二胡" sname="胡"/);
+	});
+
+	it('子名稱留空時不寫 sname', async () => {
+		const project = await loadAbc('K:C\nV:1 name="笛子"\n[V:1] C4 |]');
+		expect(projectToFullAbc(project)).not.toContain('sname');
+	});
+
+	it('匯出再匯入後子名稱與名稱都保留', async () => {
+		const project = await loadAbc(
+			'K:C\nV:1 name="笛子" sname="笛"\nV:2 name="二胡"\n[V:1] C4 |]\n[V:2] D4 |]',
+		);
+		const back = await abcToProject(projectToFullAbc(project));
+		expect(back.parts.map((part) => part.name)).toEqual(['笛子', '二胡']);
+		expect(back.parts.map((part) => part.subName)).toEqual(['笛', undefined]);
+	});
+
+	it('既有的 ABC（沒有 sname）匯入後沒有子名稱', async () => {
+		const project = await loadAbc('K:C\nV:1 name="A"\n[V:1] C4 |]');
+		expect(project.parts[0]!.subName).toBeUndefined();
+	});
+});
+
+describe('分部子名稱 sname 的邊界', () => {
+	it('子名稱只有空白時不寫 sname', async () => {
+		const project = await loadAbc('K:C\nV:1 name="笛子"\n[V:1] C4 |]');
+		project.parts[0]!.subName = '   ';
+		expect(projectToFullAbc(project)).not.toContain('sname');
+	});
+
+	it('手寫的 sname 匯入後存入子名稱', async () => {
+		const project = await loadAbc('K:C\nV:1 name="笛子" sname="笛"\n[V:1] C4 |]');
+		expect(project.parts[0]!.subName).toBe('笛');
+	});
+
+	it('註解中的 sname 不計入子名稱', async () => {
+		const project = await loadAbc('K:C\nV:1 name="笛子" % sname="x"\n[V:1] C4 |]');
+		expect(project.parts[0]!.subName).toBeUndefined();
+	});
+});

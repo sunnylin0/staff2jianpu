@@ -578,9 +578,29 @@ function locateVoices(abcText: string): VoiceLocator {
 	};
 }
 
+/**
+ * 讀取第一首曲子 `V:` 行上的 `sname="..."`（分部子名稱），以 `V:` 的 id 為鍵；只取第一次出現的值。
+ */
+function readSubNames(abcText: string): Map<string, string> {
+	const names = new Map<string, string>();
+	const firstX = abcText.search(/^X:/m);
+	const nextTune = abcText.indexOf('\nX:', Math.max(0, firstX));
+	for (const line of abcText.slice(0, nextTune < 0 ? undefined : nextTune).split('\n')) {
+		// 只去掉引號外的 `%` 註解，引號內的 sname 值保留
+		const code = line.replace(/("[^"]*")|%.*$/g, (_, quoted: string | undefined) => quoted ?? '');
+		const m = /^\s*V:\s*(\S+)(.*)$/.exec(code);
+		if (!m) continue;
+		const subName = /\ssname="([^"]*)"/.exec(m[2]!)?.[1];
+		if (subName !== undefined && !names.has(m[1]!)) names.set(m[1]!, subName.trim());
+	}
+	return names;
+}
+
 /** 一行譜表在整首曲子的內容。 */
 interface StaffBucket {
 	name: string;
+	/** 分部子名稱（`sname`）；原文沒有時為 `undefined`。 */
+	subName?: string;
 	/** 譜表的第一個 `V:`，用來排列分部的先後。 */
 	firstVoice: string;
 	clef: string;
@@ -601,6 +621,7 @@ function collectStaves(tune: ParsedTune, abcText: string): StaffBucket[] {
 		const music = elems.find((el) => el.el_type === 'note' || el.el_type === 'bar');
 		return music?.startChar === undefined ? undefined : voiceAt(music.startChar);
 	};
+	const subNames = readSubNames(abcText);
 	const staffLines = (tune.lines ?? []).map((line) =>
 		(line.staff ?? []).map((staff) => ({
 			staff,
@@ -627,6 +648,7 @@ function collectStaves(tune: ParsedTune, abcText: string): StaffBucket[] {
 		if (!bucket) {
 			bucket = {
 				name: (staff.title?.[0] ?? '').trim(),
+				subName: subNames.get(ids[0]!),
 				firstVoice: ids[0]!,
 				clef: staff.clef?.type ?? 'treble',
 				brace: staff.brace,
@@ -727,13 +749,15 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 	const parts: Part[] = partsTimelines.map((pt, pIdx) => {
 		const measures = mergeVoices(pt.voices, globalMeasures);
 		const clef = abcClefToClef(pt.bucket.clef);
-		return createPart({
+		const part = createPart({
 			id: `part-${pIdx + 1}`,
 			name: pt.bucket.name || `Part ${pIdx + 1}`,
 			octaveBase: clef === 'bass' ? 'C3' : 'C4',
 			clef,
 			measures,
 		});
+		if (pt.bucket.subName) part.subName = pt.bucket.subName;
+		return part;
 	});
 
 	refineHyphenatedLyrics(parts);

@@ -521,9 +521,12 @@ export function projectToFullAbc(project: JianpuProject, options?: AbcExportOpti
 	headerLines.push(`K:${abcKeyName(initKey)}`);
 	for (const plan of partPlans) {
 		const partTitle = sanitizeAbcQuoteText(plan.part.name);
+		// 子名稱（sname）與名稱同樣只寫在分部的第一個聲部
+		const partSubTitle = sanitizeAbcQuoteText(plan.part.subName ?? '');
 		for (let vIdx = 0; vIdx < plan.voiceIds.length; vIdx++) {
 			const nameAttr = vIdx === 0 && partTitle ? ` name="${partTitle}"` : '';
-			headerLines.push(`V:${plan.voiceIds[vIdx]!} clef=${plan.clef}${nameAttr}`);
+			const subNameAttr = vIdx === 0 && partSubTitle ? ` sname="${partSubTitle}"` : '';
+			headerLines.push(`V:${plan.voiceIds[vIdx]!} clef=${plan.clef}${nameAttr}${subNameAttr}`);
 		}
 	}
 
