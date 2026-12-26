@@ -60,6 +60,8 @@ export function sliceProjectForParts(project: JianpuProject, partIndices: number
 		global: structuredClone(project.global),
 		parts: selectedParts,
 		texts: filteredTexts,
+		// 插入文字格的格名與預設文字需隨匯出的專案一起保留
+		...(project.textSlots ? { textSlots: structuredClone(project.textSlots) } : {}),
 		styles: structuredClone(project.styles ?? {}),
 		layout: structuredClone(project.layout),
 	};

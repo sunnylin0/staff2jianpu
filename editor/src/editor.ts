@@ -1306,6 +1306,8 @@ export interface AnchoredTextOptions {
 	x?: number;
 	y?: number;
 	size?: number | null;
+	/** 文字的樣式類別；預設為 `inserted`，插入文字格用 `inserted1`～`inserted5`。 */
+	className?: string;
 }
 
 /** 新增一筆小節錨定或頁面錨定插入文字。 */
@@ -1326,7 +1328,7 @@ export function insertAnchoredTextCommand(
 			dx: options.dx ?? 0,
 			dy: options.dy ?? -16,
 			text: trimmed,
-			class: 'inserted',
+			class: options.className ?? 'inserted',
 			size: options.size ?? null,
 		});
 		return true;
@@ -1337,7 +1339,7 @@ export function insertAnchoredTextCommand(
 		x: Math.max(0.02, Math.min(0.98, options.x ?? 0.5)),
 		y: Math.max(0.02, Math.min(0.98, options.y ?? 0.9)),
 		text: trimmed,
-		class: 'inserted',
+		class: options.className ?? 'inserted',
 		size: options.size ?? null,
 	});
 	return true;

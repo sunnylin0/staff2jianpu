@@ -1,5 +1,6 @@
 import { formatChordName } from './chord-name';
 import { scoreRowLabel } from './part-name';
+import { insertedStyleKey } from './text-slots';
 import type { EditorSelection } from './editor';
 import {
 	GRACE_SIZE_RATIO,
@@ -2181,7 +2182,7 @@ function renderMeasureAnnotationsAndLyrics(
 		const iy = baselineY + (it.dy ?? -16);
 		els.push(
 			wrapSelectableGroup(
-				`<text x="${ix.toFixed(1)}" y="${iy.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`,
+				`<text x="${ix.toFixed(1)}" y="${iy.toFixed(1)}" ${styleAttrs(st[insertedStyleKey(it.class)], it.size)}>${escapeXml(it.text)}</text>`,
 				{ kind: 'text', partIdx: partIndex, measureNo, source: 'inserted', index: itIdx },
 				selected,
 			),
@@ -2787,7 +2788,7 @@ function renderPageTextsAndFooter(params: {
 		const py = (it.y ?? DEFAULT_PAGE_TEXT_Y) * pageHeight;
 		els.push(
 			wrapSelectableGroup(
-				`<text x="${px.toFixed(1)}" y="${py.toFixed(1)}" ${styleAttrs(st.inserted, it.size)}>${escapeXml(it.text)}</text>`,
+				`<text x="${px.toFixed(1)}" y="${py.toFixed(1)}" ${styleAttrs(st[insertedStyleKey(it.class)], it.size)}>${escapeXml(it.text)}</text>`,
 				{ kind: 'text', partIdx: partIndexForMeta, measureNo: 0, source: 'inserted', index: itIdx },
 				selected,
 				{ includePartAttr },

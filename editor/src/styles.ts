@@ -10,6 +10,7 @@ import type {
 	StyleTemplate,
 } from './types';
 import { escapeXml } from './xml';
+import { TEXT_SLOT_STYLE_KEYS } from './text-slots';
 
 export interface StyleCategoryDef {
 	key: StyleCategoryKey;
@@ -159,6 +160,12 @@ export const STYLE_CATEGORIES: ReadonlyArray<StyleCategoryDef> = [
 		label: '插入文字',
 		defaults: { size: 9.0, font: DEFAULT_SANS, color: '#111111', bold: false, italic: false },
 	},
+	// 插入文字格 1～5：各自有字級，於「樣式類別」下拉選單中設定
+	...TEXT_SLOT_STYLE_KEYS.map((key, i) => ({
+		key,
+		label: `插入文字${i + 1}`,
+		defaults: { size: 9.0, font: DEFAULT_SANS, color: '#111111', bold: false, italic: false },
+	})),
 	{
 		key: 'footer',
 		label: '頁尾',

@@ -13,6 +13,7 @@ import {
 	type EditorSelection,
 } from './editor';
 import { partViewIndices } from './grand-staff';
+import { textSlotStyleKey } from './text-slots';
 import { renderPartPagesSvg, renderScorePagesSvg, type CrowdedLine } from './jianpu';
 import {
 	alignMeasureSelection,
@@ -68,6 +69,8 @@ export interface InsertTextPlacement {
 	at0X?: number | null;
 	baselineY?: number | null;
 	text?: string;
+	/** 插入文字格的格號（1～5）；沒有時為一般的插入文字。 */
+	slot?: number;
 }
 
 export interface WorkspaceSnapshot extends WorkspaceState {
@@ -487,6 +490,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			return false;
 		}
 		const part = place && project.parts[place.partIdx];
+		const className = place?.slot !== undefined ? textSlotStyleKey(place.slot) : undefined;
 		return mutate((proj) => {
 			if (place && place.measureNo !== null && part) {
 				const at0X = place.at0X;
@@ -504,6 +508,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 					at: 0,
 					dx,
 					dy,
+					className,
 				});
 			}
 			const pageW = place?.pageW || 595;
@@ -513,6 +518,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				page: Math.max(1, place?.pageNo ?? 1),
 				x: (place?.svgX ?? pageW * 0.5) / pageW,
 				y: (place?.svgY ?? pageH * 0.5) / pageH,
+				className,
 			});
 		});
 	}

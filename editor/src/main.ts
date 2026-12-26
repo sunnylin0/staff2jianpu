@@ -29,6 +29,7 @@ import {
 } from './grand-staff';
 import { ScorePlayer } from './playback';
 import { displayPartName } from './part-name';
+import { setTextSlotCommand, TEXT_SLOT_COUNT, textSlotsOf } from './text-slots';
 import { SAMPLE_SCORES, fetchSampleScore } from './samples';
 import {
 	exportExchangeScore,
@@ -103,6 +104,9 @@ const saveProjectBtn = document.getElementById('save-project-btn') as HTMLButton
 const undoBtn = document.getElementById('undo-btn') as HTMLButtonElement;
 const redoBtn = document.getElementById('redo-btn') as HTMLButtonElement;
 const insertTextBtn = document.getElementById('insert-text-btn') as HTMLButtonElement;
+const insertSlotSelect = document.getElementById('insert-slot-select') as HTMLSelectElement;
+const insertSlotName = document.getElementById('insert-slot-name') as HTMLInputElement;
+const insertSlotText = document.getElementById('insert-slot-text') as HTMLInputElement;
 const artMarcatoBtn = document.getElementById('art-marcato-btn') as HTMLButtonElement;
 const artFermataBtn = document.getElementById('art-fermata-btn') as HTMLButtonElement;
 const playPauseBtn = document.getElementById('play-pause-btn') as HTMLButtonElement;
@@ -536,6 +540,28 @@ function createGrandStaffBox(part: Part, partIdx: number): HTMLElement {
 	header.append('大譜表', createNotationSelect(part, partIdx), ungroupBtn);
 	box.appendChild(header);
 	return box;
+}
+
+/** 插入文字格的下拉選單，以及所選格的格名與預設文字。 */
+function syncTextSlotUi(): void {
+	const project = getCurrentProject();
+	const slots = project ? textSlotsOf(project) : [];
+	const previous = insertSlotSelect.value;
+	insertSlotSelect.replaceChildren();
+	slots.forEach((slot, i) => {
+		const opt = document.createElement('option');
+		opt.value = String(i + 1);
+		opt.textContent = `${i + 1}. ${slot.name}`;
+		insertSlotSelect.appendChild(opt);
+	});
+	const kept = Number(previous);
+	if (Number.isInteger(kept) && kept >= 1 && kept <= TEXT_SLOT_COUNT) insertSlotSelect.value = previous;
+	const picked = slots[Number(insertSlotSelect.value) - 1];
+	insertSlotName.value = picked?.name ?? '';
+	insertSlotText.value = picked?.text ?? '';
+	insertSlotSelect.disabled = !project;
+	insertSlotName.disabled = !project;
+	insertSlotText.disabled = !project;
 }
 
 function syncPartManagerUi(): void {
@@ -1666,6 +1692,7 @@ workspace.subscribe((st, changed) => {
 	if (changed.has('project')) {
 		viewModeSelect.value = st.viewMode;
 		syncPartManagerUi();
+		syncTextSlotUi();
 		syncPartControls(activePart());
 		syncStyleControls();
 		syncLayoutControls();
@@ -1692,6 +1719,7 @@ workspace.subscribe((st, changed) => {
 	}
 	if (changed.has('activePart') && st.project) {
 		syncPartManagerUi();
+		syncTextSlotUi();
 		syncPartControls(activePart());
 		updateStatusBarSummary(st);
 	}
@@ -1717,6 +1745,16 @@ workspace.subscribe((st, changed) => {
 		insertTextBtn.classList.toggle('is-active', st.insertTextMode);
 		if (st.statusMessage) statusInfo.textContent = st.statusMessage;
 	}
+});
+
+insertSlotSelect.addEventListener('change', () => syncTextSlotUi());
+insertSlotName.addEventListener('change', () => {
+	const slot = Number(insertSlotSelect.value);
+	runProjectEdit((proj) => setTextSlotCommand(proj, slot, { name: insertSlotName.value }));
+});
+insertSlotText.addEventListener('change', () => {
+	const slot = Number(insertSlotSelect.value);
+	runProjectEdit((proj) => setTextSlotCommand(proj, slot, { text: insertSlotText.value.trim() }));
 });
 
 insertTextBtn.addEventListener('click', () => {
@@ -1907,6 +1945,9 @@ canvas.addEventListener('click', (e) => {
 		const hitRect = measureGroup?.querySelector('rect');
 		const at0X = hitRect ? Number(hitRect.getAttribute('data-at0-x')) : Number.NaN;
 		const baselineY = hitRect ? Number(hitRect.getAttribute('data-baseline-y')) : Number.NaN;
+		const pickedSlot = Number(insertSlotSelect.value);
+		const slotNo = Number.isInteger(pickedSlot) && pickedSlot >= 1 ? pickedSlot : 1;
+		const slotText = textSlotsOf(st.project)[slotNo - 1]?.text.trim() ?? '';
 		const pageIndex = sheet ? Array.from(canvas.querySelectorAll('.page-sheet')).indexOf(sheet) : 0;
 		workspace.click(null, {
 			place: {
@@ -1919,6 +1960,9 @@ canvas.addEventListener('click', (e) => {
 				pageH,
 				at0X: Number.isFinite(at0X) ? at0X : null,
 				baselineY: Number.isFinite(baselineY) ? baselineY : null,
+				// 使用所選格的格號；預設文字留空時，插入時再輸入
+				slot: slotNo,
+				text: slotText || undefined,
 			},
 		});
 		return;

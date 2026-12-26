@@ -126,6 +126,11 @@ export type StyleCategoryKey =
 	| 'chordName'
 	| 'articulation'
 	| 'inserted'
+	| 'inserted1'
+	| 'inserted2'
+	| 'inserted3'
+	| 'inserted4'
+	| 'inserted5'
 	| 'footer';
 
 export interface ElementStyle {
@@ -196,6 +201,8 @@ export interface JianpuProject {
 		class?: string;
 		size?: number | null;
 	}>;
+	/** 插入文字格 1～5 的格名與預設文字；沒有時以預設值補齊（見 `text-slots.ts`）。 */
+	textSlots?: Array<{ name: string; text: string }>;
 	styles: Record<string, number | Partial<ElementStyle>>;
 	layout: ProjectLayout;
 }

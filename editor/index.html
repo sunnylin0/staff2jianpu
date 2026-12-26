@@ -26,6 +26,7 @@
       <button id="undo-btn" type="button" disabled title="復原 (Ctrl+Z)">復原</button>
       <button id="redo-btn" type="button" disabled title="重做 (Ctrl+Y)">重做</button>
       <button id="insert-text-btn" type="button" title="點擊譜面插入小節或頁面文字">插入文字</button>
+      <select id="insert-slot-select" title="選擇插入文字格（插入時使用該格的預設文字）" aria-label="插入文字格"></select>
       <button id="art-marcato-btn" type="button" disabled title="切換強音保持 (M)">強音保持</button>
       <button id="art-fermata-btn" type="button" disabled title="切換延長記號 (F)">延長記號</button>
       <label class="control">
@@ -108,6 +109,17 @@
         </div>
       </div>
       <aside id="style-panel" class="side-panel">
+        <section class="panel-section" id="text-slot-section">
+          <h3>插入文字格</h3>
+          <label class="panel-row">
+            <span>格名</span>
+            <input id="insert-slot-name" type="text" maxlength="12" title="修改所選格的格名" />
+          </label>
+          <label class="panel-row">
+            <span>預設文字</span>
+            <input id="insert-slot-text" type="text" title="插入時使用的文字；留空則插入時再輸入" />
+          </label>
+        </section>
         <section class="panel-section">
           <h3>元素樣式</h3>
           <label class="panel-row">

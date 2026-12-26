@@ -110,7 +110,7 @@ function makeSampleProject(measureCount = 16): JianpuProject {
 }
 
 describe('Ticket 03 styles and layout domain', () => {
-	it('supports all 18 element categories with backward-compatible size keys', () => {
+	it('supports all 23 element categories (含插入文字格 1～5) with backward-compatible size keys', () => {
 		expect(STYLE_CATEGORIES.map((c) => c.key)).toEqual([
 			'note',
 			'accidental',
@@ -129,6 +129,11 @@ describe('Ticket 03 styles and layout domain', () => {
 			'chordName',
 			'articulation',
 			'inserted',
+			'inserted1',
+			'inserted2',
+			'inserted3',
+			'inserted4',
+			'inserted5',
 			'footer',
 		]);
 

@@ -204,3 +204,17 @@ describe('Ticket 09 Seam 2 — 紙張選項與總譜縱向對齊渲染', () => {
 		expect(onlyDiziSvg).not.toContain('data-part-idx="1"');
 	});
 });
+
+describe('插入文字格的字級', () => {
+	it('格的插入文字使用該格的樣式字級，既有插入文字仍用 inserted', () => {
+		const proj = makeScoreTestProject();
+		proj.texts = [
+			{ anchor: 'page', page: 1, x: 0.3, y: 0.9, text: '格二', class: 'inserted2' },
+			{ anchor: 'page', page: 1, x: 0.6, y: 0.9, text: '舊文字', class: 'inserted' },
+		];
+		proj.styles = { inserted2: { size: 14 }, inserted: { size: 7 } };
+		const svg = renderScorePagesSvg(proj)[0]!;
+		expect(svg).toMatch(/font-size="14"[^>]*>格二<\/text>/);
+		expect(svg).toMatch(/font-size="7"[^>]*>舊文字<\/text>/);
+	});
+});
