@@ -1,4 +1,5 @@
 import { formatChordName } from './chord-name';
+import { scoreRowLabel } from './part-name';
 import type { EditorSelection } from './editor';
 import {
 	GRACE_SIZE_RATIO,
@@ -3131,6 +3132,19 @@ function buildSystems(
 	});
 }
 
+/** 總譜左側標籤欄所需的最大文字寬度；名稱與子名稱都計入，留空者不計。 */
+function maxPartLabelWidth(parts: readonly Part[], labelSize: number): number {
+	return parts.reduce(
+		(mx, part) =>
+			Math.max(
+				mx,
+				estimateTextWidth(part.name.trim(), labelSize),
+				estimateTextWidth((part.subName ?? '').trim(), labelSize),
+			),
+		0,
+	);
+}
+
 /**
  * 繪製一行中的個別分部，分譜與總譜共用（含分部名稱、`data-part-idx` 包裝、小節內容與頂部小節號）。
  */
@@ -3189,10 +3203,12 @@ function renderPartRow(params: {
 	if (line.staff) els.push(line.staff.render(baselineY));
 	// 左側分部名稱標籤；五線譜對齊譜表中央
 	// 名稱留空時不印字（欄寬也不保留，見 renderScorePagesSvg）
-	if (labelSize !== null && part.name.trim()) {
+	// 第一組譜表印名稱，之後印子名稱（見 scoreRowLabel）
+	const labelText = scoreRowLabel(part, pageIdx === 0 && sysIdx === 0);
+	if (labelSize !== null && labelText) {
 		const labelY = line.staff ? (barTop + barBottom) / 2 + labelSize * 0.35 : baselineY - 1;
 		els.push(
-			`<text x="${marginLeft}" y="${labelY.toFixed(1)}" font-family="${escapeXml(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXml(part.name)}</text>`,
+			`<text x="${marginLeft}" y="${labelY.toFixed(1)}" font-family="${escapeXml(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXml(labelText)}</text>`,
 		);
 	}
 
@@ -3439,9 +3455,9 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderOpti
 	const { st, marginLeft } = shell;
 
 	const labelSize = Math.min(st.partName.size, 10);
-	const maxLabelW = activeParts.reduce(
-		(mx, { part }) => Math.max(mx, part.name.trim() ? estimateTextWidth(part.name, labelSize) : 0),
-		0,
+	const maxLabelW = maxPartLabelWidth(
+		activeParts.map(({ part }) => part),
+		labelSize,
 	);
 	// 所有分部名稱都留空時不保留左側欄寬
 	const partLabelColumnW = maxLabelW > 0 ? Math.min(72, Math.max(36, Math.ceil(maxLabelW + 10))) : 0;

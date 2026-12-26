@@ -609,6 +609,24 @@ function syncPartManagerUi(): void {
 		});
 		row.appendChild(nameInput);
 
+		// 子名稱：總譜第二組譜表以後印在左側，可留空
+		const subNameInput = document.createElement('input');
+		subNameInput.type = 'text';
+		subNameInput.className = 'part-sub-name-input';
+		subNameInput.value = part.subName ?? '';
+		subNameInput.placeholder = '子名稱';
+		subNameInput.title = '分部子名稱（總譜第二組譜表以後印在左側，可留空）';
+		subNameInput.addEventListener('change', () => {
+			const nextSubName = subNameInput.value.trim();
+			runProjectEdit((proj) => {
+				const target = proj.parts[idx];
+				if (!target || (target.subName ?? '') === nextSubName) return false;
+				target.subName = nextSubName;
+				return true;
+			});
+		});
+		row.appendChild(subNameInput);
+
 		const showLabel = document.createElement('label');
 		showLabel.className = 'part-row-chk';
 		showLabel.title = '是否顯示於總譜檢視與合併輸出';

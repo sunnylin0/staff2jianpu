@@ -92,6 +92,8 @@ export interface Part {
 	octaveShift: number;
 	jianpuKey: JianpuKeySegment[];
 	measures: PartMeasure[];
+	/** 分部子名稱（簡稱）；總譜中印在第二組譜表以後每行的左側，可留空。 */
+	subName?: string;
 	showInScore?: boolean;
 	showLyricsInScore?: boolean;
 	/** 分譜的記譜方式；未設定時為簡譜。 */

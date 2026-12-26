@@ -89,6 +89,29 @@ function makeScoreTestProject(): JianpuProject {
 	};
 }
 
+describe('分部子名稱在總譜第二組譜表以後的左側', () => {
+	it('第一組印名稱，第二組以後每行印子名稱，留空則不印', () => {
+		const proj = makeScoreTestProject();
+		proj.layout.lineBreakMode = 'fixed';
+		proj.layout.barsPerLine = 1; // 三個小節 → 三組譜表
+		proj.parts[0]!.subName = '笛';
+		proj.parts[1]!.subName = '';
+		const svg = renderScorePagesSvg(proj)[0]!;
+
+		const count = (text: string): number => svg.split(`>${text}</text>`).length - 1;
+		expect(count('梆笛')).toBe(1);
+		expect(count('笛')).toBe(2);
+		expect(count('琵琶')).toBe(1);
+	});
+
+	it('分譜不顯示子名稱', () => {
+		const proj = makeScoreTestProject();
+		proj.parts[0]!.subName = '笛';
+		const svg = renderPartPagesSvg(proj, 0)[0]!;
+		expect(svg).not.toContain('>笛</text>');
+	});
+});
+
 describe('分部名稱留空時的總譜左側版面', () => {
 	it('名稱留空時不印左側標籤，也不保留標籤欄寬', () => {
 		const named = renderScorePagesSvg(makeScoreTestProject())[0]!;

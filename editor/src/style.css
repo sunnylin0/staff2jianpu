@@ -605,6 +605,12 @@ button:hover {
   font-size: 12px;
 }
 
+.part-sub-name-input {
+  width: 56px;
+  padding: 2px 5px;
+  font-size: 12px;
+}
+
 .part-row-btn {
   padding: 1px 5px;
   font-size: 11px;
