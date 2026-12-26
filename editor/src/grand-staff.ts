@@ -18,9 +18,9 @@ export const partViewColumns = (project: JianpuProject, partIdx: number): Measur
 		partViewIndices(project, partIdx).map((idx) => project.parts[idx]!),
 	);
 
-/** 分譜的名稱；大譜表列出兩個分部，同名時只寫一次。 */
+/** 分譜的名稱；大譜表列出兩個分部，同名時只寫一次，留空的名稱略過。 */
 export function partViewName(parts: readonly Part[]): string {
-	return [...new Set(parts.map((part) => part.name))].join('、');
+	return [...new Set(parts.map((part) => part.name.trim()).filter(Boolean))].join('、');
 }
 
 /** 兩個分部的記譜方式不同時，一律改為五線譜。 */

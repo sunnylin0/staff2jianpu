@@ -1241,7 +1241,7 @@ export function setTextContentCommand(
 		}
 		if (sel.field === 'partName') {
 			const part = project.parts[sel.partIdx];
-			if (!part || !trimmed || part.name === trimmed) return false;
+			if (!part || part.name === trimmed) return false;
 			part.name = trimmed;
 			return true;
 		}

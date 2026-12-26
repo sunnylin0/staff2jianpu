@@ -3188,7 +3188,8 @@ function renderPartRow(params: {
 	if (!isSinglePart) els.push(`<g class="score-part-row" data-part-idx="${partIndex}">`);
 	if (line.staff) els.push(line.staff.render(baselineY));
 	// 左側分部名稱標籤；五線譜對齊譜表中央
-	if (labelSize !== null) {
+	// 名稱留空時不印字（欄寬也不保留，見 renderScorePagesSvg）
+	if (labelSize !== null && part.name.trim()) {
 		const labelY = line.staff ? (barTop + barBottom) / 2 + labelSize * 0.35 : baselineY - 1;
 		els.push(
 			`<text x="${marginLeft}" y="${labelY.toFixed(1)}" font-family="${escapeXml(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXml(part.name)}</text>`,
@@ -3439,10 +3440,11 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderOpti
 
 	const labelSize = Math.min(st.partName.size, 10);
 	const maxLabelW = activeParts.reduce(
-		(mx, { part }) => Math.max(mx, estimateTextWidth(part.name, labelSize)),
+		(mx, { part }) => Math.max(mx, part.name.trim() ? estimateTextWidth(part.name, labelSize) : 0),
 		0,
 	);
-	const partLabelColumnW = Math.min(72, Math.max(36, Math.ceil(maxLabelW + 10)));
+	// 所有分部名稱都留空時不保留左側欄寬
+	const partLabelColumnW = maxLabelW > 0 ? Math.min(72, Math.max(36, Math.ceil(maxLabelW + 10))) : 0;
 	const hasBrace = activeParts.some(
 		({ part }, i) => part.grandStaffId && part.grandStaffId === activeParts[i + 1]?.part.grandStaffId,
 	);

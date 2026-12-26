@@ -26,6 +26,7 @@ import type { MeasureLine } from './measure-widths';
 import type { PlayerState } from './playback';
 import { getStaffBuilder, loadStaffBuilder, partViewHasStaff, scoreHasStaff } from './staff-loader';
 import type { JianpuProject, NoteEvent } from './types';
+import { displayPartName } from './part-name';
 import {
 	findPartMeasure,
 	chordNameTarget,
@@ -336,7 +337,12 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			const part = project.parts[partIdx];
 			const issues = part ? validatePartBeats(project.global.measures, part) : [];
 			invalidMeasuresByPart.set(partIdx, new Set(issues.map((b) => b.measureNo)));
-			for (const issue of issues) state.beatIssues.push({ partIdx, partName: part?.name ?? '', issue });
+			for (const issue of issues)
+				state.beatIssues.push({
+					partIdx,
+					partName: part ? displayPartName(part, partIdx) : '',
+					issue,
+				});
 		}
 		const hasStaff = isScore ? scoreHasStaff(project) : partViewHasStaff(project, activePartIdx);
 		if (hasStaff && !getStaffBuilder()) {

@@ -28,6 +28,7 @@ import {
 	ungroupGrandStaffCommand,
 } from './grand-staff';
 import { ScorePlayer } from './playback';
+import { displayPartName } from './part-name';
 import { SAMPLE_SCORES, fetchSampleScore } from './samples';
 import {
 	exportExchangeScore,
@@ -493,7 +494,7 @@ function createNotationSelect(part: Part, partIdx: number): HTMLSelectElement {
 	const select = document.createElement('select');
 	select.className = 'part-notation-select';
 	select.title = part.grandStaffId ? '大譜表兩行的記譜方式' : '此分部的記譜方式';
-	select.setAttribute('aria-label', `${part.name}的記譜方式`);
+	select.setAttribute('aria-label', `${displayPartName(part, partIdx)}的記譜方式`);
 	select.add(new Option('簡譜', 'jianpu'));
 	select.add(new Option('五線譜', 'staff'));
 	select.value = part.notation ?? 'jianpu';
@@ -549,7 +550,8 @@ function syncPartManagerUi(): void {
 	currentProject.parts.forEach((p, idx) => {
 		const opt = document.createElement('option');
 		opt.value = String(idx);
-		opt.textContent = p.grandStaffId ? `${p.name}（大譜表）` : p.name;
+		const shownName = displayPartName(p, idx);
+		opt.textContent = p.grandStaffId ? `${shownName}（大譜表）` : shownName;
 		partSelect.appendChild(opt);
 	});
 	partSelect.value = String(clampedPartIdx);
@@ -596,11 +598,8 @@ function syncPartManagerUi(): void {
 		nameInput.value = part.name;
 		nameInput.title = '修改分部名稱（Enter 或失焦套用）';
 		nameInput.addEventListener('change', () => {
+			// 允許留空；留空時譜面左側不印字，下拉選單改顯示「分部 N」
 			const nextName = nameInput.value.trim();
-			if (!nextName) {
-				nameInput.value = part.name;
-				return;
-			}
 			runProjectEdit((proj) => {
 				const target = proj.parts[idx];
 				if (!target || target.name === nextName) return false;

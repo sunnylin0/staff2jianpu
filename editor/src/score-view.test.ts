@@ -89,6 +89,23 @@ function makeScoreTestProject(): JianpuProject {
 	};
 }
 
+describe('分部名稱留空時的總譜左側版面', () => {
+	it('名稱留空時不印左側標籤，也不保留標籤欄寬', () => {
+		const named = renderScorePagesSvg(makeScoreTestProject())[0]!;
+		const blank = makeScoreTestProject();
+		blank.parts.forEach((part) => (part.name = ''));
+		const blankSvg = renderScorePagesSvg(blank)[0]!;
+
+		expect(blankSvg).not.toContain('梆笛');
+		expect(blankSvg).not.toContain('琵琶');
+
+		// 第二個小節的 x：有名稱時會被標籤欄推右，留空時應左移
+		const measureTwoX = (svg: string): number =>
+			Number(svg.match(/data-measure-no="2"><rect x="([\d.]+)"/)?.[1]);
+		expect(measureTwoX(blankSvg)).toBeLessThan(measureTwoX(named));
+	});
+});
+
 describe('Ticket 09 Seam 2 — 紙張選項與總譜縱向對齊渲染', () => {
 	it('resolvePaperDimensions 支援 A4/A3 直橫向，且 renderPartPagesSvg 套用頁面尺寸', () => {
 		expect(resolvePaperDimensions('A4', 'portrait')).toEqual({ width: 595, height: 842 });
