@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>Architecture review for staff2jianpu</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans">
+<main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+<header class="space-y-2">
+<h1 class="font-serif text-4xl">staff2jianpu 架構檢視</h1>
+<p class="text-sm text-slate-500">2026-12-26 · 分支 feat/staff-notation-beat-alignment · 範圍 editor/src</p>
+<p class="text-xs text-slate-500">本次為新一輪探索；前次報告 architecture-review-20261225-225114.html 的候選 1、2、3、5、6 已完成。圖例：深色 = deep module，紅框 = 漏洩或重複，綠框 = 改後的新 module。</p>
+</header>
+<section id="candidates" class="space-y-10">
+<article id="c1" class="rounded-xl border border-stone-200 bg-white p-6 space-y-5">
+<header class="space-y-2"><h3 class="font-serif text-2xl">1. 換行策略分散：ABC 匯出不看換行模式</h3>
+<span class="inline-block rounded-full px-3 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800">Strong · bug 已驗證</span></header>
+<ul class="font-mono text-sm text-slate-600 space-y-0.5"><li>editor/src/jianpu.ts　shouldBreakLine (935)、breakLines (974)、layoutLineWidths (1024)</li><li>editor/src/abc.ts　換行迴圈 (約 490–492)</li><li>editor/src/main.ts　barsPerLineRow 只在 fixed 模式顯示 (807)</li></ul>
+<div class="grid md:grid-cols-2 gap-4">
+<div><p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before</p><div class="rounded-lg border border-slate-200 p-3"><div class="space-y-1 py-2"><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">layout 設定</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">jianpu.breakLines<br>source / auto / fixed</div><div class="rounded border px-2 py-1 text-xs text-center bg-red-50 border-red-400 text-red-800">abc 匯出<br>只用 barsPerLine</div></div></div></div></div>
+<div><p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After</p><div class="rounded-lg border border-slate-200 p-3"><div class="space-y-1 py-2"><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">layout 設定</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">LineLayout<br>純函式：metrics + 版面設定 → 行的分割</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">jianpu 分頁</div><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">abc 匯出</div></div></div></div></div>
+</div>
+<p><span class="font-semibold">Problem.</span> 換行規則有兩套。簡譜依 lineBreakMode、lineStarts、pageBreak 與寬度倍率決定行長；ABC 匯出只每 barsPerLine 小節切一行，完全不看這些設定。UI 只在 fixed 模式才顯示 barsPerLine，所以在 source 或 auto 模式匯出 ABC，會固定按預設 4 小節換行，與畫面不符。已讀原始碼確認 abc.ts 只用 barsPerLine；實際匯出結果尚未用測試重現。</p>
+<p><span class="font-semibold">Solution.</span> 抽出純函式的 LineLayout，輸入 metrics 與版面設定，輸出行的分割。jianpu 分頁與 ABC 匯出都只消費這個結果；修正 ABC 時可以不經過 SVG 渲染直接測。</p>
+<ul class="list-disc pl-5 text-sm space-y-1"><li>locality：換行規則只在一處</li><li>leverage：簡譜與 ABC 共用同一結果</li><li>jianpu.ts（3680 行）少一組職責</li><li>測試：line-breaks、line-starts、abc 各補一個案例</li></ul>
+</article>
+<article id="c2" class="rounded-xl border border-stone-200 bg-white p-6 space-y-5">
+<header class="space-y-2"><h3 class="font-serif text-2xl">2. 總譜與分譜的版面 scope 分散（前次候選 4）</h3>
+<span class="inline-block rounded-full px-3 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800">Strong</span></header>
+<ul class="font-mono text-sm text-slate-600 space-y-0.5"><li>editor/src/editor.ts　widthTarget (1092)、lineStartsTarget (1151)、moveBarlineCommand (1135)</li><li>editor/src/line-starts.ts　extendLineStarts (125)</li><li>editor/src/skeleton-edit.ts　(84–94) 手動逐一 renumber</li><li>editor/src/styles.ts　createStyleTemplate (405)、replaceLayout (426)</li><li>editor/src/workspace-core.ts (94)、editor/src/main.ts (430)</li></ul>
+<div class="grid md:grid-cols-2 gap-4">
+<div><p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before</p><div class="rounded-lg border border-slate-200 p-3"><div class="space-y-1 py-2"><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">viewMode 判斷</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">總譜：layout.scoreMeasureWidths / scoreLineStarts</div><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">分譜：part.measureWidths / part.lineStarts</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-red-50 border-red-400 text-red-800">9 個檔案各自寫 if score</div></div></div></div></div>
+<div><p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After</p><div class="rounded-lg border border-slate-200 p-3"><div class="space-y-1 py-2"><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">MeasureLayoutScope<br>統一的 widths 與 lineStarts</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">總譜記錄</div><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">分譜記錄</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">editor / skeleton-edit / line-starts 只呼叫 scope</div></div></div></div></div>
+</div>
+<p><span class="font-semibold">Problem.</span> 同一件事分散在約 9 個檔案，各自重寫 viewMode 分支。replaceLayout 必須特別保留樂譜欄位，createStyleTemplate 則要排除它們，代表「版面設定」型別混入了樂譜內容。</p>
+<p><span class="font-semibold">Solution.</span> 引入 MeasureLayoutScope，以統一的記錄型別讀寫寬度與行首。總譜記錄由一個函式解析出來，project.layout 只保留純版面設定；分支、renumber、extend、normalize 集中在該模組。</p>
+<ul class="list-disc pl-5 text-sm space-y-1"><li>locality：分支與 renumber 只存在一處</li><li>project.layout 不再混入樂譜內容</li><li>影響測試：editor、line-starts、measure-widths、skeleton-edit、styles</li></ul><div class="mt-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">ADR 衝突：無。「分開保存」的定義不變，只改儲存結構。</div>
+</article>
+<article id="c3" class="rounded-xl border border-stone-200 bg-white p-6 space-y-5">
+<header class="space-y-2"><h3 class="font-serif text-2xl">3. main.ts 的匯入流程無法不經 DOM 測試</h3>
+<span class="inline-block rounded-full px-3 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800">Strong · testability</span></header>
+<ul class="font-mono text-sm text-slate-600 space-y-0.5"><li>editor/src/main.ts　importFileAsNewPart (1006–1040)、importLocalScoreFile (977)、openSampleScore (993)、openProject (845)、exportCurrentScore (1204–1260)</li><li>main.ts 共 2030 行，沒有對應的 main.test.ts</li></ul>
+<div class="grid md:grid-cols-2 gap-4">
+<div><p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before</p><div class="rounded-lg border border-slate-200 p-3"><div class="space-y-1 py-2"><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">DOM 事件</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-red-50 border-red-400 text-red-800">main.ts：解析、比對、決策、dialog、訊息</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-red-50 border-red-400 text-red-800">loadSeq 過期檢查 重複 7 次</div></div></div></div></div>
+<div><p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After</p><div class="rounded-lg border border-slate-200 p-3"><div class="space-y-1 py-2"><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">DOM 事件</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">main.ts：只接線與呈現</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">project-session：純函式回傳計畫</div><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">LoadGate：統一過期防護</div></div></div></div></div>
+</div>
+<p><span class="font-semibold">Problem.</span> 匯入的完整決策（解析、比對骨架、需不需要確認、合併、選取新分部、狀態訊息）只能靠 DOM 或人工測試。過期載入的防護 loadSeq 在 846–1000 行重複約 7 次。</p>
+<p><span class="font-semibold">Solution.</span> 把流程轉成 project-session 模組，回傳「計畫」物件（例如 merge、added、needsConfirm、warning）。LoadGate 統一過期防護，main.ts 只保留 DOM 接線與 dialog。</p>
+<ul class="list-disc pl-5 text-sm space-y-1"><li>testability：匯入決策可直接單元測試</li><li>locality：loadSeq 規則只存在一處</li><li>main.ts 行數下降</li></ul>
+</article>
+<article id="c4" class="rounded-xl border border-stone-200 bg-white p-6 space-y-5">
+<header class="space-y-2"><h3 class="font-serif text-2xl">4. abc-import.ts 混合 abcjs 的怪癖與專案映射</h3>
+<span class="inline-block rounded-full px-3 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800">Worth exploring</span></header>
+<ul class="font-mono text-sm text-slate-600 space-y-0.5"><li>editor/src/abc-import.ts (803 行)：prepareAbcText (127)、normalizeLyricLines (145)、blankNonMusic (168)、locateGraceChords (177)、locateVoices (602)、collectStaves (645)、abcToProject (698)</li></ul>
+<div class="grid md:grid-cols-2 gap-4">
+<div><p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before</p><div class="rounded-lg border border-slate-200 p-3"><div class="space-y-1 py-2"><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">abcjs 原始輸出</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-red-50 border-red-400 text-red-800">怪癖處理散在前段：遞補譜表、全休止長度、和弦倚音、歌詞符號</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">映射成 JianpuProject</div></div></div></div></div>
+<div><p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After</p><div class="rounded-lg border border-slate-200 p-3"><div class="space-y-1 py-2"><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-white border-slate-400">abcjs</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">轉接層：所有 abcjs 怪癖只在這裡</div></div><div class="text-center text-slate-400 text-sm">↓</div><div class="flex flex-wrap gap-2 justify-center items-center"><div class="rounded border px-2 py-1 text-xs text-center bg-emerald-50 border-emerald-500 text-emerald-900">映射層：NoteEvent 與 GlobalMeasure</div></div></div></div></div>
+</div>
+<p><span class="font-semibold">Problem.</span> 讀者要在 abcjs 的抽象與專案的抽象之間來回跳。abcjs 版本升級時，修改點分散。</p>
+<p><span class="font-semibold">Solution.</span> 拆成轉接層（只回傳正規化的 staves、voices、lyrics）與映射層。與 ADR-0006 的精神一致，只是這裡用的是公開的 abcjs 入口。abcToProject 這個公開介面已經很好，測試應保留。</p>
+<ul class="list-disc pl-5 text-sm space-y-1"><li>locality：abcjs 升級只改轉接層</li><li>映射層可以不接觸 abcjs 測試</li></ul>
+</article>
+</section>
+<section class="rounded-xl border border-stone-200 bg-white p-6 space-y-2">
+<h2 class="font-serif text-2xl">查過但不建議動的地方</h2>
+<p class="text-sm">workspace.ts 與 workspace-* 子模組的切分已經合理，本次不建議再拆。匯出管線（score-export、embedded-project、mupdf-worker-client）分層健康。theory.ts、slur-ids.ts、selection-codec.ts、measure-selection.ts、note-reflow.ts 通過 deletion test，不列入。</p>
+</section>
+<section id="top-recommendation" class="rounded-xl bg-slate-900 text-slate-50 p-8 space-y-3">
+<p class="text-xs uppercase tracking-widest text-slate-400">Top recommendation</p>
+<h2 class="font-serif text-3xl">先做候選 1：ABC 匯出換行</h2>
+<p class="text-slate-300">候選 1 是目前唯一有原始碼證據、可能已造成使用者看到錯誤結果的項目。範圍小，只需要抽出換行的純函式並修正 ABC 的分支，不必等結構大改。修完後再做候選 2，把版面 scope 收攏，兩者都會用到 LineLayout 的結果。</p>
+<a class="underline text-emerald-300" href="#c1">跳到候選 1</a>
+</section>
+</main>
+</body>
+</html>
