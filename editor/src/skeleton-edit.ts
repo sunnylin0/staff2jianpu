@@ -1,8 +1,6 @@
 /** 全曲小節骨架的增刪：所有分部同步，並重編以小節號記錄的資料。 */
-import { setOptional } from './optional-field';
 import { partViewColumns, partViewIndices } from './grand-staff';
-import { renumberLineStarts, type LineStarts } from './line-starts';
-import { renumberFactors } from './measure-widths';
+import { renumberLayoutData } from './measure-layout-scope';
 import { isMultiRest, restLength, restSpans } from './multi-rest';
 import { createEmptyMeasure } from './project-builder';
 import { fillRestSpans } from './skeleton-align';
@@ -83,15 +81,7 @@ function renumberMeasuresAndShiftRefs(
 		nextSegs.sort((a, b) => a.from - b.from);
 		part.jianpuKey = nextSegs;
 	}
-	const { layout, global } = project;
-	setOptional(layout, 'scoreMeasureWidths', renumberFactors(layout.scoreMeasureWidths, shiftFrom));
-	for (const part of project.parts) {
-		setOptional(part, 'measureWidths', renumberFactors(part.measureWidths, shiftFrom));
-	}
-	const moveStarts = (starts: LineStarts | undefined): LineStarts | undefined =>
-		renumberLineStarts(starts, shiftFrom, global.measures.length);
-	setOptional(layout, 'scoreLineStarts', moveStarts(layout.scoreLineStarts));
-	for (const part of project.parts) setOptional(part, 'lineStarts', moveStarts(part.lineStarts));
+	renumberLayoutData(project, shiftFrom, project.global.measures.length);
 
 	const nextTexts: JianpuProject['texts'] = [];
 	for (const t of project.texts ?? []) {

@@ -74,6 +74,7 @@ import { KEY_TONICS } from './theory';
 import type { Clef, ElementStyle, JianpuKeySegment, JianpuProject, Part, StyleCategoryKey } from './types';
 import { createWorkspace, type InlineStepMode, type WorkspaceSnapshot } from './workspace';
 import type { ContextMenuEntry, ContextMenuItem } from './workspace-menu-items';
+import { widthScope } from './workspace-core';
 import { setupZoom } from './zoom';
 
 type KeyModeChoice = { mode: 'follow' } | { mode: 'fixed'; key: number };
@@ -425,9 +426,7 @@ function renderCrowdedChip(st: WorkspaceSnapshot): void {
 	if (!first) return;
 	const rangeLabel = ({ firstMeasureNo, lastMeasureNo }: typeof first): string =>
 		firstMeasureNo === lastMeasureNo ? `${firstMeasureNo}` : `${firstMeasureNo}–${lastMeasureNo}`;
-	const isAdjusted =
-		st.project !== null &&
-		hasAdjustedLines(st.project, st.viewMode === 'score' ? 'score' : { partIdx: st.activePartIdx });
+	const isAdjusted = st.project !== null && hasAdjustedLines(st.project, widthScope(st));
 	const isFixed = resolveLayout(st.project?.layout).lineBreakMode === 'fixed';
 	const advice = isAdjusted
 		? '以 Ctrl＋←→ 移動小節、在小節上按右鍵選「還原自動換行」、縮小字級或加大紙張'

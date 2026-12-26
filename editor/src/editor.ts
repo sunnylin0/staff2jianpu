@@ -1,4 +1,3 @@
-import { setOptional } from './optional-field';
 import { normalizeChordName } from './chord-name';
 import { measureBeats } from './jianpu';
 import { partViewColumns, partViewIndices } from './grand-staff';
@@ -8,9 +7,9 @@ import {
 	resetFactors,
 	shiftedFactors,
 	type InnerBarline,
-	type MeasureWidthFactors,
 } from './measure-widths';
 import type { LineStarts } from './line-starts';
+import { layoutStore, type MeasureWidthScope } from './measure-layout-scope';
 import { isMultiRest, restLength, restSpans, splitRestsAround } from './multi-rest';
 import { removeSlurs } from './slur-ids';
 import { createNoteEvent, createRestEvent } from './project-builder';
@@ -1085,36 +1084,13 @@ export function nudgeMarkCommand(
 	return cur !== null && moveMarkCommand(project, sel, { dx: cur.dx + dx, dy: cur.dy + dy });
 }
 
-/** 小節寬度與逐行小節數的範圍：總譜共用一組，每份分譜各有一組。 */
-export type MeasureWidthScope = { partIdx: number } | 'score';
-
-/** 取得範圍內的倍率與寫回方式；大譜表共用第一個分部的倍率。 */
-function widthTarget(
-	project: JianpuProject,
-	scope: MeasureWidthScope,
-): {
-	factors: MeasureWidthFactors | undefined;
-	write: (factors: MeasureWidthFactors | undefined) => void;
-} | null {
-	if (scope === 'score') {
-		return {
-			factors: project.layout.scoreMeasureWidths,
-			write: (factors) => setOptional(project.layout, 'scoreMeasureWidths', factors),
-		};
-	}
-	const part = project.parts[partViewIndices(project, scope.partIdx)[0]!];
-	return part
-		? { factors: part.measureWidths, write: (factors) => setOptional(part, 'measureWidths', factors) }
-		: null;
-}
-
 /** 指定小節（未指定時為任一小節）的寬度是否調整過。 */
 export function hasAdjustedWidth(
 	project: JianpuProject,
 	scope: MeasureWidthScope,
 	measureNo?: number,
 ): boolean {
-	const factors = widthTarget(project, scope)?.factors;
+	const factors = layoutStore(project, scope)?.widths;
 	if (!factors) return false;
 	return measureNo === undefined ? Object.keys(factors).length > 0 : factors[measureNo] !== undefined;
 }
@@ -1126,8 +1102,8 @@ export function resetMeasureWidthCommand(
 	measureNo?: number,
 ): boolean {
 	if (!hasAdjustedWidth(project, scope, measureNo)) return false;
-	const target = widthTarget(project, scope)!;
-	target.write(resetFactors(target.factors, measureNo));
+	const store = layoutStore(project, scope)!;
+	store.setWidths(resetFactors(store.widths, measureNo));
 	return true;
 }
 
@@ -1141,35 +1117,15 @@ export function moveBarlineCommand(
 	const shift = clampBarlineShift(barline, dx);
 	if (Math.abs(shift) < 0.01) return false;
 	const factors = shiftedFactors(barline, shift);
-	const target = widthTarget(project, scope);
-	if (!target) return false;
-	target.write(mergeFactors(target.factors, factors));
+	const store = layoutStore(project, scope);
+	if (!store) return false;
+	store.setWidths(mergeFactors(store.widths, factors));
 	return true;
-}
-
-/** 取得範圍內保存逐行小節數的欄位；大譜表共用第一個分部的設定。 */
-function lineStartsTarget(
-	project: JianpuProject,
-	scope: MeasureWidthScope,
-): { starts: LineStarts | undefined; write: (starts: LineStarts | undefined) => void } | null {
-	if (scope === 'score') {
-		const { layout } = project;
-		return {
-			starts: layout.scoreLineStarts,
-			write: (starts) => setOptional(layout, 'scoreLineStarts', starts),
-		};
-	}
-	const part = project.parts[partViewIndices(project, scope.partIdx)[0]!];
-	if (!part) return null;
-	return {
-		starts: part.lineStarts,
-		write: (starts) => setOptional(part, 'lineStarts', starts),
-	};
 }
 
 /** 範圍內是否調整過每行小節數。 */
 export function hasAdjustedLines(project: JianpuProject, scope: MeasureWidthScope): boolean {
-	return lineStartsTarget(project, scope)?.starts !== undefined;
+	return layoutStore(project, scope)?.lineStarts !== undefined;
 }
 
 /** 固定範圍內每一行的起始小節；`undefined` 還原為依斷行模式換行。 */
@@ -1178,9 +1134,9 @@ export function setLineStartsCommand(
 	scope: MeasureWidthScope,
 	starts: LineStarts | undefined,
 ): boolean {
-	const target = lineStartsTarget(project, scope);
-	if (!target || (!starts && !target.starts)) return false;
-	target.write(starts);
+	const store = layoutStore(project, scope);
+	if (!store || (!starts && !store.lineStarts)) return false;
+	store.setLineStarts(starts);
 	return true;
 }
 
