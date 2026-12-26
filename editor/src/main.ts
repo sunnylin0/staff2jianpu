@@ -13,7 +13,6 @@ import {
 	setPartJianpuKeySegment,
 } from './theory';
 import {
-	compareProjectSkeletons,
 	createBlankPart,
 	deletePart,
 	mergeIncomingPartsIntoProject,
@@ -74,6 +73,7 @@ import { KEY_TONICS } from './theory';
 import type { Clef, ElementStyle, JianpuKeySegment, JianpuProject, Part, StyleCategoryKey } from './types';
 import { createWorkspace, type InlineStepMode, type WorkspaceSnapshot } from './workspace';
 import type { ContextMenuEntry, ContextMenuItem } from './workspace-menu-items';
+import { newPartMergedStatus, planNewPartImport } from './project-session';
 import { widthScope } from './workspace-core';
 import { setupZoom } from './zoom';
 
@@ -1012,8 +1012,8 @@ async function importFileAsNewPart(file: File): Promise<void> {
 		const parsed = await parseScoreFileToProject(file);
 		if (!parsed || getCurrentProject() !== targetProj) return;
 		const incoming = parsed.project;
-		const report = compareProjectSkeletons(targetProj, incoming);
-		if (!report.matches) {
+		const { report, needsConfirm } = planNewPartImport(targetProj, incoming);
+		if (needsConfirm) {
 			const confirmed = await promptSkeletonDiffDialog(file.name, report);
 			if (!confirmed || getCurrentProject() !== targetProj) {
 				statusInfo.textContent = `已取消合併分部：${file.name}`;
@@ -1027,10 +1027,12 @@ async function importFileAsNewPart(file: File): Promise<void> {
 		});
 		if (ok && added.length > 0) {
 			selectActivePartAndRefresh(added[0]!);
-			const baseStatus = report.matches
-				? `已合併 ${added.length} 個對齊分部：${file.name}`
-				: `已帶警示合併 ${added.length} 個分部（${file.name}），可使用右鍵「插入小節／刪除此小節」手動對齊`;
-			statusInfo.textContent = parsed.warning ? `${baseStatus}（${parsed.warning}）` : baseStatus;
+			statusInfo.textContent = newPartMergedStatus({
+				fileName: file.name,
+				matches: report.matches,
+				added: added.length,
+				warning: parsed.warning,
+			});
 		}
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
