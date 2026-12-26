@@ -1114,3 +1114,52 @@ describe('多聲部樂譜的換調', () => {
 		expect(() => abcjs.parseOnly(abc)).not.toThrow();
 	});
 });
+
+describe('ABC 換行依換行模式與換行標記', () => {
+	/** 每個 ABC 行（分部 P1 的一行）對應的小節數。 */
+	const linesOf = (abc: string): number[] =>
+		abc
+			.split('\n')
+			.filter((line) => line.startsWith('[V:P1] '))
+			.map((line) => line.split('|').length - 1);
+
+	/** 四小節的單聲部樂譜，各小節為一個全音符；第 `at` 小節（從 1 起算）的旗標由呼叫端設定。 */
+	const fourBars = async (mode: 'source' | 'fixed' | 'auto', bars = 4): Promise<JianpuProject> => {
+		const project = await loadAbc('K:C\nC4 | C4 | C4 | C4 |]');
+		project.layout = { ...project.layout, lineBreakMode: mode, barsPerLine: bars };
+		return project;
+	};
+	const mark = (project: JianpuProject, at: number, flag: Partial<PartMeasure>): void => {
+		Object.assign(project.parts[0]!.measures[at - 1]!, flag);
+	};
+
+	it('來源模式在來源的系統換行處換行', async () => {
+		const project = await fourBars('source');
+		mark(project, 3, { sysBreak: true });
+		expect(linesOf(projectToFullAbc(project))).toEqual([2, 2]);
+	});
+
+	it('自動模式在手動換行處換行', async () => {
+		const project = await fourBars('auto');
+		mark(project, 3, { manualBreak: true });
+		expect(linesOf(projectToFullAbc(project))).toEqual([2, 2]);
+	});
+
+	it('固定模式不看來源的系統換行，只依每行小節數', async () => {
+		const project = await fourBars('fixed');
+		mark(project, 3, { sysBreak: true });
+		expect(linesOf(projectToFullAbc(project))).toEqual([4]);
+	});
+
+	it('換頁一定換行，即使是自動模式', async () => {
+		const project = await fourBars('auto');
+		mark(project, 2, { pageBreak: true });
+		expect(linesOf(projectToFullAbc(project))).toEqual([1, 3]);
+	});
+
+	it('指定行首時依行首換行，不看換行模式與每行小節數', async () => {
+		const project = await fourBars('source');
+		project.layout.scoreLineStarts = [3];
+		expect(linesOf(projectToFullAbc(project))).toEqual([2, 2]);
+	});
+});

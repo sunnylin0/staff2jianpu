@@ -9,6 +9,7 @@ import type {
 	NoteEvent,
 	Part,
 	PartMeasure,
+	ProjectLayout,
 } from './types';
 
 export interface AbcExportOptions {
@@ -428,6 +429,49 @@ function renderVoiceChunk(
 }
 
 /**
+ * 決定 ABC 每一行從哪個全曲小節開始（回傳小節索引，第一個必為 0）。規則與簡譜排版相同：
+ *
+ * - 換頁一定換行；指定行首（總譜的 `scoreLineStarts`）時只依行首換行，不看換行模式與每行小節數。
+ * - 否則手動換行一定換行；來源模式另在來源的系統換行處換行。
+ * - 每行最多 `barsPerLine` 小節：固定模式的規定；其餘模式的排版依寬度，ABC 沒有寬度資料，以此估計。
+ */
+function abcLineStarts(
+	gms: readonly GlobalMeasure[],
+	parts: readonly Part[],
+	layout: ProjectLayout | undefined,
+): number[] {
+	const resolved = resolveLayout(layout);
+	const lineStarts = layout?.scoreLineStarts;
+	const flagsAt = (idx: number): { page: boolean; manual: boolean; source: boolean } => {
+		const pms = parts.flatMap((part) => (part.measures[idx] ? [part.measures[idx]] : []));
+		return {
+			page: pms.some((pm) => pm.pageBreak === true),
+			manual: pms.some((pm) => pm.manualBreak === true),
+			source: pms.some((pm) => pm.sysBreak === true && pm.manualBreak !== false),
+		};
+	};
+	const starts = [0];
+	let lineLength = 1;
+	for (let i = 1; i < gms.length; i++) {
+		const { page, manual, source } = flagsAt(i);
+		const breaks =
+			lineStarts !== undefined
+				? page || lineStarts.includes(gms[i]!.no)
+				: page ||
+					manual ||
+					(resolved.lineBreakMode === 'source' && source) ||
+					lineLength >= resolved.barsPerLine;
+		if (breaks) {
+			starts.push(i);
+			lineLength = 1;
+		} else {
+			lineLength += 1;
+		}
+	}
+	return starts;
+}
+
+/**
  * 將整個多部專案檔匯出為標準 ABC 記譜文字（使用 `V:` 區分分部與聲部，並以原譜音高輸出）。
  * 若 `options.jianpuDirective` 為真，將於檔頭加入 `%%jianpu 1` 指令以相容外掛檢視器。
  */
@@ -443,7 +487,6 @@ export function projectToFullAbc(project: JianpuProject, options?: AbcExportOpti
 	const initKey = firstGm?.key ?? 0;
 	const initTime: [number, number] = firstGm?.time ?? [4, 4];
 	const initTempoStr = formatAbcTempo(firstGm?.tempo ?? { beat: '4', bpm: 100 });
-	const barsPerLine = resolveLayout(project.layout).barsPerLine;
 
 	const partPlans = project.parts.map((part, pIdx) => {
 		const clef = resolveClef(part);
@@ -487,9 +530,11 @@ export function projectToFullAbc(project: JianpuProject, options?: AbcExportOpti
 	const gms = project.global.measures;
 	const outLines = [...headerLines];
 
-	for (let gmIdx = 0; gmIdx < gms.length; gmIdx += barsPerLine) {
+	const starts = abcLineStarts(gms, project.parts, project.layout);
+	for (let k = 0; k < starts.length; k++) {
+		const gmIdx = starts[k]!;
 		const startNo = gms[gmIdx]!.no;
-		const endNo = gms[Math.min(gms.length - 1, gmIdx + barsPerLine - 1)]!.no;
+		const endNo = gms[(starts[k + 1] ?? gms.length) - 1]!.no;
 		for (let pIdx = 0; pIdx < partPlans.length; pIdx++) {
 			const plan = partPlans[pIdx]!;
 			const firstIdx = plan.slots.findIndex((s) => s.gm.no >= startNo && s.gm.no <= endNo);
