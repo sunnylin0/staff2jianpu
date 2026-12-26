@@ -690,12 +690,16 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 	}
 
 	const partNames = new Map<string, string>();
+	// 分部子名稱：`part-abbreviation`，留空時不設定
+	const partAbbreviations = new Map<string, string>();
 	const partListNode = findChild(root, 'part-list');
 	if (partListNode) {
 		for (const sp of findChildren(partListNode, 'score-part')) {
 			const id = sp.attrib['id'] ?? '';
 			if (!id) continue;
 			partNames.set(id, sanitizeText(childText(sp, 'part-name')) || id);
+			const abbreviation = sanitizeText(childText(sp, 'part-abbreviation')).trim();
+			if (abbreviation) partAbbreviations.set(id, abbreviation);
 		}
 	}
 
@@ -707,10 +711,11 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 	const parsedParts = rawPartNodes.map((partNode, pIdx) => {
 		const id = partNode.attrib['id'] || `P${pIdx + 1}`;
 		const baseName = partNames.get(id) ?? id;
+		const subName = partAbbreviations.get(id);
 		const state: PartState = { divisions: 1, staves: 1, clefs: new Map(), firstClefs: new Map() };
 		const mNodes = findChildren(partNode, 'measure');
 		const measures = mNodes.map((mNode, mIdx) => parseMeasureNode(mNode, mIdx + 1, state));
-		return { id, baseName, state, measures };
+		return { id, baseName, subName, state, measures };
 	});
 
 	// 依據第一個擁有最完整資訊的分部推算全曲骨架（GlobalMeasure）
@@ -808,15 +813,16 @@ export function musicXmlBytesToProject(bytes: Uint8Array, sourceName = 'import.m
 				});
 			}
 
-			parts.push(
-				createPart({
-					id: staffCount > 1 ? `${pp.id}-s${staffNum}` : pp.id,
-					name: staffLabel,
-					octaveBase,
-					clef: SIGN_TO_CLEF[pp.state.firstClefs.get(staffNum) ?? ''],
-					measures: partMeasures,
-				}),
-			);
+			const part = createPart({
+				id: staffCount > 1 ? `${pp.id}-s${staffNum}` : pp.id,
+				name: staffLabel,
+				octaveBase,
+				clef: SIGN_TO_CLEF[pp.state.firstClefs.get(staffNum) ?? ''],
+				measures: partMeasures,
+			});
+			// 多譜表的分部拆成數個分部時，每個都沿用同一個子名稱
+			if (pp.subName) part.subName = pp.subName;
+			parts.push(part);
 		}
 		// 吉他的六線譜等非一般譜號不是大譜表
 		const plainClefs = [1, 2].every((staffNum) => {
@@ -1159,6 +1165,8 @@ export function projectToMusicXml(project: JianpuProject): string {
 		const id = `P${idx + 1}`;
 		lines.push(`    <score-part id="${id}">`);
 		lines.push(`      <part-name>${escapeXml(part.name || `Part ${idx + 1}`)}</part-name>`);
+		const subName = part.subName?.trim();
+		if (subName) lines.push(`      <part-abbreviation>${escapeXml(subName)}</part-abbreviation>`);
 		lines.push('    </score-part>');
 	});
 	lines.push('  </part-list>');

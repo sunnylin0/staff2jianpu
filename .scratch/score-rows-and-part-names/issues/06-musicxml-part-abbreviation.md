@@ -4,10 +4,10 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 匯出的 MusicXML 在 `score-part` 寫入 `part-name` 與 `part-abbreviation`
-- [ ] 子名稱留空時不寫 `part-abbreviation`（或寫空值，依現有 MusicXML 慣例）
-- [ ] 匯入 MusicXML 時讀回 `part-abbreviation` 作為子名稱
-- [ ] 匯出再匯入後子名稱與名稱都保留
-- [ ] 既有 MusicXML（沒有 `part-abbreviation`）匯入後行為不變
+- [x] 匯出的 MusicXML 在 `score-part` 寫入 `part-name` 與 `part-abbreviation`
+- [x] 子名稱留空時不寫 `part-abbreviation`（或寫空值，依現有 MusicXML 慣例）
+- [x] 匯入 MusicXML 時讀回 `part-abbreviation` 作為子名稱
+- [x] 匯出再匯入後子名稱與名稱都保留
+- [x] 既有 MusicXML（沒有 `part-abbreviation`）匯入後行為不變
