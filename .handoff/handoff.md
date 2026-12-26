@@ -1,10 +1,42 @@
 # Handoff：五線譜分部、小節選取與格式匯出入
 
 - **更新日期**：2026-12-26
-- **分支**：`feat/staff-notation-beat-alignment`，最新提交見 `git log`，**尚未推送或合併**。
+- **分支**：已快轉合併到本機 `main`（`main` 指向 `7d23240`，`feat/staff-notation-beat-alignment` 仍保留），**尚未推送**。最新提交見 `git log`。
 - **未提交**：沒有進行到一半的程式；其餘以 `git status` 為準。
-- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)只剩候選 4；待辦 A、D、E 已完成，並審查過待辦 E 的全部變更。
-- **下一步**：由使用者決定是否推送並合併到 `main`；其餘為待辦 B 的候選 4 與待辦 C。
+- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)候選 4 的歸屬規則已完成，只剩換行優先順序未收攏；待辦 A、D、E 已完成，並審查過待辦 E 的全部變更。
+- **下一步**：由使用者決定是否推送 `main`；其餘為待辦 B 的候選 4 未完成部分與待辦 C。
+
+## 未完成項目總表
+
+下表彙整所有尚未完成的項目；各項的細節見對應的待辦段落。
+
+### 待辦與架構
+
+- [ ] 候選 4（前一輪報告）：換行優先順序仍分散在 `abc.ts` 的 `abcLineStarts` 與 `jianpu.ts`，未收攏（見待辦 B）。
+- [ ] 候選 3（後一輪報告 20261226）：`openProject`、`importLocalScoreFile`、`openSampleScore` 仍用 `loadSeq`，`importFileAsNewPart` 用 `getCurrentProject() !== targetProj`，兩種過期防護未統一（LoadGate 未做）。
+- [ ] 候選 4（後一輪報告 20261226）：`locateGraceChords`、`locateVoices` 仍依賴 abcjs 位置，留在 `abc-import.ts`；完整分層未做。
+- [ ] 候選 2（後一輪報告 20261226）刻意保留的直接存取：`line-starts.ts` 的 `extendLineStarts`、`score-import.ts` 的正規化、`styles.ts` 的 `replaceLayout`、`jianpu.ts` 的唯讀渲染。
+- [ ] 執行期循環：`multi-rest.ts`、`project-builder.ts`、`skeleton-align.ts`；`embedded-project.ts`、`score-import.ts`（見 `docs/architecture.md` 第 7 節）。
+- [ ] 反向依賴：`elements/staff-abc.ts` → `abc.ts`；`measure-widths.ts` → `elements/spacing.ts`；`abc-text.ts` → `abc.ts`（`separateVoiceField`）。
+- [ ] 待辦 C 的三項（見下方）。
+
+### 待辦 C（其他）
+
+- [ ] 在瀏覽器確認合併不同長度分部時的說明文字，以及合併後按 `Ctrl+Z` 還原。
+- [ ] 總譜的「取消手動換頁」只作用在點選的分部。
+- [ ] `pnpm run check` 的 600 dpi 輸出測試在這台電腦可能逾時。
+
+### 驗證待補
+
+- [ ] `5868c38`（ABC 換行）尚未 codereview，也未在 abcjs 實際渲染匯出的 ABC 檔確認。
+- [ ] `b7c9598`（ABC 文字前處理）尚未 codereview。
+- [ ] `tests/test_encore_parity.py` 的 1 項失敗（記在待辦 E 的 06 下），最近一次確認是在待辦 D 完成時，之後未重跑，目前狀態不明。
+
+### 已知而未處理（不列入待辦，記錄在各段）
+
+- A：ABC 歌詞延長線 `_` 與休止符上的歌詞匯回後會消失；第一分部以 `Z2` 以上休止時，只寫在其他分部的拍號、調號變更會遺失；同分部兩個聲部的升降記號不互補還原；歌詞特殊字元匯出成 `\uXXXX`。
+- D：最後一個跳房後面又有右反覆時，播放多跳一次；很多小節固定在同一行又每小節變速時，速度標示可能相疊；多小節跳房的 PDF 匯入沒有真實樂譜可測。
+- E：相鄰兩小節各有一組同編號的三個八分音符六連音時，複製後會被當成同一組。
 
 ## 待辦事項
 
@@ -21,13 +53,14 @@ ticket 01–11 見 `.scratch/abc-musicxml-round-trip-fixes/issues/`，各格式�
 
 ### B. 架構檢視的候選
 
-來源是[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)，共 6 個候選，只剩候選 4，依需要再做。
+來源是[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)，共 6 個候選，候選 4 只剩換行優先順序未收攏，依需要再做。
 
 - [x] 候選 1：每個分部的小節都對齊全曲小節骨架（`2d9eeb0`）。修正 ABC、MusicXML 的數小節休止在編輯後音符錯位，以及合併小節數不同的分部；定案做法見報告的「實作結果」。
 - [x] 候選 1 討論時發現的 MIDI 匯出錯誤：漏掉和弦、連結線重複發音（`d9c5b5e`）。
 - [x] 候選 3：全曲小節骨架只用一種方式增刪，集中在 `skeleton-edit.ts`。修正曲尾增刪小節與合併分部時終止線留在中間或消失、刪除小節弄丟速度與換頁；規則見規格 0004 第 6.3 節。
 - [x] 候選 2：數小節休止的規則集中到 `multi-rest.ts`。休止在拍號、反覆等標記處斷開（只影響顯示與匯出），並修正方向鍵、播放游標、曲尾終止線與 ABC 匯出；改拍號、調號會延續到下一個變更處，並重填整小節休止。
-- [ ] 候選 4：收攏總譜與分譜各自的版面設定。
+- [x] 候選 4：收攏總譜與分譜各自的版面設定（`0787f6c`，歸屬規則已集中到 `measure-layout-scope.ts`）。未完成：報告建議的「換行優先順序」仍分散在 `abc.ts` 的 `abcLineStarts` 與 `jianpu.ts`，未收進同一處。
+  - 對照：後一輪報告（20261226）的候選 2 即此項；後一輪的候選 1、3、4 另見[架構檢視報告](../docs/arch/architecture-review-20261226-205328.html)。
 - [x] 候選 5：分譜改走總譜的排版流程（待辦 E 的 11）。
 - [x] 候選 6：右鍵選單動作只宣告一次，與拆分 `createWorkspace` 一起完成（待辦 E 的 15）；切法見報告。
 
