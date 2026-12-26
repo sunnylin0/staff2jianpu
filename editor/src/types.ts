@@ -164,6 +164,8 @@ export interface ProjectLayout {
 	scoreMeasureWidths?: Record<number, number>;
 	/** 總譜每行第一小節的小節號；未設定時依斷行模式換行。 */
 	scoreLineStarts?: number[];
+	/** 總譜組譜表的行距，以該組第一小節的小節號為鍵；未列出的為 0。 */
+	scoreRowGaps?: Record<number, number>;
 }
 
 export interface StyleTemplate {

@@ -583,3 +583,28 @@ describe('Workspace deepened module', () => {
 		expect(ws.getSnapshot().pagesSvg[0]!).toContain('高音換氣');
 	});
 });
+
+describe('總譜組譜表行距的拖動', () => {
+	const rowStartBarline = { kind: 'barline' as const, partIdx: 0, measureNo: 1, side: 'left' as const };
+
+	it('總譜中每組第一個小節的左側線上下拖動，改寫組譜表行距', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.setViewMode('score');
+		expect(
+			ws.beginDrag({ target: rowStartBarline, startClientX: 100, startClientY: 100, scaleX: 1, scaleY: 1 }),
+		).toBe(true);
+		expect(ws.moveDrag(100, 130)).not.toBeNull();
+		expect(ws.endDrag(100, 130)).toBe(true);
+		expect(ws.getSnapshot().project!.layout.scoreRowGaps).toEqual({ 1: 30 });
+	});
+
+	it('分譜中不能拖動組譜表行距', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.setViewMode('part');
+		expect(
+			ws.beginDrag({ target: rowStartBarline, startClientX: 100, startClientY: 100, scaleX: 1, scaleY: 1 }),
+		).toBe(false);
+	});
+});

@@ -5,6 +5,20 @@ import { renumberFactors, type MeasureWidthFactors } from './measure-widths';
 import { setOptional } from './optional-field';
 import type { JianpuProject, Part, ProjectLayout } from './types';
 
+/** 組譜表行距的鍵是小節號：依映射重編，映射為 null 的組移除。 */
+function renumberRowGaps(
+	gaps: Record<number, number> | undefined,
+	mapNo: (no: number) => number | null,
+): Record<number, number> | undefined {
+	if (!gaps) return undefined;
+	const out: Record<number, number> = {};
+	for (const [key, gap] of Object.entries(gaps)) {
+		const no = mapNo(Number(key));
+		if (no !== null) out[no] = gap;
+	}
+	return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /** 小節寬度與逐行小節數的範圍：總譜共用一組，每份分譜各有一組。 */
 export type MeasureWidthScope = { partIdx: number } | 'score';
 
@@ -43,6 +57,7 @@ export function renumberLayoutData(
 	mapNo: (no: number) => number | null,
 	measureCount: number,
 ): void {
+	setOptional(project.layout, 'scoreRowGaps', renumberRowGaps(project.layout.scoreRowGaps, mapNo));
 	const stores = [scoreStore(project.layout), ...project.parts.map(partStore)];
 	for (const store of stores) {
 		store.setWidths(renumberFactors(store.widths, mapNo));

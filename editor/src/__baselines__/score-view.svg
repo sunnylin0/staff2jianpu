@@ -8,6 +8,7 @@
 <line x1="42" y1="68" x2="553" y2="68" stroke="#666" stroke-width="0.7" />
 <text x="42" y="86" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="10" font-weight="700" fill="#111">1 = C　4/4</text>
 <text x="553" y="86" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. 1 – 6</text>
+<g class="score-system" data-first-measure="1">
 <line x1="72.0" y1="157.0" x2="72.0" y2="319.9" stroke="#111" stroke-width="1.4" />
 <line x1="169.6" y1="157.0" x2="169.6" y2="319.9" stroke="#999" stroke-width="0.45" />
 <line x1="278.8" y1="157.0" x2="278.8" y2="319.9" stroke="#999" stroke-width="0.45" />
@@ -353,6 +354,8 @@
 </g>
 </g>
 </g>
+</g>
+<g class="score-system" data-first-measure="6">
 <line x1="72.0" y1="365.9" x2="72.0" y2="446.9" stroke="#111" stroke-width="1.4" />
 <line x1="553.0" y1="365.9" x2="553.0" y2="446.9" stroke="#999" stroke-width="0.45" />
 <g class="score-part-row" data-part-idx="0">
@@ -390,6 +393,7 @@
 <rect x="549.0" y="424.4" width="5.5" height="22.5" fill="transparent" />
 <line x1="549.5" y1="424.375" x2="549.5" y2="446.875" stroke="#111" stroke-width="0.7" />
 <line x1="553.0" y1="424.375" x2="553.0" y2="446.875" stroke="#111" stroke-width="2.2" />
+</g>
 </g>
 </g>
 </g>

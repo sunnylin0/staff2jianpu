@@ -13,6 +13,7 @@ import {
 import { DEFAULT_PAGE_TEXT_X, DEFAULT_PAGE_TEXT_Y } from './jianpu';
 import { clampBarlineShift, findInnerBarline, type InnerBarline } from './measure-widths';
 import { selectionToDomSelectors } from './selection-codec';
+import { scoreRowGapAt, setScoreRowGapCommand } from './score-row-gap';
 import { resolveLayout } from './styles';
 import type { JianpuProject, Offset2D } from './types';
 import { findPartMeasure, rowPrefix, widthScope, type WorkspaceCore } from './workspace-core';
@@ -36,7 +37,9 @@ export type DragTargetSpec =
 			verse: number;
 	  }
 	| { kind: 'mark'; sel: MarkSelection }
-	| { kind: 'text'; index: number; pageW: number; pageH: number };
+	| { kind: 'text'; index: number; pageW: number; pageH: number }
+	/** 總譜某組與上一組之間的行距（以該組第一個小節為鍵）。 */
+	| { kind: 'rowGap'; partIdx: number; measureNo: number };
 
 export interface DragStartInput {
 	target: DragTargetSpec;
@@ -102,6 +105,8 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 		switch (target.kind) {
 			case 'barline':
 				return barlineSelector(barline!, target.partIdx);
+			case 'rowGap':
+				return `.score-system[data-first-measure="${target.measureNo}"]`;
 			case 'measureNo': {
 				if (target.mode === 'base') return '.selectable[data-select-type="measureNo"]';
 				const { partIdx, measureNo } = target;
@@ -128,6 +133,8 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 				const barline = findInnerBarline(state.measureLines, target);
 				return barline && { ...at(undefined), barline };
 			}
+			case 'rowGap':
+				return at({ dx: 0, dy: scoreRowGapAt(project.layout.scoreRowGaps, target.measureNo) });
 			case 'measureNo': {
 				const part = project.parts[target.partIdx];
 				if (!part || ly.measureNoPosition === 'none') return null;
@@ -165,9 +172,11 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 		}
 	}
 
-	function begin(input: DragStartInput): boolean {
+	function begin(rawInput: DragStartInput): boolean {
 		const { project, insertTextMode } = state;
 		if (!project || insertTextMode) return false;
+		// 總譜每組第一個小節的左側小節線，改為上下拖動組譜表行距
+		const input: DragStartInput = { ...rawInput, target: rowGapTargetOf(rawInput.target) ?? rawInput.target };
 		const origin = readOrigin(project, input.target);
 		if (!origin) return false;
 		drag = {
@@ -179,17 +188,26 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 		return true;
 	}
 
+	/** 總譜中每組第一個小節的左側小節線，對應組譜表行距；其他情況為 `null`。 */
+	function rowGapTargetOf(target: DragTargetSpec): DragTargetSpec | null {
+		if (target.kind !== 'barline' || target.side !== 'left' || state.viewMode !== 'score') return null;
+		const startsRow = state.measureLines.some((line) => line[0]?.no === target.measureNo);
+		return startsRow ? { kind: 'rowGap', partIdx: target.partIdx, measureNo: target.measureNo } : null;
+	}
+
 	function move(clientX: number, clientY: number): DragPreview | null {
 		if (!drag) return null;
 		const dxPx = clientX - drag.startClientX;
 		const dyPx = clientY - drag.startClientY;
 		const { barline } = drag;
-		// 小節線只能左右移動，上下晃動仍視為點選
-		if (!drag.moved && (barline ? Math.abs(dxPx) : Math.hypot(dxPx, dyPx)) > 4) drag.moved = true;
+		const rowGap = drag.target.kind === 'rowGap';
+		// 小節線只能左右移動，組譜表行距只能上下移動；其他的晃動仍視為點選
+		const travel = barline ? Math.abs(dxPx) : rowGap ? Math.abs(dyPx) : Math.hypot(dxPx, dyPx);
+		if (!drag.moved && travel > 4) drag.moved = true;
 		if (!drag.moved) return null;
 		state.dragPreview = {
 			selector: drag.previewSelector,
-			dxSvg: barline ? clampBarlineShift(barline, dxPx * drag.scaleX) : dxPx * drag.scaleX,
+			dxSvg: barline ? clampBarlineShift(barline, dxPx * drag.scaleX) : rowGap ? 0 : dxPx * drag.scaleX,
 			dySvg: barline ? 0 : dyPx * drag.scaleY,
 		};
 		emit(['dragPreview']);
@@ -210,6 +228,9 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 	/** 拖動的元素會成為選取；插入的文字維持原本的選取。 */
 	function selectionOf(target: Exclude<DragTargetSpec, { kind: 'text' }>): EditorSelection {
 		if (target.kind === 'barline') return target;
+		if (target.kind === 'rowGap') {
+			return { kind: 'barline', partIdx: target.partIdx, measureNo: target.measureNo, side: 'left' };
+		}
 		if (target.kind === 'mark') return target.sel;
 		if (target.kind === 'lyric') return lyricSelection(target);
 		return { kind: 'measureNo', partIdx: target.partIdx, measureNo: target.measureNo };
@@ -221,6 +242,8 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 		switch (target.kind) {
 			case 'barline':
 				return moveBarlineCommand(proj, widthScope(state), from.barline!, svgDx);
+			case 'rowGap':
+				return setScoreRowGapCommand(proj, target.measureNo, from.offset.dy + svgDy);
 			case 'measureNo':
 				return target.mode === 'base'
 					? moveMeasureNumberBaseOffsetCommand(proj, offset)

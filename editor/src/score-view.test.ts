@@ -218,3 +218,40 @@ describe('插入文字格的字級', () => {
 		expect(svg).toMatch(/font-size="7"[^>]*>舊文字<\/text>/);
 	});
 });
+
+describe('總譜組譜表行距', () => {
+	it('指定組的行距加在該組上方，之後的組一起下移；前面的組不變', () => {
+		const withGap = makeScoreTestProject();
+		withGap.layout.lineBreakMode = 'fixed';
+		withGap.layout.barsPerLine = 1; // 三個小節 → 三組譜表
+		withGap.layout.scoreRowGaps = { 2: 20 };
+		const plain = makeScoreTestProject();
+		plain.layout.lineBreakMode = 'fixed';
+		plain.layout.barsPerLine = 1;
+
+		const rectY = (svg: string, no: number): number =>
+			Number(svg.match(new RegExp(`data-measure-no="${no}"><rect x="[\\d.]+" y="([\\d.]+)"`))?.[1]);
+		const a = renderScorePagesSvg(plain)[0]!;
+		const b = renderScorePagesSvg(withGap)[0]!;
+
+		expect(rectY(b, 1)).toBeCloseTo(rectY(a, 1), 1);
+		expect(rectY(b, 2) - rectY(a, 2)).toBeCloseTo(20, 1);
+		expect(rectY(b, 3) - rectY(a, 3)).toBeCloseTo(20, 1);
+		expect(b).toContain('class="score-system" data-first-measure="2"');
+	});
+
+	it('第一組的行距為上邊界，整體下移', () => {
+		const proj = makeScoreTestProject();
+		proj.layout.lineBreakMode = 'fixed';
+		proj.layout.barsPerLine = 1;
+		const plain = renderScorePagesSvg(makeScoreTestProject())[0]!;
+		proj.layout.scoreRowGaps = { 1: 30 };
+		const shifted = renderScorePagesSvg(proj)[0]!;
+		// 限定在第一組的群組內取值，避免抓到表頭的同號元素
+		const first = (svg: string): number =>
+			Number(
+				svg.match(/data-first-measure="1">[\s\S]*?data-measure-no="1"><rect x="[\d.]+" y="([\d.]+)"/)?.[1],
+			);
+		expect(first(shifted) - first(plain)).toBeCloseTo(30, 1);
+	});
+});
