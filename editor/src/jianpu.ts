@@ -1031,6 +1031,7 @@ function layoutLineWidths(
 	leadWidth: (index: number) => number,
 	noteScale: number,
 	factors: MeasureWidthFactors | undefined,
+	ends: MeasureWidthFactors,
 ): LineWidths[] {
 	return lines.map(({ indices, measures }) =>
 		layoutMeasureWidths(
@@ -1048,6 +1049,7 @@ function layoutLineWidths(
 			}),
 			usableWidth - leadWidth(indices[0]!),
 			factors,
+			ends,
 		),
 	);
 }
@@ -3501,6 +3503,7 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderOpti
 			staffStartX: marginLeft + partLabelColumnW + braceColumnW,
 			labelSize,
 			widthFactors: project.layout.scoreMeasureWidths,
+			widthEnds: project.layout.scoreLineEnds ?? {},
 			lineStarts: project.layout.scoreLineStarts,
 			scoreRowGaps: project.layout.scoreRowGaps ?? {},
 			partLabel: '總譜',
@@ -3553,6 +3556,7 @@ export function renderPartPagesSvg(project: JianpuProject, partIndex = 0, option
 			staffStartX: marginLeft + 18,
 			labelSize: null,
 			widthFactors: parts[0]!.measureWidths,
+			widthEnds: parts[0]!.lineEnds ?? {},
 			lineStarts: parts[0]!.lineStarts,
 			partLabel: isJianpu ? `${name}簡譜` : name,
 			defaultFooter: isJianpu ? formatFooterOctaveText(parts[0]!) : '',
@@ -3572,6 +3576,8 @@ interface SystemPagesConfig {
 	/** 左側分部名稱的字級；分譜為 `null`，不標示也不留欄位。 */
 	labelSize: number | null;
 	widthFactors: MeasureWidthFactors | undefined;
+	/** 行尾小節縮短的量（見 `layoutMeasureWidths`）。 */
+	widthEnds: MeasureWidthFactors;
 	lineStarts: LineStarts | undefined;
 	/** 頁首左側的名稱。 */
 	partLabel: string;
@@ -3592,7 +3598,7 @@ function renderSystemPagesSvg(
 	const expandedByPart = config.rows.map((entry, rowIdx) =>
 		rowIdx === 0 ? entry : { ...entry, slots: entry.slots.map((slot) => ({ ...slot, tempoChange: null })) },
 	);
-	const { widthFactors, lineStarts } = config;
+	const { widthFactors, widthEnds, lineStarts } = config;
 	const selected = options?.selected ?? null;
 	const invalidMeasuresByPart = options?.invalidMeasuresByPart;
 	const { st, lyCfg, pageWidth, pageHeight, marginRight } = shell;
@@ -3620,6 +3626,7 @@ function renderSystemPagesSvg(
 		leadWidth,
 		spacingNoteScale,
 		widthFactors,
+		widthEnds,
 	);
 	options?.onMeasureLines?.(lineWidths.map((line) => line.measures));
 	const systems = buildSystems(config, expandedByPart, brokenLines, metrics, lineWidths, st, lyCfg);

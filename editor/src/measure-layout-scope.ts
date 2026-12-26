@@ -5,16 +5,16 @@ import { renumberFactors, type MeasureWidthFactors } from './measure-widths';
 import { setOptional } from './optional-field';
 import type { JianpuProject, Part, ProjectLayout } from './types';
 
-/** 組譜表行距的鍵是小節號：依映射重編，映射為 null 的組移除。 */
-function renumberRowGaps(
-	gaps: Record<number, number> | undefined,
+/** 以小節號為鍵的數值表（組譜表行距、行尾縮短量）：依映射重編，映射為 null 的項目移除。 */
+function renumberByNo(
+	table: Record<number, number> | undefined,
 	mapNo: (no: number) => number | null,
 ): Record<number, number> | undefined {
-	if (!gaps) return undefined;
+	if (!table) return undefined;
 	const out: Record<number, number> = {};
-	for (const [key, gap] of Object.entries(gaps)) {
+	for (const [key, value] of Object.entries(table)) {
 		const no = mapNo(Number(key));
-		if (no !== null) out[no] = gap;
+		if (no !== null) out[no] = value;
 	}
 	return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -22,26 +22,32 @@ function renumberRowGaps(
 /** 小節寬度與逐行小節數的範圍：總譜共用一組，每份分譜各有一組。 */
 export type MeasureWidthScope = { partIdx: number } | 'score';
 
-/** 一組存放位置的寬度與行首；寫入時若值為 `undefined`，欄位會移除。 */
+/** 一組存放位置的寬度、行首與行尾縮短量；寫入時若值為 `undefined`，欄位會移除。 */
 export interface LayoutStore {
 	readonly widths: MeasureWidthFactors | undefined;
 	readonly lineStarts: LineStarts | undefined;
+	readonly ends: MeasureWidthFactors | undefined;
 	setWidths(factors: MeasureWidthFactors | undefined): void;
 	setLineStarts(starts: LineStarts | undefined): void;
+	setEnds(ends: MeasureWidthFactors | undefined): void;
 }
 
 const scoreStore = (layout: ProjectLayout): LayoutStore => ({
 	widths: layout.scoreMeasureWidths,
 	lineStarts: layout.scoreLineStarts,
+	ends: layout.scoreLineEnds,
 	setWidths: (factors) => setOptional(layout, 'scoreMeasureWidths', factors),
 	setLineStarts: (starts) => setOptional(layout, 'scoreLineStarts', starts),
+	setEnds: (ends) => setOptional(layout, 'scoreLineEnds', ends),
 });
 
 const partStore = (part: Part): LayoutStore => ({
 	widths: part.measureWidths,
 	lineStarts: part.lineStarts,
+	ends: part.lineEnds,
 	setWidths: (factors) => setOptional(part, 'measureWidths', factors),
 	setLineStarts: (starts) => setOptional(part, 'lineStarts', starts),
+	setEnds: (ends) => setOptional(part, 'lineEnds', ends),
 });
 
 /** 範圍內的存放位置；分部不存在時為 `null`。 */
@@ -51,16 +57,17 @@ export function layoutStore(project: JianpuProject, scope: MeasureWidthScope): L
 	return part ? partStore(part) : null;
 }
 
-/** 增刪小節後，總譜與所有分部的寬度與行首都依映射函式重編號。 */
+/** 增刪小節後，總譜與所有分部的寬度、行首與行尾縮短量都依映射函式重編號。 */
 export function renumberLayoutData(
 	project: JianpuProject,
 	mapNo: (no: number) => number | null,
 	measureCount: number,
 ): void {
-	setOptional(project.layout, 'scoreRowGaps', renumberRowGaps(project.layout.scoreRowGaps, mapNo));
+	setOptional(project.layout, 'scoreRowGaps', renumberByNo(project.layout.scoreRowGaps, mapNo));
 	const stores = [scoreStore(project.layout), ...project.parts.map(partStore)];
 	for (const store of stores) {
 		store.setWidths(renumberFactors(store.widths, mapNo));
 		store.setLineStarts(renumberLineStarts(store.lineStarts, mapNo, measureCount));
+		store.setEnds(renumberByNo(store.ends, mapNo));
 	}
 }

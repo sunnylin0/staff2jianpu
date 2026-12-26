@@ -64,6 +64,9 @@ export function reorderPart(project: JianpuProject, fromIdx: number, toIdx: numb
 		const [upperStarts, lowerStarts] = [upper.lineStarts, lower.lineStarts];
 		setOptional(upper, 'lineStarts', lowerStarts);
 		setOptional(lower, 'lineStarts', upperStarts);
+		const [upperEnds, lowerEnds] = [upper.lineEnds, lower.lineEnds];
+		setOptional(upper, 'lineEnds', lowerEnds);
+		setOptional(lower, 'lineEnds', upperEnds);
 	} else {
 		units.splice(toUnit, 0, ...units.splice(fromUnit, 1));
 	}

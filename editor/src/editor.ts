@@ -1116,10 +1116,19 @@ export function moveBarlineCommand(
 ): boolean {
 	const shift = clampBarlineShift(barline, dx);
 	if (Math.abs(shift) < 0.01) return false;
-	const factors = shiftedFactors(barline, shift);
 	const store = layoutStore(project, scope);
 	if (!store) return false;
-	store.setWidths(mergeFactors(store.widths, factors));
+	if (barline.end) {
+		// 行尾小節線只改它自己的縮短量（只會縮短，不超過整行的可用寬度）
+		const no = barline.line[barline.left]!.no;
+		const next = Math.min(0, Number(((store.ends?.[no] ?? 0) + shift).toFixed(6)));
+		const ends = { ...store.ends };
+		if (next === 0) delete ends[no];
+		else ends[no] = next;
+		store.setEnds(Object.keys(ends).length > 0 ? ends : undefined);
+		return true;
+	}
+	store.setWidths(mergeFactors(store.widths, shiftedFactors(barline, shift)));
 	return true;
 }
 

@@ -58,3 +58,12 @@ describe('增刪小節後組譜表行距重編號', () => {
 		expect(project.layout.scoreRowGaps).toEqual({ 5: 12 });
 	});
 });
+
+describe('增刪小節後行尾縮短量重編號', () => {
+	it('行尾縮短量跟著小節移動', () => {
+		const project = blankProject();
+		project.layout.scoreLineEnds = { 3: -5 };
+		renumberLayoutData(project, (no) => no + 2, 20);
+		expect(project.layout.scoreLineEnds).toEqual({ 5: -5 });
+	});
+});

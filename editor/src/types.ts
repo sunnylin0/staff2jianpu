@@ -102,6 +102,8 @@ export interface Part {
 	clef?: Clef;
 	/** 分譜的小節寬度倍率，以小節號為鍵；未列出的小節為 1。 */
 	measureWidths?: Record<number, number>;
+	/** 分譜行尾小節的縮短量（寬度），以小節號為鍵；只會縮短，未列出的為 0。 */
+	lineEnds?: Record<number, number>;
 	/** 分譜每行第一小節的小節號；未設定時依斷行模式換行。 */
 	lineStarts?: number[];
 	/** 相同值的兩個相鄰分部組成大譜表；分譜共用第一個分部的小節寬度倍率與逐行小節數。 */
@@ -166,6 +168,8 @@ export interface ProjectLayout {
 	scoreLineStarts?: number[];
 	/** 總譜組譜表的行距，以該組第一小節的小節號為鍵；未列出的為 0。 */
 	scoreRowGaps?: Record<number, number>;
+	/** 總譜行尾小節的縮短量（寬度），以小節號為鍵；只會縮短，未列出的為 0。 */
+	scoreLineEnds?: Record<number, number>;
 }
 
 export interface StyleTemplate {

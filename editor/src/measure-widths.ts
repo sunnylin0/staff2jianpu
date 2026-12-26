@@ -13,6 +13,8 @@ export interface MeasureWidth {
 	width: number;
 	/** 拖動時可縮到的最小寬；原本就更窄的小節為 `base`。 */
 	min: number;
+	/** 行尾小節最多能拉到的寬度（整行不超過可用寬度）；其他小節沒有。 */
+	max?: number;
 }
 
 export type MeasureLine = MeasureWidth[];
@@ -22,6 +24,8 @@ export interface InnerBarline {
 	line: MeasureLine;
 	/** 左側小節在行中的索引。 */
 	left: number;
+	/** 行尾的小節線（最後一個小節的右側）：只改它自己的寬度。 */
+	end?: boolean;
 }
 
 /** 位數要夠多，換算誤差才不會讓其他小節的座標跳動。 */
@@ -51,7 +55,7 @@ export interface LineWidths {
 /**
  * 分配一行中各小節的寬度並套用倍率；整行總寬不變，每個小節不小於最小寬。
  */
-export function layoutMeasureWidths(
+function fillLineWidths(
 	columns: readonly WidthColumn[],
 	totalWidth: number,
 	factors: MeasureWidthFactors | undefined,
@@ -79,7 +83,36 @@ export function layoutMeasureWidths(
 	};
 }
 
-/** 找出可拖動的小節線；行首與行尾的小節線回傳 `null`。 */
+/**
+ * 分配一行中各小節的寬度並套用倍率；整行總寬由各小節的寬度加總決定，每個小節不小於最小寬。
+ *
+ * 行尾小節（最後一個）可另外縮短（`ends`，單位為寬度）：其他小節不受影響，行長因此比可用寬度短，
+ * 不會超過整行的可用寬度。
+ */
+export function layoutMeasureWidths(
+	columns: readonly WidthColumn[],
+	totalWidth: number,
+	factors: MeasureWidthFactors | undefined,
+	ends?: MeasureWidthFactors,
+): LineWidths {
+	const fill = fillLineWidths(columns, totalWidth, factors);
+	const last = fill.measures.length - 1;
+	const lastNo = columns[last]?.no;
+	const raw = lastNo === undefined ? undefined : ends?.[lastNo];
+	// 非有限的數值視為 0，避免寬度變成 NaN
+	const shorten =
+		lastNo === undefined || typeof raw !== 'number' || !Number.isFinite(raw) ? 0 : Math.min(0, raw);
+	if (last < 0 || shorten === 0) return fill;
+	const tail = fill.measures[last]!;
+	// 最大寬即原本填滿時的寬度，拉長不會超過整行的可用寬度
+	const width = Math.max(tail.min, Math.min(tail.width, tail.width + shorten));
+	return {
+		unit: fill.unit,
+		measures: [...fill.measures.slice(0, last), { ...tail, width, max: tail.width }],
+	};
+}
+
+/** 找出可拖動的小節線；行首的小節線回傳 `null`，行尾的右側小節線為 `end`。 */
 export function findInnerBarline(
 	lines: readonly MeasureLine[],
 	{ measureNo, side }: { measureNo: number; side: 'left' | 'right' },
@@ -87,15 +120,22 @@ export function findInnerBarline(
 	for (const line of lines) {
 		const index = line.findIndex((m) => m.no === measureNo);
 		if (index < 0) continue;
+		const last = line.length - 1;
+		if (side === 'right' && index === last) return { line, left: index, end: true };
 		const left = side === 'left' ? index - 1 : index;
-		return left >= 0 && left < line.length - 1 ? { line, left } : null;
+		return left >= 0 && left < last ? { line, left } : null;
 	}
 	return null;
 }
 
 /** 將水平位移限制在左右兩個小節都不小於最小寬的範圍內。 */
-export function clampBarlineShift({ line, left }: InnerBarline, dx: number): number {
+export function clampBarlineShift({ line, left, end }: InnerBarline, dx: number): number {
 	const shrinkable = (m: MeasureWidth): number => Math.max(0, m.width - m.min);
+	if (end) {
+		// 行尾小節只能拉到整行的可用寬度，縮小則不低於最小寬
+		const tail = line[left]!;
+		return Math.min((tail.max ?? tail.width) - tail.width, Math.max(-shrinkable(tail), dx));
+	}
 	return Math.min(shrinkable(line[left + 1]!), Math.max(-shrinkable(line[left]!), dx));
 }
 

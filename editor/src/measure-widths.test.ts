@@ -3,7 +3,12 @@ import { setPartNotationCommand } from './editor';
 import { deleteMeasureCommand, insertMeasureCommand } from './skeleton-edit';
 import { groupGrandStaffCommand, ungroupGrandStaffCommand } from './grand-staff';
 import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
-import type { MeasureLine } from './measure-widths';
+import {
+	findInnerBarline,
+	layoutMeasureWidths,
+	type MeasureLine,
+	type MeasureWidthFactors,
+} from './measure-widths';
 import { buildJianpuProject, createNoteEvent, createPart } from './project-builder';
 import { parseJianpuProjectJson } from './score-import';
 import { loadStaffBuilder } from './staff-loader';
@@ -99,7 +104,7 @@ describe('Ticket 17 拖動小節線', () => {
 		expect(without(after, [2, 3])).toBe(without(before, [2, 3]));
 	});
 
-	it('行中反覆記號的左小節線等同前一小節的右小節線；行首與行尾不能拖', () => {
+	it('行中反覆記號的左小節線等同前一小節的右小節線；行首不能拖，行尾的右側小節線可以拖', () => {
 		const right = open();
 		const left = open();
 		expect(right.commitDrag(bar(2), { dx: -10, dy: 0 })).toBe(true);
@@ -107,11 +112,12 @@ describe('Ticket 17 拖動小節線', () => {
 		expect(boxes(svgOf(left))).toEqual(boxes(svgOf(right)));
 
 		const ws = open();
-		for (const target of [bar(4), bar(8), bar(1, 'left'), bar(5, 'left')]) {
+		for (const target of [bar(1, 'left'), bar(5, 'left')]) {
 			expect(ws.canDragBarline(target)).toBe(false);
 			expect(ws.commitDrag(target, { dx: 20, dy: 0 })).toBe(false);
 		}
 		expect(ws.canDragBarline(bar(5))).toBe(true);
+		expect(ws.canDragBarline(bar(8))).toBe(true);
 		expect(ws.getSnapshot().canUndo).toBe(false);
 	});
 
@@ -265,6 +271,24 @@ describe('Ticket 17 拖動小節線', () => {
 		expect(project.layout.scoreMeasureWidths).toEqual(widths);
 		expect(renderScorePagesSvg(project).join('')).not.toContain('NaN');
 	});
+
+	it('行尾小節線只縮短最後一小節，其他小節寬度不變；拉回時不超過原本寬度', () => {
+		const ws = open();
+		const widthOf = (svg: string, no: number): number => boxes(svg).find((b) => b.no === no)!.width;
+		const before = svgOf(ws);
+		expect(ws.commitDrag(bar(8), { dx: -20, dy: 0 })).toBe(true);
+		const after = svgOf(ws);
+		for (const other of [1, 2, 3, 4, 5, 6, 7]) {
+			expect(widthOf(after, other)).toBeCloseTo(widthOf(before, other), 1);
+		}
+		expect(widthOf(after, 8)).toBeCloseTo(widthOf(before, 8) - 20, 0);
+		expect(ws.getSnapshot().project!.parts[0]!.lineEnds).toEqual({ 8: -20 });
+
+		// 拉回超過原本寬度：停在原本寬度，縮短量清除
+		expect(ws.commitDrag(bar(8), { dx: 999, dy: 0 })).toBe(true);
+		expect(ws.getSnapshot().project!.parts[0]!.lineEnds).toBeUndefined();
+		expect(widthOf(svgOf(ws), 8)).toBeCloseTo(widthOf(before, 8), 0);
+	});
 });
 
 describe('Ticket 18 小節寬度的還原與沿用', () => {
@@ -383,5 +407,45 @@ describe('Ticket 18 小節寬度的還原與沿用', () => {
 		ws.mutate((proj) => insertMeasureCommand(proj, 1));
 		ws.mutate((proj) => ungroupGrandStaffCommand(proj, 0));
 		expect(factorsOf(ws.getSnapshot().project!).slice(0, 2)).toEqual([{ 6: 0.8 }, { 4: 1.2 }]);
+	});
+});
+
+describe('行尾小節線（票 02）', () => {
+	/** 三個等寬的小節，最後一個的最小寬為 20。 */
+	const columns = [1, 2, 3].map((no) => ({
+		no,
+		weight: 1,
+		minWidth: 20,
+		clearWidth: () => 0,
+	}));
+	const measuresOf = (ends?: MeasureWidthFactors) =>
+		layoutMeasureWidths(columns, 300, undefined, ends).measures;
+	const total = (ends?: MeasureWidthFactors) => measuresOf(ends).reduce((sum, m) => sum + m.width, 0);
+
+	it('縮短最後一小節只改它的寬度，其他小節不變，行長比可用寬度短', () => {
+		const plain = measuresOf();
+		const shorter = measuresOf({ 3: -40 });
+		expect(shorter[0]!.width).toBeCloseTo(plain[0]!.width, 6);
+		expect(shorter[1]!.width).toBeCloseTo(plain[1]!.width, 6);
+		expect(shorter[2]!.width).toBeCloseTo(plain[2]!.width - 40, 6);
+		expect(total({ 3: -40 })).toBeLessThan(300);
+	});
+
+	it('不會拉長超過整行的可用寬度；正值會被忽略', () => {
+		const plain = measuresOf();
+		expect(total({ 3: 60 })).toBeCloseTo(300, 6);
+		expect(measuresOf({ 3: 60 })[2]!.width).toBeCloseTo(plain[2]!.width, 6);
+		expect(measuresOf({ 3: -40 })[2]!.max).toBeCloseTo(plain[2]!.width, 6);
+	});
+
+	it('縮小時不低於最小寬', () => {
+		expect(measuresOf({ 3: -999 })[2]!.width).toBe(20);
+	});
+
+	it('行首小節線不能拖，內部小節線與行尾的右側小節線可以拖', () => {
+		const line = measuresOf();
+		expect(findInnerBarline([line], { measureNo: 1, side: 'left' })).toBeNull();
+		expect(findInnerBarline([line], { measureNo: 2, side: 'right' })).toMatchObject({ left: 1 });
+		expect(findInnerBarline([line], { measureNo: 3, side: 'right' })).toMatchObject({ left: 2, end: true });
 	});
 });

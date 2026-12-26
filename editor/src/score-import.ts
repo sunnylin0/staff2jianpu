@@ -108,6 +108,7 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 	const { scoreMeasureWidths, scoreLineStarts } = normalizedLayout;
 	setOptional(normalizedLayout, 'scoreMeasureWidths', normalizeFactors(scoreMeasureWidths));
 	setOptional(normalizedLayout, 'scoreLineStarts', normalizeLineStarts(scoreLineStarts));
+	setOptional(normalizedLayout, 'scoreLineEnds', normalizeLineEnds(normalizedLayout.scoreLineEnds));
 
 	const project = parsed as unknown as JianpuProject;
 	for (const part of project.parts) {
@@ -115,6 +116,7 @@ export function parseJianpuProjectJson(rawText: string): JianpuProject {
 		if (part.clef !== undefined && !CLEFS.has(part.clef)) delete part.clef;
 		setOptional(part, 'measureWidths', normalizeFactors(part.measureWidths));
 		setOptional(part, 'lineStarts', normalizeLineStarts(part.lineStarts));
+		setOptional(part, 'lineEnds', normalizeLineEnds(part.lineEnds));
 		revealCoveredMarks(part);
 		separateSlurIds(part);
 	}
@@ -236,4 +238,16 @@ export async function importScoreFile(
 	host: ScoreImportHost = {},
 ): Promise<ParsedScoreImport | null> {
 	return importScoreBytes(file.name, new Uint8Array(await file.arrayBuffer()), host);
+}
+
+/** 行尾縮短量：只保留有限且不為正的數值（只會縮短）；沒有有效項目時為 `undefined`。 */
+function normalizeLineEnds(raw: unknown): Record<number, number> | undefined {
+	if (!raw || typeof raw !== 'object') return undefined;
+	const out: Record<number, number> = {};
+	for (const [key, value] of Object.entries(raw)) {
+		const no = Number(key);
+		if (Number.isInteger(no) && typeof value === 'number' && Number.isFinite(value) && value < 0)
+			out[no] = value;
+	}
+	return Object.keys(out).length > 0 ? out : undefined;
 }

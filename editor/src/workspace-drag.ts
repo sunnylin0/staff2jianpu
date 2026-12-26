@@ -88,10 +88,11 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 	let suppressNextClick = false;
 
 	/** 總譜各分部的同一條小節線，以及緊接在後的反覆記號，要一起移動。 */
-	function barlineSelector({ line, left }: InnerBarline, partIdx: number): string {
+	function barlineSelector({ line, left, end }: InnerBarline, partIdx: number): string {
+		// 行尾小節線只有右側一條
 		const sides = [
 			{ measureNo: line[left]!.no, side: 'right' as const },
-			{ measureNo: line[left + 1]!.no, side: 'left' as const },
+			...(end ? [] : [{ measureNo: line[left + 1]!.no, side: 'left' as const }]),
 		];
 		const selectors = sides.map((bar) => selectionToDomSelectors({ kind: 'barline', partIdx, ...bar })[0]!);
 		// 大譜表兩行之間的小節線一起移動
