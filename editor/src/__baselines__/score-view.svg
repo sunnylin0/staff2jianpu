@@ -358,21 +358,21 @@
 <g class="score-system" data-first-measure="6">
 <g transform="translate(-36, 0)">
 <line x1="72.0" y1="365.9" x2="72.0" y2="446.9" stroke="#111" stroke-width="1.4" />
-<line x1="553.0" y1="365.9" x2="553.0" y2="446.9" stroke="#999" stroke-width="0.45" />
+<line x1="589.0" y1="365.9" x2="589.0" y2="446.9" stroke="#999" stroke-width="0.45" />
 <g class="score-part-row" data-part-idx="0">
 <g class="selectable" data-select-type="barline" data-measure-no="6" data-barline-side="left">
 <rect x="72.5" y="365.9" width="5.5" height="22.5" fill="transparent" />
 <line x1="74.0" y1="365.875" x2="74.0" y2="388.375" stroke="#111" stroke-width="0.7" />
 </g>
 <g class="measure-group" data-measure-no="6">
-<rect x="78.0" y="356.4" width="475.0" height="58.5" data-at0-x="315.5" data-baseline-y="380.4" fill="transparent" />
+<rect x="78.0" y="356.4" width="511.0" height="58.5" data-at0-x="333.5" data-baseline-y="380.4" fill="transparent" />
 <g class="selectable" data-select-type="pitch" data-measure-no="6" data-voice-idx="0" data-event-idx="0" data-pitch-idx="0">
-<text x="315.5" y="380.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">0</text>
+<text x="333.5" y="380.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">0</text>
 </g>
 <g class="selectable" data-select-type="barline" data-measure-no="6" data-barline-side="right">
-<rect x="549.0" y="365.9" width="5.5" height="22.5" fill="transparent" />
-<line x1="549.5" y1="365.875" x2="549.5" y2="388.375" stroke="#111" stroke-width="0.7" />
-<line x1="553.0" y1="365.875" x2="553.0" y2="388.375" stroke="#111" stroke-width="2.2" />
+<rect x="585.0" y="365.9" width="5.5" height="22.5" fill="transparent" />
+<line x1="585.5" y1="365.875" x2="585.5" y2="388.375" stroke="#111" stroke-width="0.7" />
+<line x1="589.0" y1="365.875" x2="589.0" y2="388.375" stroke="#111" stroke-width="2.2" />
 </g>
 </g>
 <g class="selectable" data-select-type="measureNo" data-measure-no="6">
@@ -386,14 +386,14 @@
 <line x1="74.0" y1="424.375" x2="74.0" y2="446.875" stroke="#111" stroke-width="0.7" />
 </g>
 <g class="measure-group" data-measure-no="6">
-<rect x="78.0" y="414.9" width="475.0" height="58.5" data-at0-x="315.5" data-baseline-y="438.9" fill="transparent" />
+<rect x="78.0" y="414.9" width="511.0" height="58.5" data-at0-x="333.5" data-baseline-y="438.9" fill="transparent" />
 <g class="selectable" data-select-type="pitch" data-measure-no="6" data-voice-idx="0" data-event-idx="0" data-pitch-idx="0">
-<text x="315.5" y="438.9" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">0</text>
+<text x="333.5" y="438.9" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">0</text>
 </g>
 <g class="selectable" data-select-type="barline" data-measure-no="6" data-barline-side="right">
-<rect x="549.0" y="424.4" width="5.5" height="22.5" fill="transparent" />
-<line x1="549.5" y1="424.375" x2="549.5" y2="446.875" stroke="#111" stroke-width="0.7" />
-<line x1="553.0" y1="424.375" x2="553.0" y2="446.875" stroke="#111" stroke-width="2.2" />
+<rect x="585.0" y="424.4" width="5.5" height="22.5" fill="transparent" />
+<line x1="585.5" y1="424.375" x2="585.5" y2="446.875" stroke="#111" stroke-width="0.7" />
+<line x1="589.0" y1="424.375" x2="589.0" y2="446.875" stroke="#111" stroke-width="2.2" />
 </g>
 </g>
 </g>

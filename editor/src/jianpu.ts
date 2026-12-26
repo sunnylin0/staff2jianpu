@@ -1032,8 +1032,10 @@ function layoutLineWidths(
 	noteScale: number,
 	factors: MeasureWidthFactors | undefined,
 	ends: MeasureWidthFactors,
+	/** 第一組以外向左移動的量：這些組的可用寬度加大相同的量，右端才會與第一組對齊。 */
+	laterShift = 0,
 ): LineWidths[] {
-	return lines.map(({ indices, measures }) =>
+	return lines.map(({ indices, measures }, lineIdx) =>
 		layoutMeasureWidths(
 			measures.map((measure, i) => {
 				const { firstNo, dashExtra, markUnits } = metrics[indices[i]!]!;
@@ -1047,7 +1049,7 @@ function layoutLineWidths(
 							: measure.minWidth + dashExtra + markUnits * Math.max(0, unit - minHeaderUnit(noteScale)),
 				};
 			}),
-			usableWidth - leadWidth(indices[0]!),
+			(lineIdx > 0 ? usableWidth + laterShift : usableWidth) - leadWidth(indices[0]!),
 			factors,
 			ends,
 		),
@@ -3632,6 +3634,7 @@ function renderSystemPagesSvg(
 		spacingNoteScale,
 		widthFactors,
 		widthEnds,
+		config.laterSystemShift ?? 0,
 	);
 	options?.onMeasureLines?.(lineWidths.map((line) => line.measures));
 	const systems = buildSystems(config, expandedByPart, brokenLines, metrics, lineWidths, st, lyCfg);

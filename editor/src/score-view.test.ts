@@ -281,3 +281,25 @@ describe('總譜第二組起的左側對齊與分部名稱字級', () => {
 		expect(renderScorePagesSvg(proj)[0]!).toMatch(/font-size="14"[^>]*>梆笛<\/text>/);
 	});
 });
+
+describe('總譜左移後行尾仍對齊', () => {
+	it('沒有子名稱時，第二組以後左移，但右端仍與第一組對齊', () => {
+		const proj = makeScoreTestProject();
+		proj.layout.lineBreakMode = 'fixed';
+		proj.layout.barsPerLine = 1;
+		const svg = renderScorePagesSvg(proj)[0]!;
+		// 每組最後小節的右緣（扣掉該組的左移量後的實際位置）
+		const rightEdge = (no: number): number => {
+			const from = svg.indexOf(`data-first-measure="${no}">`);
+			const next = svg.indexOf('data-first-measure=', from + 1);
+			const seg = svg.slice(from, next < 0 ? undefined : next);
+			const rect = seg.match(
+				new RegExp(`data-measure-no="${no}"><rect x="([\\d.]+)"[^>]*? width="([\\d.]+)"`),
+			);
+			const shift = Number(seg.match(/translate\(-([\d.]+), 0\)/)?.[1] ?? 0);
+			return Number(rect![1]) + Number(rect![2]) - shift;
+		};
+		expect(rightEdge(3)).toBeCloseTo(rightEdge(1), 0);
+		expect(rightEdge(2)).toBeCloseTo(rightEdge(1), 0);
+	});
+});
