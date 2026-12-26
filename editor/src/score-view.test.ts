@@ -255,3 +255,29 @@ describe('總譜組譜表行距', () => {
 		expect(first(shifted) - first(plain)).toBeCloseTo(30, 1);
 	});
 });
+
+describe('總譜第二組起的左側對齊與分部名稱字級', () => {
+	const threeSystems = (): JianpuProject => {
+		const proj = makeScoreTestProject();
+		proj.layout.lineBreakMode = 'fixed';
+		proj.layout.barsPerLine = 1;
+		return proj;
+	};
+
+	it('只有名稱、沒有子名稱時，第二組起整組左移到標籤欄的位置', () => {
+		const svg = renderScorePagesSvg(threeSystems())[0]!;
+		expect(svg).toMatch(/<g transform="translate\(-[\d.]+, 0\)">/);
+	});
+
+	it('有子名稱時標籤欄保留，不左移', () => {
+		const proj = threeSystems();
+		proj.parts[0]!.subName = '笛';
+		expect(renderScorePagesSvg(proj)[0]!).not.toMatch(/<g transform="translate\(-/);
+	});
+
+	it('總譜的分部名稱使用樣式設定的字級', () => {
+		const proj = threeSystems();
+		proj.styles = { partName: { size: 14 } };
+		expect(renderScorePagesSvg(proj)[0]!).toMatch(/font-size="14"[^>]*>梆笛<\/text>/);
+	});
+});

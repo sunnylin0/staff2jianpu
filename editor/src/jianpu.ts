@@ -3468,7 +3468,8 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderOpti
 	const shell = createPageRenderShell(project);
 	const { st, marginLeft } = shell;
 
-	const labelSize = Math.min(st.partName.size, 10);
+	// 字級直接使用樣式設定（分部名稱），不再上限 10
+	const labelSize = st.partName.size;
 	const maxLabelW = maxPartLabelWidth(
 		activeParts.map(({ part }) => part),
 		labelSize,
@@ -3502,6 +3503,8 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderOpti
 			isSinglePart: false,
 			staffStartX: marginLeft + partLabelColumnW + braceColumnW,
 			labelSize,
+			// 第二組起沒有名稱，若也沒有子名稱，整組左移到標籤欄的位置
+			laterSystemShift: activeParts.some(({ part }) => (part.subName ?? '').trim()) ? 0 : partLabelColumnW,
 			widthFactors: project.layout.scoreMeasureWidths,
 			widthEnds: project.layout.scoreLineEnds ?? {},
 			lineStarts: project.layout.scoreLineStarts,
@@ -3571,6 +3574,8 @@ interface SystemPagesConfig {
 	isSinglePart: boolean;
 	/** 總譜組譜表行距，以第一小節號為鍵（見 `score-row-gap.ts`）。 */
 	scoreRowGaps?: Record<number, number>;
+	/** 第一組以外的組向左移動的量（沒有子名稱時等於標籤欄寬）。 */
+	laterSystemShift?: number;
 	/** 樂譜主體的左邊界。 */
 	staffStartX: number;
 	/** 左側分部名稱的字級；分譜為 `null`，不標示也不留欄位。 */
@@ -3682,6 +3687,9 @@ function renderSystemPagesSvg(
 			// 只有總譜加群組，供拖動行距時整組移動；分譜的輸出與先前相同
 			if (scoreView)
 				els.push(`<g class="score-system" data-first-measure="${escapeXml(String(sys.firstMeasureNo))}">`);
+			// 第一組以外、且沒有子名稱時，整組左移（見 laterSystemShift）
+			const shift = scoreView && !(pageIdx === 0 && sysIdx === 0) ? (config.laterSystemShift ?? 0) : 0;
+			if (shift !== 0) els.push(`<g transform="translate(${-shift}, 0)">`);
 			renderSystem({
 				project,
 				sys,
@@ -3698,6 +3706,7 @@ function renderSystemPagesSvg(
 				tracker,
 				els,
 			});
+			if (shift !== 0) els.push('</g>');
 			if (scoreView) els.push('</g>');
 			sysY += sys.totalHeight - sys.gapAbove;
 		});
