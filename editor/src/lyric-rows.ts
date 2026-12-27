@@ -32,6 +32,65 @@ function lyricRowHasContent(part: Part, row: number): boolean {
 	);
 }
 
+/** 指定分部第 verse 組歌詞是否顯示於總譜與分部檢視。 */
+export function isLyricRowVisible(part: Part, verse: number): boolean {
+	return part.showLyricsInScore !== false && !(part.hiddenLyricRows ?? []).includes(verse);
+}
+
+/**
+ * 設定指定分部第 verse 組歌詞的顯示。舊的整體關閉（showLyricsInScore 為 false）會先展開成每組的隱藏設定。
+ * 組號超出範圍或狀態沒有改變時回傳 false。
+ */
+export function setLyricRowVisibleCommand(
+	project: JianpuProject,
+	partIdx: number,
+	verse: number,
+	visible: boolean,
+): boolean {
+	const part = project.parts[partIdx];
+	if (!part || !Number.isInteger(verse) || verse < 1) return false;
+	const rows = partLyricRowCount(part);
+	if (verse > rows) return false;
+	const legacyOff = part.showLyricsInScore === false;
+	if (legacyOff) {
+		part.showLyricsInScore = true;
+		part.hiddenLyricRows = Array.from({ length: rows }, (_, i) => i + 1);
+	}
+	const hidden = new Set(part.hiddenLyricRows ?? []);
+	const changed = legacyOff || hidden.has(verse) === visible;
+	if (visible) hidden.delete(verse);
+	else hidden.add(verse);
+	part.hiddenLyricRows = [...hidden].sort((a, b) => a - b);
+	return changed;
+}
+
+/**
+ * 渲染用的專案：依各分部的歌詞顯示設定移除隱藏組的歌詞，並把歌詞行數收到最後一組可見的歌詞。
+ * 沒有任何隱藏設定時原樣回傳，不複製。
+ */
+export function projectWithLyricVisibility(project: JianpuProject): JianpuProject {
+	const anyHidden = project.parts.some(
+		(p) => p.showLyricsInScore === false || (p.hiddenLyricRows?.length ?? 0) > 0,
+	);
+	if (!anyHidden) return project;
+	const copy = structuredClone(project);
+	for (const part of copy.parts) {
+		let lastVisible = 0;
+		for (let v = 1; v <= partLyricRowCount(part); v++) {
+			if (isLyricRowVisible(part, v)) lastVisible = v;
+		}
+		for (const m of part.measures) {
+			for (const voice of m.voices) {
+				for (const ev of voice.events) {
+					ev.lyrics = ev.lyrics.filter((ly) => isLyricRowVisible(part, ly.verse));
+				}
+			}
+		}
+		part.lyricRowCount = lastVisible;
+	}
+	return copy;
+}
+
 /** 在指定分部後面增加一組空的歌詞行。 */
 export function addLyricRowCommand(project: JianpuProject, partIdx: number): boolean {
 	const part = project.parts[partIdx];

@@ -104,6 +104,8 @@ export interface Part {
 	subName?: string;
 	showInScore?: boolean;
 	showLyricsInScore?: boolean;
+	/** 不顯示於總譜與分部檢視的歌詞組（節號，從 1 起）；缺值表示全部顯示。 */
+	hiddenLyricRows?: number[];
 	/** 分譜的記譜方式；未設定時為簡譜。 */
 	notation?: Notation;
 	/** 五線譜使用的譜號；切換成五線譜時決定並保存。 */

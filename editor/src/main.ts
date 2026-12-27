@@ -77,7 +77,13 @@ import { createWorkspace, type InlineStepMode, type WorkspaceSnapshot } from './
 import type { ContextMenuEntry, ContextMenuItem, CountInput } from './workspace-menu-items';
 import { newPartMergedStatus, planNewPartImport } from './project-session';
 import { widthScope } from './workspace-core';
-import { addLyricRowCommand, partLyricRowCount, removeLyricRowCommand } from './lyric-rows';
+import {
+	addLyricRowCommand,
+	isLyricRowVisible,
+	partLyricRowCount,
+	removeLyricRowCommand,
+	setLyricRowVisibleCommand,
+} from './lyric-rows';
 import { setupZoom } from './zoom';
 
 type KeyModeChoice = { mode: 'follow' } | { mode: 'fixed'; key: number };
@@ -673,22 +679,20 @@ function syncPartManagerUi(): void {
 		showLabel.append(showChk, '總譜');
 		row.appendChild(showLabel);
 
-		const lyricLabel = document.createElement('label');
-		lyricLabel.className = 'part-row-chk';
-		lyricLabel.title = '是否在總譜檢視顯示該分部歌詞';
-		const lyricChk = document.createElement('input');
-		lyricChk.type = 'checkbox';
-		lyricChk.checked = part.showLyricsInScore !== false;
-		lyricChk.addEventListener('change', () => {
-			runProjectEdit((proj) => {
-				const target = proj.parts[idx];
-				if (!target) return false;
-				target.showLyricsInScore = lyricChk.checked;
-				return true;
+		// 每組歌詞各一個勾選框（詞1、詞2…），勾選時在總譜與分部檢視顯示該組
+		for (let v = 1; v <= partLyricRowCount(part); v++) {
+			const lyricLabel = document.createElement('label');
+			lyricLabel.className = 'part-row-chk';
+			lyricLabel.title = `是否在總譜與分部檢視顯示第 ${v} 組歌詞`;
+			const lyricChk = document.createElement('input');
+			lyricChk.type = 'checkbox';
+			lyricChk.checked = isLyricRowVisible(part, v);
+			lyricChk.addEventListener('change', () => {
+				runProjectEdit((proj) => setLyricRowVisibleCommand(proj, idx, v, lyricChk.checked));
 			});
-		});
-		lyricLabel.append(lyricChk, '詞');
-		row.appendChild(lyricLabel);
+			lyricLabel.append(lyricChk, `詞${v}`);
+			row.appendChild(lyricLabel);
+		}
 
 		// 歌詞行數：+ 增加一組空行；− 只刪除最後一組且該組沒有歌詞的行
 		const rowsLabel = document.createElement('span');

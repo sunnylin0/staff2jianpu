@@ -1,6 +1,6 @@
 import { formatChordName } from './chord-name';
 import { effectiveLyricPlacement, lyricAnchorX } from './lyric-align';
-import { storedLyricRows } from './lyric-rows';
+import { projectWithLyricVisibility, storedLyricRows } from './lyric-rows';
 import { scoreRowLabel } from './part-name';
 import { insertedStyleKey } from './text-slots';
 import { scoreRowGapAt } from './score-row-gap';
@@ -3484,7 +3484,8 @@ function renderSystem(params: {
  * @param options 總譜選取高亮與各分部拍數警示設定
  * @returns 每頁對應的完整 SVG 字串陣列
  */
-export function renderScorePagesSvg(project: JianpuProject, options?: RenderOptions): string[] {
+export function renderScorePagesSvg(sourceProject: JianpuProject, options?: RenderOptions): string[] {
+	const project = projectWithLyricVisibility(sourceProject);
 	const activeParts = project.parts
 		.map((part, partIndex) => ({ part, partIndex }))
 		.filter(({ part }) => part.showInScore !== false);
@@ -3551,7 +3552,12 @@ export function renderScorePagesSvg(project: JianpuProject, options?: RenderOpti
  * @param options 選取高亮、拍數不符警示與排版回報
  * @returns 每頁對應的完整 SVG 字串陣列
  */
-export function renderPartPagesSvg(project: JianpuProject, partIndex = 0, options?: RenderOptions): string[] {
+export function renderPartPagesSvg(
+	sourceProject: JianpuProject,
+	partIndex = 0,
+	options?: RenderOptions,
+): string[] {
+	const project = projectWithLyricVisibility(sourceProject);
 	if (!project.parts[partIndex]) return [];
 	const partIndices = partViewIndices(project, partIndex);
 	const shell = createPageRenderShell(project);
