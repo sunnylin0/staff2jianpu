@@ -118,3 +118,46 @@ describe('匯入歌詞行（票 07）', () => {
 		expect(texts(again)).toEqual(texts(first));
 	});
 });
+
+describe('輸入框 ↑/↓ 切換歌詞組（票 02 補充）', () => {
+	const SRC = 'X:1\nT:t\nM:4/4\nL:1/4\nK:C\nV:1 name="甲"\nC D E F|]\nw: a b c d\n';
+	const sel = {
+		kind: 'lyric' as const,
+		mode: 'anchor' as const,
+		partIdx: 0,
+		measureNo: 1,
+		voiceIdx: 0,
+		eventIdx: 0,
+		verse: 1,
+	};
+
+	it('↓ 切到下一組、↑ 切回上一組，並先存入目前的文字', async () => {
+		const { createWorkspace } = await import('./workspace');
+		const project = await abcToProject(SRC);
+		addLyricRowCommand(project, 0);
+		const ws = createWorkspace();
+		ws.loadProject(project);
+		ws.openInlineEdit(sel, 1);
+		expect(ws.commitInlineEdit('甲字', 'verseDown')).toMatchObject({ kind: 'lyric', verse: 2 });
+		expect(ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics).toContainEqual(
+			expect.objectContaining({ verse: 1, text: '甲字' }),
+		);
+		expect(ws.commitInlineEdit('乙字', 'verseUp')).toMatchObject({ kind: 'lyric', verse: 1, value: '甲字' });
+	});
+
+	it('↓ 超過最後一組時停在最後一組並存入文字；↑ 不低於第 1 組', async () => {
+		const { createWorkspace } = await import('./workspace');
+		const project = await abcToProject(SRC);
+		addLyricRowCommand(project, 0);
+		const ws = createWorkspace();
+		ws.loadProject(project);
+		ws.openInlineEdit({ ...sel, verse: 2 }, 2);
+		expect(ws.commitInlineEdit('末組', 'verseDown')).toMatchObject({
+			kind: 'lyric',
+			verse: 2,
+			value: '末組',
+		});
+		ws.openInlineEdit({ ...sel, verse: 1 }, 1);
+		expect(ws.commitInlineEdit('首組', 'verseUp')).toMatchObject({ kind: 'lyric', verse: 1, value: '首組' });
+	});
+});

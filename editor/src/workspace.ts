@@ -29,6 +29,7 @@ import type { MeasureLine } from './measure-widths';
 import type { PlayerState } from './playback';
 import { getStaffBuilder, loadStaffBuilder, partViewHasStaff, scoreHasStaff } from './staff-loader';
 import { setLyricPlacementCommand } from './editor';
+import { partLyricRowCount } from './lyric-rows';
 import { autoLyricPlacement, effectiveLyricPlacement, type LyricPlacement } from './lyric-align';
 import type { JianpuProject, LyricPlacementOverride, NoteEvent } from './types';
 import { displayPartName } from './part-name';
@@ -60,7 +61,7 @@ import { createPlaybackControl, type PlaybackHost } from './workspace-playback';
 
 export type { BarlineSelection, DragTargetSpec, MarkSelection } from './workspace-drag';
 
-export type InlineStepMode = 'close' | 'stepNext' | 'stepPrev' | 'nextVerse';
+export type InlineStepMode = 'close' | 'stepNext' | 'stepPrev' | 'nextVerse' | 'verseUp' | 'verseDown';
 
 export interface InsertTextPlacement {
 	partIdx: number;
@@ -709,6 +710,22 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		}
 		const { sel, verse } = active;
 		mutate((proj) => setEventLyricCommand(proj, sel, verse, value));
+		// ↑/↓：同一音符的上一組／下一組；超出範圍時停留並提示，不自動增加歌詞行
+		if (step === 'verseUp' || step === 'verseDown') {
+			const rows = Math.max(1, partLyricRowCount(state.project.parts[sel.partIdx]!));
+			const wanted = verse + (step === 'verseDown' ? 1 : -1);
+			const target = Math.min(Math.max(wanted, 1), rows);
+			if (target !== wanted) {
+				state.statusMessage =
+					target < 1 ? '已是第一組歌詞行' : '已是最後一組歌詞行，可用分部管理列的「+」增加';
+				emit(['status']);
+			}
+			if (state.selection?.kind === 'lyric') {
+				state.selection = { ...state.selection, verse: target };
+				emit(['selection']);
+			}
+			return openInlineEdit(sel.kind === 'lyric' ? { ...sel, verse: target } : sel, target);
+		}
 		if (step === 'nextVerse') {
 			if (state.selection?.kind === 'lyric') {
 				state.selection = { ...state.selection, verse: verse + 1 };

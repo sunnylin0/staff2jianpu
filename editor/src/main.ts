@@ -1852,6 +1852,11 @@ inlineEditInput.addEventListener('keydown', (e) => {
 		workspace.cancelInlineEdit();
 		return;
 	}
+	if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && inlineEdit.kind === 'lyric') {
+		e.preventDefault();
+		workspace.commitInlineEdit(inlineEditInput.value, e.key === 'ArrowDown' ? 'verseDown' : 'verseUp');
+		return;
+	}
 	if (e.key === 'Enter' && e.shiftKey) {
 		e.preventDefault();
 		workspace.commitInlineEdit(inlineEditInput.value, 'nextVerse');

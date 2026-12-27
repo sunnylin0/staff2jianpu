@@ -6,6 +6,6 @@
 
 **Status:** ready-for-agent
 
-- [ ] ABC 匯出的 `w:` 行數與各分部的歌詞行數一致
-- [ ] MusicXML 每個歌詞的 `lyric number` 對應其組號
+- [x] ABC 匯出的 `w:` 行數與各分部的歌詞行數一致
+- [x] MusicXML 每個歌詞的 `lyric number` 對應其組號
 - [ ] 匯出檔不包含對齊或占寬的資訊
