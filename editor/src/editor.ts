@@ -1242,6 +1242,20 @@ export function setLineStartsCommand(
 	return true;
 }
 
+/**
+ * 斷行模式改變時清除該檢視的手動行首；手動行首會蓋過換行模式，不清除的話改模式不會有反應。
+ * 模式不變時不動任何資料。
+ */
+export function clearLineStartsOnModeChange(
+	project: JianpuProject,
+	scope: MeasureWidthScope,
+	prevMode: string,
+	nextMode: string,
+): boolean {
+	if (prevMode === nextMode) return false;
+	return setLineStartsCommand(project, scope, undefined);
+}
+
 export interface MeasureSkeletonPatch {
 	time?: [number, number];
 	key?: number;

@@ -1,5 +1,6 @@
 import './style.css';
 import {
+	clearLineStartsOnModeChange,
 	setAnchoredTextSizeCommand,
 	setPartNotationCommand,
 	type EditorSelection,
@@ -1179,6 +1180,8 @@ function commitLayoutChange(): void {
 		(proj) => {
 			const prev = resolveLayout(proj.layout);
 			const mode = lineBreakModeSelect.value;
+			const st = snap();
+			const scope = st.viewMode === 'score' ? 'score' : { partIdx: st.activePartIdx };
 			const next = resolveLayout({
 				...prev,
 				paper: paperSizeSelect.value === 'A3' ? 'A3' : 'A4',
@@ -1198,6 +1201,7 @@ function commitLayoutChange(): void {
 				measureNoPosition: normalizeMeasureNoPosition(measureNoPositionSelect.value),
 				measureNoEnclosure: normalizeMeasureNoEnclosure(measureNoEnclosureSelect.value),
 			});
+			clearLineStartsOnModeChange(proj, scope, prev.lineBreakMode, next.lineBreakMode);
 			replaceLayout(proj, next);
 			const clearSel = next.measureNoPosition === 'none' && snap().selection?.kind === 'measureNo';
 			if (clearSel) workspace.setSelection(null);
