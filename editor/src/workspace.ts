@@ -6,8 +6,10 @@ import { formatLyricDisplayText } from './elements/text-metrics';
 import {
 	EditorHistory,
 	insertAnchoredTextCommand,
+	fillLyricSegmentsCommand,
 	nextLyricNoteCursor,
 	setEventLyricCommand,
+	splitLyricSegments,
 	setTextContentCommand,
 	validatePartBeats,
 	type EditorSelection,
@@ -616,6 +618,48 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		return null;
 	}
 
+	/** 歌詞含 `/` 時的提交：Space、Tab、方向鍵只存第一段；Enter 依序批次填入（見 `fillLyricSegmentsCommand`）。 */
+	function commitLyricSegments(
+		active: Extract<InlineEditState, { kind: 'lyric' }>,
+		value: string,
+		step: InlineStepMode,
+	): InlineEditState | null {
+		const project = state.project!;
+		const { sel, verse } = active;
+		const segments = splitLyricSegments(value);
+		if (step === 'stepNext' || step === 'stepPrev') {
+			const next = nextLyricNoteCursor(project, sel, step === 'stepPrev' ? -1 : 1);
+			if (next && segments.length > 0) {
+				mutate((proj) => setEventLyricCommand(proj, sel, verse, segments[0]!));
+				state.selection = next;
+				emit(['selection']);
+				const editor = openInlineEdit(next, verse);
+				if (editor) editor.value = segments.slice(1).join('/');
+				emit(['inlineEdit']);
+				return state.inlineEdit;
+			}
+		}
+		const filled: { result: ReturnType<typeof fillLyricSegmentsCommand> | null } = { result: null };
+		mutate((proj) => {
+			filled.result = fillLyricSegmentsCommand(proj, sel, verse, segments);
+			return true;
+		});
+		const result = filled.result;
+		if (!result) return null;
+		state.selection = result.last;
+		emit(['selection']);
+		if (result.left.length > 0) {
+			state.statusMessage = '歌詞尚未填完';
+			const editor = openInlineEdit(result.last, verse);
+			if (editor) editor.value = result.left.join('/');
+			emit(['status', 'inlineEdit']);
+			return state.inlineEdit;
+		}
+		state.inlineEdit = null;
+		emit(['inlineEdit']);
+		return null;
+	}
+
 	function commitInlineEdit(value: string, step: InlineStepMode = 'close'): InlineEditState | null {
 		if (!state.project || !state.inlineEdit) return null;
 		const active = state.inlineEdit;
@@ -624,6 +668,18 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			state.inlineEdit = null;
 			emit(['inlineEdit']);
 			return null;
+		}
+		if (value.includes('/')) {
+			const split = commitLyricSegments(active, value, step);
+			// Shift+Enter：批次填完後仍切到下一段（有剩餘時留在原段）
+			if (step === 'nextVerse' && !split) {
+				if (state.selection?.kind === 'lyric') {
+					state.selection = { ...state.selection, verse: active.verse + 1 };
+					emit(['selection']);
+				}
+				return openInlineEdit(active.sel, active.verse + 1);
+			}
+			return split;
 		}
 		const { sel, verse } = active;
 		mutate((proj) => setEventLyricCommand(proj, sel, verse, value));

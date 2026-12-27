@@ -755,3 +755,69 @@ describe('後方插入多個小節與 Enter 手動換行', () => {
 		expect(ws.getSnapshot().project!.parts[0]!.measures[1]!.manualBreak).toBe(true);
 	});
 });
+
+describe('歌詞分隔（票 01、02）', () => {
+	/** 第一聲部依序的第一段歌詞；沒有歌詞的音符為空字串。 */
+	const lyricTexts = (ws: Workspace): string[] =>
+		ws
+			.getSnapshot()
+			.project!.parts[0]!.measures.flatMap((m) => m.voices[0]!.events)
+			.map((ev) => ev.lyrics.find((ly) => ly.verse === 1)?.text ?? '');
+	const firstSel = {
+		kind: 'pitch' as const,
+		partIdx: 0,
+		measureNo: 1,
+		voiceIdx: 0,
+		eventIdx: 0,
+		pitchIdx: 0,
+	};
+	const singableCount = (ws: Workspace): number =>
+		ws.getSnapshot().project!.parts[0]!.measures.flatMap((m) => m.voices[0]!.events).length;
+
+	it('票 01：Enter 把 / 分開的每段依序填入後面的音符，/ 不存入歌詞', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.click(firstSel);
+		ws.openInlineEdit(firstSel);
+		ws.commitInlineEdit('甲/乙/丙', 'close');
+		expect(lyricTexts(ws).slice(0, 3)).toEqual(['甲', '乙', '丙']);
+		expect(lyricTexts(ws).join('')).not.toContain('/');
+	});
+
+	it('票 01：音符不夠時填到最後一個，剩下的留在輸入框並提示', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		const count = singableCount(ws);
+		const segments = Array.from({ length: count + 2 }, (_, i) => `字${i + 1}`);
+		ws.click(firstSel);
+		ws.openInlineEdit(firstSel);
+		ws.commitInlineEdit(segments.join('/'), 'close');
+		expect(ws.getSnapshot().statusMessage).toContain('歌詞尚未填完');
+		expect(ws.getSnapshot().inlineEdit?.value).toBe(`字${count + 1}/字${count + 2}`);
+	});
+
+	it('票 02：Tab 或 Space 只存第一段，其餘留在下一個音符的輸入框', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.click(firstSel);
+		ws.openInlineEdit(firstSel);
+		ws.commitInlineEdit('甲/乙/丙', 'stepNext');
+		expect(lyricTexts(ws)[0]).toBe('甲');
+		expect(lyricTexts(ws)[1]).toBe('');
+		expect(ws.getSnapshot().inlineEdit?.value).toBe('乙/丙');
+		ws.commitInlineEdit('乙/丙', 'close');
+		expect(lyricTexts(ws).slice(0, 3)).toEqual(['甲', '乙', '丙']);
+	});
+});
+
+describe('歌詞分隔與 Shift+Enter', () => {
+	it('含 / 時 Shift+Enter 仍會切到下一段歌詞', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		const sel = { kind: 'pitch' as const, partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0, pitchIdx: 0 };
+		ws.click(sel);
+		ws.openInlineEdit(sel);
+		ws.commitInlineEdit('甲/乙', 'nextVerse');
+		expect(ws.getSnapshot().inlineEdit).toMatchObject({ kind: 'lyric', verse: 2 });
+	});
+});

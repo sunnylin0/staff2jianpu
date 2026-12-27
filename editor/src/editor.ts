@@ -981,6 +981,39 @@ export function nextLyricNoteCursor(
 	return null;
 }
 
+/** 歌詞輸入依 `/` 分段；去除前後空白，略過空段。 */
+export function splitLyricSegments(value: string): string[] {
+	return value
+		.split('/')
+		.map((segment) => segment.trim())
+		.filter((segment) => segment !== '');
+}
+
+/**
+ * 歌詞批次填入：第一段填在 sel，其後每段依序填入之後的可填音符；音符不夠時停止。
+ *
+ * 回傳最後填入的位置與尚未填入的段落。
+ */
+export function fillLyricSegmentsCommand(
+	project: JianpuProject,
+	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>,
+	verse: number,
+	segments: readonly string[],
+): { last: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>; left: string[] } {
+	let cursor = sel;
+	let placed = 0;
+	for (const segment of segments) {
+		if (placed > 0) {
+			const next = nextLyricNoteCursor(project, cursor, 1);
+			if (!next) break;
+			cursor = next;
+		}
+		setEventLyricCommand(project, cursor, verse, segment);
+		placed += 1;
+	}
+	return { last: cursor, left: segments.slice(placed) };
+}
+
 /** 設定或清空指定音符某段（verse）歌詞，自動依 `-` 判定 begin/middle/end 及 `_` 延音。 */
 export function setEventLyricCommand(
 	project: JianpuProject,
