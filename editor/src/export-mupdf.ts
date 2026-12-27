@@ -61,6 +61,27 @@ function isLetterCommand(tok: string): boolean {
 	return /^[a-zA-Z]$/.test(tok);
 }
 
+/**
+ * 依字型家族與粗斜體，決定字元備援時各字型鍵的先後順序（先含該字元者優先）。
+ * 注意：`sans-serif` 不是襯線體，只有最後一個通用家族正好是 `serif` 才走 Times。
+ */
+export function pickFontKeys(fontFamily: string, bold: boolean, italic: boolean): string[] {
+	const fam = fontFamily.toLowerCase();
+	const timesKey = bold && italic ? 'times_bi' : bold ? 'times_b' : italic ? 'times_i' : 'times';
+	const helvKey = bold && italic ? 'helv_bi' : bold ? 'helv_b' : italic ? 'helv_i' : 'helv';
+	const genericLast = fam.split(',').pop()!.trim();
+	if (fam.includes('dfkai') || fam.includes('kaiti') || fam.includes('標楷') || fam.includes('楷')) {
+		return ['kai', 'sans_tc', 'zh', timesKey];
+	}
+	if (fam.includes('jhenghei') || fam.includes('noto sans') || fam.includes('正黑') || fam.includes('黑體')) {
+		return ['sans_tc', 'zh', 'kai', helvKey];
+	}
+	if (fam.includes('times') || genericLast === 'serif') {
+		return [timesKey, 'kai', 'sans_tc', 'zh'];
+	}
+	return [helvKey, 'sans_tc', 'zh', 'kai'];
+}
+
 /** 管理內建字型與懶載入開源中文字型的字元級分流與寬度快取。 */
 class MupdfFontResolver {
 	private readonly slots = new Map<string, FontSlot>();
@@ -118,25 +139,7 @@ class MupdfFontResolver {
 		const cached = this.chainCache.get(cacheKey);
 		if (cached) return cached;
 
-		const fam = fontFamily.toLowerCase();
-		const keys: string[] = [];
-		const timesKey = bold && italic ? 'times_bi' : bold ? 'times_b' : italic ? 'times_i' : 'times';
-		const helvKey = bold && italic ? 'helv_bi' : bold ? 'helv_b' : italic ? 'helv_i' : 'helv';
-
-		if (fam.includes('dfkai') || fam.includes('kaiti') || fam.includes('標楷') || fam.includes('楷')) {
-			keys.push('kai', 'sans_tc', 'zh', timesKey);
-		} else if (
-			fam.includes('jhenghei') ||
-			fam.includes('noto sans') ||
-			fam.includes('正黑') ||
-			fam.includes('黑體')
-		) {
-			keys.push('sans_tc', 'zh', 'kai', helvKey);
-		} else if (fam.includes('times') || fam.trim().endsWith('serif')) {
-			keys.push(timesKey, 'kai', 'sans_tc', 'zh');
-		} else {
-			keys.push(helvKey, 'sans_tc', 'zh', 'kai');
-		}
+		const keys = pickFontKeys(fontFamily, bold, italic);
 
 		const seen = new Set<string>();
 		const out: FontSlot[] = [];
