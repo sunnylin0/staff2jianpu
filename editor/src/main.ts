@@ -1807,6 +1807,15 @@ inlineEditInput.addEventListener('keydown', (e) => {
 		workspace.commitInlineEdit(inlineEditInput.value, 'close');
 		return;
 	}
+	// 歌詞中鍵入 /：游標前的文字存入目前音符並跳到下一個音符，游標後的文字帶到下一個音符
+	if (inlineEdit.kind === 'lyric' && e.key === '/') {
+		e.preventDefault();
+		const cursor = inlineEditInput.selectionStart ?? inlineEditInput.value.length;
+		const head = inlineEditInput.value.slice(0, cursor);
+		const tail = inlineEditInput.value.slice(cursor);
+		if (head.trim() !== '') workspace.commitInlineEdit(`${head}/${tail}`, 'stepNext');
+		return;
+	}
 	// 空白與方向鍵跳到前後音符只適用於歌詞，其他文字照常輸入
 	if (inlineEdit.kind !== 'lyric' && e.key !== 'Tab') return;
 	const caretAtStart = inlineEditInput.selectionStart === 0 && inlineEditInput.selectionEnd === 0;
