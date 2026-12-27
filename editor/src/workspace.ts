@@ -629,12 +629,14 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		const segments = splitLyricSegments(value);
 		if (step === 'stepNext' || step === 'stepPrev') {
 			const next = nextLyricNoteCursor(project, sel, step === 'stepPrev' ? -1 : 1);
-			if (next && segments.length > 0) {
-				mutate((proj) => setEventLyricCommand(proj, sel, verse, segments[0]!));
+			if (next) {
+				// 第一段存入目前音符；第一段為空時清除這個音符的歌詞。其餘原樣帶到下一個音符
+				const [head = '', ...rest] = value.split('/');
+				mutate((proj) => setEventLyricCommand(proj, sel, verse, head.trim()));
 				state.selection = next;
 				emit(['selection']);
 				const editor = openInlineEdit(next, verse);
-				if (editor) editor.value = segments.slice(1).join('/');
+				if (editor) editor.value = rest.join('/');
 				emit(['inlineEdit']);
 				return state.inlineEdit;
 			}

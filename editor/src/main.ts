@@ -1602,6 +1602,8 @@ function syncInlineEditDom(st: WorkspaceSnapshot): void {
 			) ?? null)
 		: null;
 	positionInlineBox(anchorEl?.getBoundingClientRect() ?? null);
+	// 歌詞不選取文字，游標放在第一個字
+	if (edit.kind === 'lyric') inlineEditInput.setSelectionRange(0, 0);
 }
 
 function createContextMenuButton({ id, label, title, enabled }: ContextMenuItem): HTMLButtonElement {
@@ -1813,7 +1815,7 @@ inlineEditInput.addEventListener('keydown', (e) => {
 		const cursor = inlineEditInput.selectionStart ?? inlineEditInput.value.length;
 		const head = inlineEditInput.value.slice(0, cursor);
 		const tail = inlineEditInput.value.slice(cursor);
-		if (head.trim() !== '') workspace.commitInlineEdit(`${head}/${tail}`, 'stepNext');
+		workspace.commitInlineEdit(`${head}/${tail}`, 'stepNext');
 		return;
 	}
 	// 空白與方向鍵跳到前後音符只適用於歌詞，其他文字照常輸入

@@ -821,3 +821,42 @@ describe('歌詞分隔與 Shift+Enter', () => {
 		expect(ws.getSnapshot().inlineEdit).toMatchObject({ kind: 'lyric', verse: 2 });
 	});
 });
+
+describe('歌詞鍵入 / 在第一個字（空段）', () => {
+	const firstSel = {
+		kind: 'pitch' as const,
+		partIdx: 0,
+		measureNo: 1,
+		voiceIdx: 0,
+		eventIdx: 0,
+		pitchIdx: 0,
+	};
+	const firstLyric = (ws: Workspace): string | undefined =>
+		ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events[0]!.lyrics.find((ly) => ly.verse === 1)
+			?.text;
+
+	it('游標在第一個字前按 /：目前音符沒有歌詞，其餘文字帶到下一個音符', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.click(firstSel);
+		ws.openInlineEdit(firstSel);
+		ws.commitInlineEdit('/裡來迎春花兒開', 'stepNext');
+		expect(firstLyric(ws)).toBeUndefined();
+		expect(ws.getSnapshot().inlineEdit).toMatchObject({ kind: 'lyric', value: '裡來迎春花兒開' });
+	});
+
+	it('移到已有歌詞的音符時，仍會跳過去並帶入其餘文字', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.mutate((proj) => {
+			const second = proj.parts[0]!.measures[0]!.voices[0]!.events[1]!;
+			second.lyrics = [{ verse: 1, text: '舊', syllabic: 'single' }];
+			return true;
+		});
+		ws.click(firstSel);
+		ws.openInlineEdit(firstSel);
+		ws.commitInlineEdit('甲/乙', 'stepNext');
+		expect(ws.getSnapshot().inlineEdit).toMatchObject({ kind: 'lyric', value: '乙' });
+		expect(ws.getSnapshot().selection).toMatchObject({ eventIdx: 1 });
+	});
+});
