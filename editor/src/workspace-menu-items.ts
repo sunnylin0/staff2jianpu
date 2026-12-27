@@ -1,3 +1,4 @@
+import { KEY_TRANSPOSE_ITEMS } from './key-menu';
 /** 右鍵選單的項目：名稱、對應的動作與可用條件只在這裡宣告，畫面依 `ContextMenuModel.entries` 顯示。 */
 import type { ArticulationAttr } from './editor';
 import type { BarLineLeft, BarLineRight } from './types';
@@ -31,6 +32,7 @@ export type ContextMenuAction =
 	| { type: 'openLyric' }
 	| { type: 'editChordName'; value?: string }
 	| { type: 'resetMark' }
+	| { type: 'keyTranspose'; semitones: number }
 	| { type: 'dynamic'; text: string }
 	| { type: 'editTextSize'; size?: number | null }
 	| { type: 'toggleWholeEvent' }
@@ -61,6 +63,7 @@ export interface MenuAvailability {
 	pasteMeasures: boolean;
 	resetLyric: boolean;
 	resetMark: boolean;
+	keyLabel: boolean;
 	resetAllLyric: boolean;
 }
 
@@ -128,6 +131,14 @@ const DEGREES = [1, 2, 3, 4, 5, 6, 7];
 const DYNAMICS = ['pp', 'p', 'mp', 'mf', 'f', 'ff', 'fp', 'sfz'];
 
 const MENU: readonly MenuEntrySpec[] = [
+	{
+		kind: 'row',
+		label: '調性',
+		title: '作用於此調性標籤所在的段落；音高升降，1= 不變',
+		items: KEY_TRANSPOSE_ITEMS.map((t) =>
+			item('keyLabel', t.label, { type: 'keyTranspose', semitones: t.semitones }),
+		),
+	},
 	single('measure', 'sysBreakLabel', { type: 'toggleSysBreak' }),
 	single('measure', 'pageBreakLabel', { type: 'togglePageBreak' }),
 	'separator',

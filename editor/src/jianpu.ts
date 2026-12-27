@@ -66,6 +66,7 @@ import {
 	type ResolvedLayout,
 	type ResolvedStyles,
 	svgColor,
+	clampFinite,
 } from './styles';
 import { getStaffBuilder, isStaffPart, type StaffBuilder } from './staff-loader';
 import {
@@ -326,7 +327,10 @@ function createMeasureSlot(
 					vIdx === 0 && !suppressLyrics,
 				),
 			);
-	const staffContent = staff ? createStaffContent(globalMeasure, partMeasure, staff, tracker) : null;
+	// 五線譜調號跟隨該段的 1=（簡譜調性），音符的原譜音高不變
+	const staffContent = staff
+		? createStaffContent({ ...globalMeasure, key: effectiveKey }, partMeasure, staff, tracker)
+		: null;
 	const voiceElements = staffContent
 		? jianpuElements.map((elements, v) =>
 				toStaffElements(elements, staffContent.boxes[v] ?? [], staff!.scale),
@@ -2329,9 +2333,17 @@ function renderChangeMarks(
 		els.push(wrapMetaSvg(hit + mark, partIndex, 'tempo', selected, measureNo));
 	}
 	if (!label) return;
-	const text = `<text x="${x.toFixed(1)}" y="${keyY.toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111">${escapeXml(label)}</text>`;
+	// 1= 標籤的拖動偏移；讀入的數值經有限檢查，避免 NaN 寫進 SVG
+	const rawOffset = part.jianpuKey.find((s) => s.from === measureNo)?.offset;
+	const keyOffset = {
+		dx: clampFinite(rawOffset?.dx, -2000, 2000, 0),
+		dy: clampFinite(rawOffset?.dy, -2000, 2000, 0),
+	};
+	const labelX = x + keyOffset.dx;
+	const labelY = keyY + keyOffset.dy;
+	const text = `<text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111">${escapeXml(label)}</text>`;
 	const canDeleteSeg = measureNo > 1 && part.jianpuKey.some((s) => s.from === measureNo);
-	const hit = textHitRect(x, keyY, estimateTextWidth(label, size), size);
+	const hit = textHitRect(labelX, labelY, estimateTextWidth(label, size), size);
 	els.push(
 		canDeleteSeg
 			? wrapSelectableGroup(hit + text, { kind: 'key', partIdx: partIndex, measureNo }, selected)

@@ -75,6 +75,8 @@ export interface JianpuKeySegment {
 	from: number;
 	mode: 'follow' | 'fixed';
 	key?: number;
+	/** 1= 標籤相對預設位置的偏移（拖動後才有）。 */
+	offset?: Offset2D;
 }
 
 export interface PartMeasure {

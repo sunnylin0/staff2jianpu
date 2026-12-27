@@ -71,7 +71,9 @@ import {
 	saveStyleTemplateToStorage,
 	setCategoryStyle,
 } from './styles';
-import { KEY_TONICS } from './theory';
+import { KEY_MODE_CHOICES, KEY_PICKER_CHOICES } from './key-menu';
+import { setKeyLabelCommand } from './key-commands';
+import { resolveJianpuKey } from './theory';
 import type { Clef, ElementStyle, JianpuKeySegment, JianpuProject, Part, StyleCategoryKey } from './types';
 import { createWorkspace, type InlineStepMode, type WorkspaceSnapshot } from './workspace';
 import type { ContextMenuEntry, ContextMenuItem, CountInput } from './workspace-menu-items';
@@ -85,16 +87,6 @@ import {
 	setLyricRowVisibleCommand,
 } from './lyric-rows';
 import { setupZoom } from './zoom';
-
-type KeyModeChoice = { mode: 'follow' } | { mode: 'fixed'; key: number };
-
-const KEY_MODE_CHOICES: Array<{ label: string; choice: KeyModeChoice }> = [
-	{ label: '跟隨原譜（首調）', choice: { mode: 'follow' } },
-	...[0, 1, 2, 3, 4, 5, -1, -2, -3, -4, -5].map((k) => ({
-		label: `固定 1 = ${KEY_TONICS[k]?.label ?? 'C'}`,
-		choice: { mode: 'fixed' as const, key: k },
-	})),
-];
 
 const backendProjectControls = document.getElementById('backend-project-controls') as HTMLElement;
 const projectSelect = document.getElementById('project-select') as HTMLSelectElement;
@@ -1427,6 +1419,59 @@ applyKeyBtn.addEventListener('click', () => {
 	});
 });
 
+const keyPicker = document.getElementById('key-picker') as HTMLElement;
+let keyPickerTarget: { partIdx: number; measureNo: number } | null = null;
+KEY_PICKER_CHOICES.forEach((c) => {
+	const btn = document.createElement('button');
+	btn.type = 'button';
+	btn.className = 'ctx-mini';
+	btn.textContent = c.label;
+	btn.dataset['key'] = String(c.key);
+	keyPicker.appendChild(btn);
+});
+
+function hideKeyPicker(): void {
+	keyPicker.hidden = true;
+	keyPickerTarget = null;
+}
+
+keyPicker.addEventListener('click', (e) => {
+	const key = Number((e.target as Element | null)?.closest('button')?.dataset['key']);
+	const target = keyPickerTarget;
+	hideKeyPicker();
+	if (!target || !Number.isInteger(key)) return;
+	runProjectEdit((proj) => setKeyLabelCommand(proj, target.partIdx, target.measureNo, key));
+});
+
+// 點選 1= 標籤打開調性清單；拖動（移動超過少量距離）時不打開
+let keyPressX = 0;
+let keyPressY = 0;
+canvas.addEventListener('pointerdown', (e) => {
+	keyPressX = e.clientX;
+	keyPressY = e.clientY;
+});
+canvas.addEventListener('click', (e) => {
+	const el = (e.target as Element | null)?.closest('.selectable[data-select-type="key"]');
+	if (!el || Math.hypot(e.clientX - keyPressX, e.clientY - keyPressY) > 4) return;
+	const hit = decodeSelectionFromElement(el, activePartIndex());
+	if (hit?.kind !== 'key') return;
+	keyPickerTarget = { partIdx: hit.partIdx, measureNo: hit.measureNo };
+	// 標示目前生效的調（該段的 1=）
+	const project = getCurrentProject();
+	const part = project?.parts[hit.partIdx];
+	const globalKey = project?.global.measures.find((gm) => gm.no === hit.measureNo)?.key ?? 0;
+	const current = part ? resolveJianpuKey(part, hit.measureNo, globalKey) : null;
+	keyPicker.querySelectorAll('button').forEach((btn) => {
+		btn.classList.toggle('is-selected', Number(btn.dataset['key']) === current);
+	});
+	keyPicker.style.left = `${e.clientX}px`;
+	keyPicker.style.top = `${e.clientY}px`;
+	keyPicker.hidden = false;
+});
+document.addEventListener('pointerdown', (e) => {
+	if (!keyPicker.hidden && !keyPicker.contains(e.target as Node)) hideKeyPicker();
+});
+
 reloadBtn.addEventListener('click', () => {
 	void refreshProjectList();
 });
@@ -1959,7 +2004,11 @@ canvas.addEventListener('pointerdown', (e) => {
 			scaleY: metrics.scaleY,
 		});
 		if (started) e.preventDefault();
-	} else if (hit.kind === 'chordName' || (hit.kind === 'text' && hit.source === 'dynamics')) {
+	} else if (
+		hit.kind === 'chordName' ||
+		hit.kind === 'key' ||
+		(hit.kind === 'text' && hit.source === 'dynamics')
+	) {
 		const started = workspace.beginDrag({
 			target: { kind: 'mark', sel: hit },
 			startClientX: e.clientX,

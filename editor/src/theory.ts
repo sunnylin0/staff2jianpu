@@ -245,6 +245,28 @@ export function pitchToJianpu(
 	return { degree, octave, accidental };
 }
 
+/**
+ * 將音高升降 `semitones` 個半音，拼寫依 `key` 的音階決定：
+ * 音在音階內用調號拼寫；音在音階外，升用 #、降用 b；都不符合時用自然音。
+ */
+export function transposePitch(pitch: CanonicalPitch, semitones: number, key: number): CanonicalPitch {
+	const target = pitchToMidi(pitch) + semitones;
+	const keyAlters = keyAlter(key);
+	const candidates: Array<{ step: CanonicalPitch['step']; octave: number; alter: number; idx: number }> = [];
+	STEPS.forEach((step, idx) => {
+		const octave = Math.round((target - STEP_SEMITONES[step]) / 12) - 1;
+		const alter = target - ((octave + 1) * 12 + STEP_SEMITONES[step]);
+		if (Math.abs(alter) <= 1) candidates.push({ step, octave, alter, idx });
+	});
+	const wanted = (c: { idx: number; alter: number }): boolean => c.alter === (keyAlters[c.idx] ?? 0);
+	const pick =
+		candidates.find(wanted) ??
+		candidates.find((c) => c.alter === (semitones > 0 ? 1 : semitones < 0 ? -1 : 0)) ??
+		candidates.find((c) => c.alter === 0) ??
+		candidates[0]!;
+	return { step: pick.step, octave: pick.octave, alter: pick.alter };
+}
+
 /** 依目前調性、八度基準與移八度設定，將簡譜級數／高低音點／臨時升降反算為原譜音高。 */
 export function jianpuToCanonicalPitch(
 	degree: number,

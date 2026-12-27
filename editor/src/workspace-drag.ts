@@ -29,7 +29,7 @@ import type { JianpuProject, Offset2D } from './types';
 import { findPartMeasure, rowPrefix, widthScope, type WorkspaceCore } from './workspace-core';
 
 /** 可直接拖動的記號：和弦名稱與力度。 */
-export type MarkSelection = Extract<EditorSelection, { kind: 'chordName' | 'text' }>;
+export type MarkSelection = Extract<EditorSelection, { kind: 'chordName' | 'text' | 'key' }>;
 
 /** 可拖動調整小節寬度的小節線。 */
 export type BarlineSelection = Extract<EditorSelection, { kind: 'barline' }>;

@@ -662,3 +662,17 @@ button:hover {
 	line-height: 1.5;
 	color: #9a6700;
 }
+
+/* 點選 1= 標籤打開的調性清單：15 個調排成三欄 */
+.key-picker {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 2px;
+	min-width: 180px;
+}
+
+/* 目前生效的調 */
+.key-picker button.is-selected {
+	font-weight: 700;
+	background: #dbeafe;
+}

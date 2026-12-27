@@ -54,3 +54,35 @@ describe('右鍵選單項目', () => {
 		expect(ws.getSnapshot().contextMenu).toBeNull();
 	});
 });
+
+describe('右鍵選單的升降音（票 04）', () => {
+	async function openOnKeyLabel(): Promise<{ ws: Workspace; menu: ContextMenuModel }> {
+		const ws = createWorkspace();
+		const project = await abcToProject('X:1\nT:t\nM:4/4\nL:1/4\nK:D\nV:1 name="甲"\nD E ^F G|D E ^F G|]\n');
+		project.parts[0]!.jianpuKey = [
+			{ from: 1, mode: 'follow' },
+			{ from: 2, mode: 'fixed', key: 1 },
+		];
+		ws.loadProject(project);
+		const hit = { kind: 'key', partIdx: 0, measureNo: 2 } as const;
+		return { ws, menu: ws.openContextMenu({ partIdx: 0, measureNo: 2, hit })! };
+	}
+
+	it('在調性標籤上右鍵，出現四個升降項目，且只有在標籤上可用', async () => {
+		const { ws, menu } = await openOnKeyLabel();
+		expect(itemOf(menu, 'keyTranspose:1').enabled).toBe(true);
+		expect(itemOf(menu, 'keyTranspose:-2').label).toBe('下降全音');
+		ws.closeContextMenu();
+		ws.setSelection(null);
+		expect(itemOf(ws.openContextMenu({ partIdx: 0, measureNo: 1 })!, 'keyTranspose:1').enabled).toBe(false);
+	});
+
+	it('選擇「上升半音」後，該段音高升半音，1= 不變', async () => {
+		const { ws, menu } = await openOnKeyLabel();
+		expect(ws.executeContextAction(itemOf(menu, 'keyTranspose:1').action)).toBe(true);
+		const part = ws.getSnapshot().project!.parts[0]!;
+		const first = part.measures[1]!.voices[0]!.events[0]!.pitches[0];
+		expect(first).toEqual({ step: 'D', octave: 4, alter: 1 });
+		expect(part.jianpuKey.find((s) => s.from === 2)).toEqual({ from: 2, mode: 'fixed', key: 1 });
+	});
+});

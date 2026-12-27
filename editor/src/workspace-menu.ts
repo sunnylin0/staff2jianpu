@@ -32,6 +32,7 @@ import {
 import { partViewColumns } from './grand-staff';
 import { coversMeasure, selectMeasure, type MeasureHit, type MeasureSelection } from './measure-selection';
 import { restLength } from './multi-rest';
+import { transposePartSegmentCommand } from './key-commands';
 import { deleteMeasureCommand, insertMeasuresAfterCommand } from './skeleton-edit';
 import { resolveLayout } from './styles';
 import type { GlobalMeasure, JianpuProject, Offset2D } from './types';
@@ -244,6 +245,7 @@ export function createMenuControl(
 			pasteMeasures: menuMeasures !== null && measures.hasClip(),
 			resetLyric: selection?.kind === 'lyric',
 			resetMark: selection !== null && isMoved(readMarkOffset(project, selection)),
+			keyLabel: selection?.kind === 'key',
 			resetAllLyric: true,
 		};
 	}
@@ -409,6 +411,13 @@ export function createMenuControl(
 				return editChordName(action.value);
 			case 'dynamic':
 				return selection !== null && mutate((proj) => setDynamicCommand(proj, selection, action.text));
+			case 'keyTranspose':
+				return (
+					selection?.kind === 'key' &&
+					mutate((proj) =>
+						transposePartSegmentCommand(proj, selection.partIdx, selection.measureNo, action.semitones),
+					)
+				);
 			case 'resetMark':
 				return selection !== null && mutate((proj) => moveMarkCommand(proj, selection, { dx: 0, dy: 0 }));
 			case 'editTextSize':

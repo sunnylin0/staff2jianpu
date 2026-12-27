@@ -1127,6 +1127,17 @@ function getMarkOffset(
 			},
 		};
 	}
+	if (sel.kind === 'key') {
+		const seg = project.parts[sel.partIdx]?.jianpuKey.find((s) => s.from === sel.measureNo);
+		if (!seg) return null;
+		return {
+			offset: seg.offset,
+			write: (next) => {
+				if (next) seg.offset = next;
+				else delete seg.offset;
+			},
+		};
+	}
 	if (sel.kind !== 'text' || sel.source !== 'dynamics') return null;
 	const dynamic = getMeasureContext(project, sel.partIdx, sel.measureNo)?.pm.dynamics[sel.index];
 	if (!dynamic) return null;
