@@ -140,6 +140,28 @@ function getCurrentLyricDisplayInput(proj: JianpuProject, sel: EventSelection, v
 }
 
 /** 取得指定事件、段數歌詞目前生效的對齊與占寬。 */
+/** 指定音符與組號是否已有歌詞項目。 */
+function hasLyricEntry(proj: JianpuProject, sel: EventSelection, verse: number): boolean {
+	const pm = findPartMeasure(proj, sel);
+	const ev = pm?.voices[sel.voiceIdx]?.events[sel.eventIdx];
+	return Boolean(ev?.lyrics.some((l) => l.verse === verse));
+}
+
+/** 尚未存入的對齊設定合併到自動規則（空歌詞）之上，即輸入框按鈕應顯示的生效值。 */
+function placementWithPending(pending?: LyricPlacementOverride): LyricPlacement {
+	return pending ? { ...autoLyricPlacement(''), ...pending } : autoLyricPlacement('');
+}
+
+/** 歌詞寫入後套用輸入框中尚未存入的對齊設定；回傳是否有變更。 */
+function applyPendingPlacement(
+	proj: JianpuProject,
+	sel: EventSelection,
+	verse: number,
+	pending?: LyricPlacementOverride,
+): boolean {
+	return pending ? setLyricPlacementCommand(proj, sel, verse, pending) : false;
+}
+
 function lyricPlacementAt(proj: JianpuProject, sel: EventSelection, verse: number): LyricPlacement {
 	const pm = findPartMeasure(proj, sel);
 	const ev = pm?.voices[sel.voiceIdx]?.events[sel.eventIdx];
@@ -590,28 +612,40 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		return { selection: state.selection, insertedText: false };
 	}
 
+	/** 設定輸入框目前歌詞的對齊／占寬；尚無歌詞項目時先記在輸入框，文字存入時一併套用。 */
 	function setInlineLyricPlacement(patch: LyricPlacementOverride | 'auto'): boolean {
 		const edit = state.inlineEdit;
 		if (!state.project || !edit || edit.kind !== 'lyric') return false;
+		if (!hasLyricEntry(state.project, edit.sel, edit.verse)) {
+			const pendingPlacement = patch === 'auto' ? undefined : { ...edit.pendingPlacement, ...patch };
+			state.inlineEdit = { ...edit, pendingPlacement, placement: placementWithPending(pendingPlacement) };
+			emit(['inlineEdit']);
+			return true;
+		}
 		const changed = mutate((proj) => setLyricPlacementCommand(proj, edit.sel, edit.verse, patch));
 		if (changed) {
-			state.inlineEdit = { ...edit, placement: lyricPlacementAt(state.project, edit.sel, edit.verse) };
+			state.inlineEdit = {
+				...edit,
+				pendingPlacement: undefined,
+				placement: lyricPlacementAt(state.project, edit.sel, edit.verse),
+			};
 			emit(['inlineEdit']);
 		}
 		return changed;
 	}
 
-	function openInlineEdit(target: EditorSelection, verse = 1): InlineEditState | null {
+	/** 開啟輸入框；歌詞選取時以傳入的組號為準，未傳入則用選取的組號。 */
+	function openInlineEdit(target: EditorSelection, verse?: number): InlineEditState | null {
 		if (!state.project) return null;
 		if (
 			target.kind === 'lyric' ||
 			(target.kind === 'pitch' && isSingableLyricSelection(state.project, target))
 		) {
 			if (!isSingableLyricSelection(state.project, target)) return null;
-			const v = target.kind === 'lyric' ? target.verse : verse;
+			const v = verse ?? (target.kind === 'lyric' ? target.verse : 1);
 			state.inlineEdit = {
 				kind: 'lyric',
-				sel: target,
+				sel: target.kind === 'lyric' ? { ...target, verse: v } : target,
 				verse: v,
 				label: `第 ${v} 段歌詞`,
 				value: getCurrentLyricDisplayInput(state.project, target, v),
@@ -657,7 +691,10 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			if (next) {
 				// 第一段存入目前音符；第一段為空時清除這個音符的歌詞。其餘原樣帶到下一個音符
 				const [head = '', ...rest] = value.split('/');
-				mutate((proj) => setEventLyricCommand(proj, sel, verse, head.trim()));
+				mutate((proj) => {
+					const a = setEventLyricCommand(proj, sel, verse, head.trim());
+					return applyPendingPlacement(proj, sel, verse, active.pendingPlacement) || a;
+				});
 				state.selection = next;
 				emit(['selection']);
 				const editor = openInlineEdit(next, verse);
@@ -669,6 +706,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		const filled: { result: ReturnType<typeof fillLyricSegmentsCommand> | null } = { result: null };
 		mutate((proj) => {
 			filled.result = fillLyricSegmentsCommand(proj, sel, verse, segments);
+			applyPendingPlacement(proj, sel, verse, active.pendingPlacement);
 			return true;
 		});
 		const result = filled.result;
@@ -696,6 +734,30 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			emit(['inlineEdit']);
 			return null;
 		}
+		// ↑/↓：同一音符的上一組／下一組；含 `/` 時第一段存入，其餘帶到新一組的輸入框
+		if (step === 'verseUp' || step === 'verseDown') {
+			const { sel, verse } = active;
+			const [head = '', ...rest] = value.split('/');
+			mutate((proj) => {
+				const a = setEventLyricCommand(proj, sel, verse, head);
+				return applyPendingPlacement(proj, sel, verse, active.pendingPlacement) || a;
+			});
+			const rows = Math.max(1, partLyricRowCount(state.project.parts[sel.partIdx]!));
+			const wanted = verse + (step === 'verseDown' ? 1 : -1);
+			const target = Math.min(Math.max(wanted, 1), rows);
+			if (target !== wanted) {
+				state.statusMessage =
+					target < 1 ? '已是第一組歌詞行' : '已是最後一組歌詞行，可用分部管理列的「+」增加';
+				emit(['status']);
+			}
+			if (state.selection?.kind === 'lyric') {
+				state.selection = { ...state.selection, verse: target };
+				emit(['selection']);
+			}
+			const editor = openInlineEdit(sel, target);
+			if (editor && rest.length > 0) editor.value = rest.join('/');
+			return editor;
+		}
 		if (value.includes('/')) {
 			const split = commitLyricSegments(active, value, step);
 			// Shift+Enter：批次填完後仍切到下一段（有剩餘時留在原段）
@@ -709,23 +771,10 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 			return split;
 		}
 		const { sel, verse } = active;
-		mutate((proj) => setEventLyricCommand(proj, sel, verse, value));
-		// ↑/↓：同一音符的上一組／下一組；超出範圍時停留並提示，不自動增加歌詞行
-		if (step === 'verseUp' || step === 'verseDown') {
-			const rows = Math.max(1, partLyricRowCount(state.project.parts[sel.partIdx]!));
-			const wanted = verse + (step === 'verseDown' ? 1 : -1);
-			const target = Math.min(Math.max(wanted, 1), rows);
-			if (target !== wanted) {
-				state.statusMessage =
-					target < 1 ? '已是第一組歌詞行' : '已是最後一組歌詞行，可用分部管理列的「+」增加';
-				emit(['status']);
-			}
-			if (state.selection?.kind === 'lyric') {
-				state.selection = { ...state.selection, verse: target };
-				emit(['selection']);
-			}
-			return openInlineEdit(sel.kind === 'lyric' ? { ...sel, verse: target } : sel, target);
-		}
+		mutate((proj) => {
+			const a = setEventLyricCommand(proj, sel, verse, value);
+			return applyPendingPlacement(proj, sel, verse, active.pendingPlacement) || a;
+		});
 		if (step === 'nextVerse') {
 			if (state.selection?.kind === 'lyric') {
 				state.selection = { ...state.selection, verse: verse + 1 };

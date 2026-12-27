@@ -7,7 +7,7 @@ import type { CrowdedLine } from './jianpu';
 import type { MeasureBox, MeasureSelection } from './measure-selection';
 import type { MeasureLine } from './measure-widths';
 import type { PlayerState } from './playback';
-import type { DurationValue, JianpuProject, NoteEvent, PartMeasure } from './types';
+import type { DurationValue, JianpuProject, LyricPlacementOverride, NoteEvent, PartMeasure } from './types';
 import type { DragPreview } from './workspace-drag';
 import type { ContextMenuModel } from './workspace-menu-items';
 
@@ -43,6 +43,8 @@ export type InlineEditState =
 			value: string;
 			/** 目前生效的對齊與占寬，供輸入框按鈕顯示。 */
 			placement: LyricPlacement;
+			/** 尚無歌詞項目時先記在輸入框的對齊設定，文字存入時一併套用。 */
+			pendingPlacement?: LyricPlacementOverride;
 	  }
 	| { kind: 'text'; sel: EditorSelection; label: string; value: string };
 
