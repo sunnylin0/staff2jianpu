@@ -716,3 +716,21 @@ describe('插入模式的 0–7（票 02–06）', () => {
 		expect(JSON.stringify(ws.getSnapshot().project)).toBe(before);
 	});
 });
+
+describe('插入模式：空小節', () => {
+	it('空小節選取時按 3 插入音高 3 的音，而不是休止', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.mutate((proj) => {
+			proj.parts[0]!.measures[0]!.voices[0]!.events.length = 0;
+			return true;
+		});
+		ws.click({ kind: 'pitch', partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 0, pitchIdx: 0 });
+		ws.pressKey('Insert');
+		expect(ws.pressKey('3').mutated).toBe(true);
+		const events = ws.getSnapshot().project!.parts[0]!.measures[0]!.voices[0]!.events;
+		expect(events).toHaveLength(1);
+		expect(events[0]!.type).toBe('note');
+		expect(events[0]!.pitches[0]!.step).toBe('E');
+	});
+});

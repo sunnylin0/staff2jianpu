@@ -618,8 +618,10 @@ export function insertDegreeAfterNoteCommand(
 	degree: number,
 ): number | null {
 	if (sel.kind !== 'pitch') return null;
+	// 空小節沒有可參照的音符，新音插在第一個位置（與 insertNoteAfterCommand 相同）
+	const hasRef = Boolean(getTargetVoice(project, sel)?.events[sel.eventIdx]);
 	if (!insertNoteAfterCommand(project, sel)) return null;
-	const next = { ...sel, eventIdx: sel.eventIdx + 1, pitchIdx: 0 };
+	const next = { ...sel, eventIdx: hasRef ? sel.eventIdx + 1 : 0, pitchIdx: 0 };
 	setPitchDegreeCommand(project, next, degree);
 	return next.eventIdx;
 }
