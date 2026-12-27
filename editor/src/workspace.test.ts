@@ -613,6 +613,25 @@ describe('總譜組譜表行距的拖動', () => {
 		expect(ws.getSnapshot().project!.layout.scoreRowGaps).toBeUndefined();
 	});
 
+	it('分譜大譜表：第二行列首小節線拖動，只改該分部的組內行距', () => {
+		const project = makeWorkspaceTestProject();
+		project.parts.push({ ...structuredClone(project.parts[0]!), id: 'p2', name: '二' });
+		project.parts[0]!.grandStaffId = 'g';
+		project.parts[1]!.grandStaffId = 'g';
+		const ws = createWorkspace();
+		ws.loadProject(project);
+		ws.setViewMode('part');
+		const second = { kind: 'barline' as const, partIdx: 1, measureNo: 1, side: 'left' as const };
+		expect(ws.beginDrag({ target: second, startClientX: 100, startClientY: 100, scaleX: 1, scaleY: 1 })).toBe(
+			true,
+		);
+		ws.moveDrag(100, 130);
+		ws.endDrag(100, 130);
+		expect(ws.getSnapshot().project!.parts[1]!.partInnerRowGaps).toEqual({ 1: 30 });
+		expect(ws.getSnapshot().project!.parts[0]!.partInnerRowGaps).toBeUndefined();
+		expect(ws.getSnapshot().project!.layout.scoreInnerRowGaps).toBeUndefined();
+	});
+
 	it('總譜中第二個分部的列首小節線拖動，改寫組內行距', () => {
 		const project = makeWorkspaceTestProject();
 		project.parts.push({ ...structuredClone(project.parts[0]!), id: 'p2', name: '二' });

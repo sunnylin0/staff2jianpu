@@ -145,3 +145,11 @@ describe('增刪小節後分譜與組內行距重編號', () => {
 		expect(project.layout.scoreInnerRowGaps).toEqual({ '5:1': 4 });
 	});
 });
+
+describe('行距範圍下限', () => {
+	it('分譜行距下限為 -40，超出時夾在 -40', () => {
+		const project = twoPartProject();
+		expect(setPartRowGapCommand(project, 0, 1, -9999)).toBe(true);
+		expect(partRowGapAt(project.parts[0], 1)).toBe(-40);
+	});
+});
