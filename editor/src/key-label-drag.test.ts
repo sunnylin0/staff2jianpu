@@ -53,3 +53,16 @@ describe('1= 標籤拖動（票 05，S4）', () => {
 		expect(b.y - a.y).toBeCloseTo(-10);
 	});
 });
+
+describe('頁首的 1= 可點選（第一段）', () => {
+	it('頁首的 1=C 是第一小節的調性選取，可打開調性清單', async () => {
+		const project = await abcToProject(ABC);
+		project.layout.barsPerLine = 3;
+		project.layout.lineBreakMode = 'fixed';
+		project.parts[0]!.jianpuKey = [{ from: 1, mode: 'follow' }];
+		const svg = renderPartPagesSvg(project, 0).join('');
+		expect(svg).toMatch(
+			/class="selectable[^"]*" data-part-idx="0" data-select-type="key" data-measure-no="1"[^>]*><rect[^>]*\/><text[^>]*>1 = C/,
+		);
+	});
+});

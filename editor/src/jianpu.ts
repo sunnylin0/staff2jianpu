@@ -2756,7 +2756,22 @@ function renderPageHeader(params: {
 		const infoPrefix = keyForInfo === null ? '' : `1 = ${keySignatureLabel(keyForInfo)}\u3000${curTs}`;
 		const infoY = pageNo === 1 ? marginTop + 42 + subtitleExtraY : marginTop + 30;
 		if (infoPrefix) {
-			els.push(`<text x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}>${escapeXml(infoPrefix)}</text>`);
+			const text = `<text x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}>${escapeXml(infoPrefix)}</text>`;
+			// 頁首的 1=X 可點選：改的是該頁第一小節起的段落調
+			if (keyForInfo !== null) {
+				const keyText = `1 = ${keySignatureLabel(keyForInfo)}`;
+				const keyHit = textHitRect(marginLeft, infoY, estimateTextWidth(keyText, st.info.size), st.info.size);
+				els.push(
+					wrapSelectableGroup(
+						keyHit + text,
+						{ kind: 'key', partIdx: partIndexForMeta, measureNo: firstMeasure.no },
+						selected,
+						{ includePartAttr: true },
+					),
+				);
+			} else {
+				els.push(text);
+			}
 		}
 		if (firstMeasure.tempo) {
 			const prefixWidth = infoPrefix ? estimateTextWidth(infoPrefix, st.info.size) + st.info.size * 0.8 : 0;

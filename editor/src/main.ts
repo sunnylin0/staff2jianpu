@@ -2006,7 +2006,7 @@ canvas.addEventListener('pointerdown', (e) => {
 		if (started) e.preventDefault();
 	} else if (
 		hit.kind === 'chordName' ||
-		hit.kind === 'key' ||
+		(hit.kind === 'key' && hit.measureNo > 1) ||
 		(hit.kind === 'text' && hit.source === 'dynamics')
 	) {
 		const started = workspace.beginDrag({

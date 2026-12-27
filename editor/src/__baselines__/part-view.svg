@@ -6,7 +6,10 @@
 <text x="297.5" y="58" text-anchor="middle" font-family="&#39;DFKai-SB&#39;, &#39;KaiTi&#39;, serif" font-size="22" font-weight="700" fill="#111">排版基準</text>
 </g>
 <line x1="42" y1="68" x2="553" y2="68" stroke="#666" stroke-width="0.7" />
+<g class="selectable" data-part-idx="0" data-select-type="key" data-measure-no="1">
+<rect x="42.0" y="77.0" width="22.0" height="11.0" fill="transparent" />
 <text x="42" y="86" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="10" font-weight="700" fill="#111">1 = C　4/4</text>
+</g>
 <text x="553" y="86" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. 1 – 6</text>
 <g class="score-system" data-first-measure="1">
 <g class="score-part-row" data-part-idx="0">
