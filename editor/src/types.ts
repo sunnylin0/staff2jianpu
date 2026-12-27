@@ -22,12 +22,20 @@ export interface CanonicalPitch {
 	alter: number;
 }
 
+/** 歌詞的手動對齊覆蓋；未設定的欄位沿用自動規則。 */
+export interface LyricPlacementOverride {
+	align?: 'left' | 'center' | 'right';
+	takesWidth?: boolean;
+}
+
 export interface LyricEntry {
 	verse: number;
 	text: string;
 	syllabic: 'single' | 'begin' | 'middle' | 'end';
 	extend?: boolean;
 	offset?: Offset2D;
+	/** 手動對齊與占寬；未設定時依字數自動決定。 */
+	placement?: LyricPlacementOverride;
 }
 
 export interface NoteEvent {
@@ -108,6 +116,8 @@ export interface Part {
 	lineStarts?: number[];
 	/** 相同值的兩個相鄰分部組成大譜表；分譜共用第一個分部的小節寬度倍率與逐行小節數。 */
 	grandStaffId?: string;
+	/** 分部保存的歌詞行數；至少保留到已用的最大節號，空白的歌詞行也會保留版面。 */
+	lyricRowCount?: number;
 }
 
 export type StyleCategoryKey =

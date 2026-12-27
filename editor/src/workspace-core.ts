@@ -1,6 +1,7 @@
 /** 編輯器各操作模組共用的狀態、基本操作與檢視判斷。狀態由 `createWorkspace` 建立。 */
 import { partViewIndices } from './grand-staff';
 import type { BeatValidationIssue, EditorSelection } from './editor';
+import type { LyricPlacement } from './lyric-align';
 import type { MeasureWidthScope } from './measure-layout-scope';
 import type { CrowdedLine } from './jianpu';
 import type { MeasureBox, MeasureSelection } from './measure-selection';
@@ -34,7 +35,15 @@ export interface BeatIssueEntry {
 export type EventSelection = Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>;
 
 export type InlineEditState =
-	| { kind: 'lyric'; sel: EventSelection; verse: number; label: string; value: string }
+	| {
+			kind: 'lyric';
+			sel: EventSelection;
+			verse: number;
+			label: string;
+			value: string;
+			/** 目前生效的對齊與占寬，供輸入框按鈕顯示。 */
+			placement: LyricPlacement;
+	  }
 	| { kind: 'text'; sel: EditorSelection; label: string; value: string };
 
 export interface WorkspaceState {

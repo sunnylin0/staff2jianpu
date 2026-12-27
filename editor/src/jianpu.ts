@@ -1,4 +1,6 @@
 import { formatChordName } from './chord-name';
+import { effectiveLyricPlacement, lyricAnchorX } from './lyric-align';
+import { storedLyricRows } from './lyric-rows';
 import { scoreRowLabel } from './part-name';
 import { insertedStyleKey } from './text-slots';
 import { scoreRowGapAt } from './score-row-gap';
@@ -480,6 +482,7 @@ function computeLineLayoutMetrics(
 	layout: ResolvedLayout,
 	geometry: LineGeometry,
 	suppressLyrics = false,
+	minLyricRows = 0,
 ): LineLayout {
 	const fontSize = styles.note.size;
 	const noteScale = fontSize / DEFAULT_NOTE_SIZE;
@@ -519,7 +522,7 @@ function computeLineLayoutMetrics(
 	);
 	const maxVerses = suppressLyrics
 		? 0
-		: Math.max(0, ...allEvents.flatMap((e) => e.lyrics.map((ly) => ly.verse)));
+		: Math.max(minLyricRows, 0, ...allEvents.flatMap((e) => e.lyrics.map((ly) => ly.verse)));
 
 	const changeMarkSpace = Math.max(0, ...lineSlots.map((s) => changeMarkHeight(s, noteScale)));
 	const techniqueSpace = Math.max(
@@ -629,7 +632,12 @@ function layoutStaffLine(
 	layout: ResolvedLayout,
 	geometry: LineGeometry,
 	context: StaffContext,
-	{ staffX, showTime, suppressLyrics }: { staffX: number; showTime: boolean; suppressLyrics: boolean },
+	{
+		staffX,
+		showTime,
+		suppressLyrics,
+		minLyricRows = 0,
+	}: { staffX: number; showTime: boolean; suppressLyrics: boolean; minLyricRows?: number },
 ): LineLayout {
 	const { builder, scale } = context;
 	const noteScale = styles.note.size / DEFAULT_NOTE_SIZE;
@@ -715,7 +723,7 @@ function layoutStaffLine(
 		12 +
 		textHeight(dynamics, 3.5) +
 		textHeight(texts, 4) +
-		Math.max(0, ...verses) * (styles.lyric.size + layout.lyricSpacing);
+		(suppressLyrics ? 0 : Math.max(minLyricRows, 0, ...verses)) * (styles.lyric.size + layout.lyricSpacing);
 	return {
 		slots,
 		geometry,
@@ -2204,16 +2212,23 @@ function renderMeasureAnnotationsAndLyrics(
 				const verseOff = lyCfg.lyricOffsets[String(ly.verse)];
 				const anchorDx = ly.offset && Number.isFinite(ly.offset.dx) ? ly.offset.dx : 0;
 				const anchorDy = ly.offset && Number.isFinite(ly.offset.dy) ? ly.offset.dy : 0;
-				const lx = baseLx + (verseOff?.dx ?? 0) + anchorDx;
+				// 自動對齊：單字置中占寬，多字左對齊不占寬（見 GLOSSARY 歌詞對齊）
+				const displayText = formatLyricDisplayText(ly);
+				const columnHalf = (ctx.staff ? st.staff.size : st.note.size) * DIGIT_HALF_WIDTH;
+				const placed = lyricAnchorX(
+					{ centerX: baseLx, columnHalf },
+					effectiveLyricPlacement(ly, displayText),
+				);
+				const lx = placed.x + (verseOff?.dx ?? 0) + anchorDx;
 				const lyY =
 					bottomTextY + (ly.verse - 1) * (lyricSize + lyCfg.lyricSpacing) + (verseOff?.dy ?? 0) + anchorDy;
-				const displayText = formatLyricDisplayText(ly);
 				const lyW = Math.max(8, estimateTextWidth(displayText, lyricSize) + 4);
 				const lyH = lyricSize + 4;
-				const hitRect = `<rect x="${(lx - lyW / 2).toFixed(1)}" y="${(lyY - lyricSize * 0.9 - 1).toFixed(1)}" width="${lyW.toFixed(1)}" height="${lyH.toFixed(1)}" fill="transparent" />`;
+				const hitX = placed.anchor === 'start' ? lx : placed.anchor === 'end' ? lx - lyW : lx - lyW / 2;
+				const hitRect = `<rect x="${hitX.toFixed(1)}" y="${(lyY - lyricSize * 0.9 - 1).toFixed(1)}" width="${lyW.toFixed(1)}" height="${lyH.toFixed(1)}" fill="transparent" />`;
 				els.push(
 					wrapSelectableGroup(
-						`${hitRect}<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.lyric)}>${escapeXml(displayText)}</text>`,
+						`${hitRect}<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="${placed.anchor}" ${styleAttrs(st.lyric)}>${escapeXml(displayText)}</text>`,
 						{ kind: 'lyric', partIdx: partIndex, measureNo, voiceIdx: 0, eventIdx: evIdx, verse: ly.verse },
 						selected,
 					),
@@ -3122,8 +3137,16 @@ function buildSystems(
 						staffX: staffStartX - 4,
 						showTime: showsTime(entry.slots, firstIdx),
 						suppressLyrics: entry.suppressLyrics,
+						minLyricRows: storedLyricRows(entry.part),
 					})
-				: computeLineLayoutMetrics(rowSlots, st, lyCfg, geometry, entry.suppressLyrics);
+				: computeLineLayoutMetrics(
+						rowSlots,
+						st,
+						lyCfg,
+						geometry,
+						entry.suppressLyrics,
+						storedLyricRows(entry.part),
+					);
 			return {
 				part: entry.part,
 				partIndex: entry.partIndex,

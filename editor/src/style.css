@@ -459,6 +459,26 @@ button:hover {
 	padding: 3px 6px;
 }
 
+/* 歌詞的對齊與占寬按鈕；按下時保持輸入框焦點，不會結束編輯 */
+.inline-edit-align {
+	display: flex;
+	gap: 3px;
+}
+
+.inline-edit-align[hidden] {
+	display: none;
+}
+
+.inline-edit-align button {
+	font-size: 11px;
+	padding: 2px 5px;
+}
+
+.inline-edit-align button.is-active {
+	background: #0969da;
+	color: #ffffff;
+}
+
 .empty-hint {
 	max-width: 560px;
 	padding: 24px;

@@ -1,3 +1,4 @@
+import { storedLyricRows } from './lyric-rows';
 import { resolveLayout } from './styles';
 import { isMultiRest, measureColumns, restLength } from './multi-rest';
 import { STEPS, keyAlter, parseTempoBeat, resolveClef } from './theory';
@@ -357,6 +358,7 @@ function renderVoiceChunk(
 	voicePrefix: string,
 	emitTempo: boolean,
 	vState: VoiceRenderState,
+	minLyricRows = 0,
 ): string[] {
 	let lineStr = voicePrefix;
 	const lyricColumns: Array<Map<number, string>> = [];
@@ -416,9 +418,9 @@ function renderVoiceChunk(
 	}
 
 	const lines = [voiceIdx > 0 ? separateVoiceField(lineStr) : lineStr];
-	if (versesInChunk.size > 0 && lyricColumns.length > 0) {
-		// ABC 依 `w:` 的順序決定段號，因此缺少的前幾段也要輸出一行 `*`
-		const lastVerse = Math.max(...versesInChunk);
+	if ((versesInChunk.size > 0 || minLyricRows > 0) && lyricColumns.length > 0) {
+		// ABC 依 `w:` 的順序決定段號，因此缺少的前幾段也要輸出一行 `*`；分部保存的空白歌詞行也保留
+		const lastVerse = Math.max(minLyricRows, ...versesInChunk);
 		for (let v = 1; v <= lastVerse; v++) {
 			const wLine = `w: ${lyricColumns.map((col) => col.get(v) ?? '*').join(' ')}`;
 			lines.push(wLine);
@@ -553,6 +555,7 @@ export function projectToFullAbc(project: JianpuProject, options?: AbcExportOpti
 					voicePrefix,
 					pIdx === 0 && vIdx === 0,
 					plan.voiceStates[vIdx]!,
+					vIdx === 0 ? storedLyricRows(project.parts[pIdx]!) : 0,
 				);
 				outLines.push(...lines);
 			}

@@ -28,7 +28,9 @@ import {
 import type { MeasureLine } from './measure-widths';
 import type { PlayerState } from './playback';
 import { getStaffBuilder, loadStaffBuilder, partViewHasStaff, scoreHasStaff } from './staff-loader';
-import type { JianpuProject, NoteEvent } from './types';
+import { setLyricPlacementCommand } from './editor';
+import { autoLyricPlacement, effectiveLyricPlacement, type LyricPlacement } from './lyric-align';
+import type { JianpuProject, LyricPlacementOverride, NoteEvent } from './types';
 import { displayPartName } from './part-name';
 import {
 	findPartMeasure,
@@ -112,6 +114,8 @@ export interface Workspace {
 	cancelDrag(): void;
 	commitDrag(target: DragTargetSpec, deltaSvg: { dx: number; dy: number }): boolean;
 	openInlineEdit(target: EditorSelection, verse?: number): InlineEditState | null;
+	/** 設定目前歌詞的手動對齊或占寬；`auto` 清除覆蓋。 */
+	setInlineLyricPlacement(patch: LyricPlacementOverride | 'auto'): boolean;
 	commitInlineEdit(value: string, step?: InlineStepMode): InlineEditState | null;
 	cancelInlineEdit(): void;
 	openContextMenu(target: MenuTarget): ContextMenuModel | null;
@@ -132,6 +136,14 @@ function getCurrentLyricDisplayInput(proj: JianpuProject, sel: EventSelection, v
 	const ev = pm?.voices[sel.voiceIdx]?.events[sel.eventIdx];
 	const ly = ev?.lyrics.find((l) => l.verse === verse);
 	return ly ? formatLyricDisplayText(ly) : '';
+}
+
+/** 取得指定事件、段數歌詞目前生效的對齊與占寬。 */
+function lyricPlacementAt(proj: JianpuProject, sel: EventSelection, verse: number): LyricPlacement {
+	const pm = findPartMeasure(proj, sel);
+	const ev = pm?.voices[sel.voiceIdx]?.events[sel.eventIdx];
+	const ly = ev?.lyrics.find((l) => l.verse === verse);
+	return ly ? effectiveLyricPlacement(ly, formatLyricDisplayText(ly)) : autoLyricPlacement('');
 }
 
 function getMetaOrTextLabelAndValue(
@@ -577,6 +589,17 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		return { selection: state.selection, insertedText: false };
 	}
 
+	function setInlineLyricPlacement(patch: LyricPlacementOverride | 'auto'): boolean {
+		const edit = state.inlineEdit;
+		if (!state.project || !edit || edit.kind !== 'lyric') return false;
+		const changed = mutate((proj) => setLyricPlacementCommand(proj, edit.sel, edit.verse, patch));
+		if (changed) {
+			state.inlineEdit = { ...edit, placement: lyricPlacementAt(state.project, edit.sel, edit.verse) };
+			emit(['inlineEdit']);
+		}
+		return changed;
+	}
+
 	function openInlineEdit(target: EditorSelection, verse = 1): InlineEditState | null {
 		if (!state.project) return null;
 		if (
@@ -591,6 +614,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 				verse: v,
 				label: `第 ${v} 段歌詞`,
 				value: getCurrentLyricDisplayInput(state.project, target, v),
+				placement: lyricPlacementAt(state.project, target, v),
 			};
 			emit(['inlineEdit']);
 			return state.inlineEdit;
@@ -738,6 +762,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		cancelDrag: drag.cancel,
 		commitDrag: drag.commit,
 		openInlineEdit,
+		setInlineLyricPlacement,
 		commitInlineEdit,
 		cancelInlineEdit,
 		openContextMenu: menu.open,

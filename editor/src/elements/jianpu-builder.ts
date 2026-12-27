@@ -3,7 +3,8 @@ import { DEFAULT_ACCIDENTAL_SIZE, DEFAULT_NOTE_SIZE } from '../styles';
 import { eventQuarterBeats, pitchToJianpu } from '../theory';
 import type { DurationValue, NoteEvent, Part } from '../types';
 import { BeatElement, type ElementPart } from './beat-element';
-import { techniqueMetrics, textMarkParts } from './marks';
+import { effectiveLyricPlacement } from '../lyric-align';
+import { techniqueMetrics, textMarkParts, textMarkWidth } from './marks';
 import { formatLyricDisplayText } from './text-metrics';
 
 const TICKS_PER_QUARTER = 192;
@@ -94,6 +95,22 @@ export function resolveEventDigits(
 			prevAccByPitch.set(pitchKey, pitch.alter);
 		}
 		return { pitch, digit, accidentalText };
+	});
+}
+
+/**
+ * 歌詞的占寬圖形：占寬的歌詞以音符中心撐開欄位；不占寬的歌詞不參與間距計算（仍會畫出）。
+ * 每段歌詞各自判斷，同一音符多段歌詞取寬度最大者的影響。
+ */
+function lyricMarkParts(event: NoteEvent, size: number): ElementPart[] {
+	return event.lyrics.flatMap((ly) => {
+		const text = formatLyricDisplayText(ly);
+		const width = textMarkWidth('lyric', text, size);
+		if (width === 0) return [];
+		const { takesWidth } = effectiveLyricPlacement(ly, text);
+		return [
+			{ kind: 'lyric', dx: -width / 2, width, widthMode: takesWidth ? 'both' : 'none', layer: 'lyric' },
+		];
 	});
 }
 
@@ -211,9 +228,7 @@ export function buildJianpuElements(
 		// 每拍一格；連音或複附點不足整拍時平均分配，不超過下一個音的起拍
 		const cellTicks = Math.min(TICKS_PER_QUARTER, ticks / (dashes + 1));
 		const weightScale = tupletWeightScale(event, dashes + 1);
-		const lyrics = includeLyrics
-			? textMarkParts('lyric', event.lyrics.map(formatLyricDisplayText), sizes.lyric)
-			: [];
+		const lyrics = includeLyrics ? lyricMarkParts(event, sizes.lyric) : [];
 		if (event.type === 'rest' && (event.duration === '1' || event.duration === '2')) {
 			for (let i = 0; i <= dashes; i += 1) {
 				elements.push(

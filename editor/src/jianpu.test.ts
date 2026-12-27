@@ -1021,7 +1021,17 @@ describe('renderPartPagesSvg', () => {
 			ornaments: [],
 			tremolo: 0,
 			techniques: [],
-			lyrics: word ? [{ verse: 1, text: word, syllabic: opts?.syllabic ?? 'single' }] : [],
+			// 本測試驗證「占寬」的置中保留寬度；多字歌詞預設不占寬，因此明確設為置中占寬
+			lyrics: word
+				? [
+						{
+							verse: 1,
+							text: word,
+							syllabic: opts?.syllabic ?? 'single',
+							placement: { align: 'center' as const, takesWidth: true },
+						},
+					]
+				: [],
 			grace: opts?.grace ?? false,
 		});
 

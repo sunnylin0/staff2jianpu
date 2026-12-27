@@ -608,6 +608,8 @@ interface StaffBucket {
 	initKey: number;
 	initTime: [number, number];
 	voices: ParsedElem[][];
+	/** 歌詞行數（`w:` 行的最多組數）；沒有歌詞行時為 0。 */
+	lyricRows?: number;
 }
 
 /**
@@ -615,6 +617,34 @@ interface StaffBucket {
  *
  * abcjs 會拿掉某一行沒有內容的譜表，後面的往前遞補，因此依原文的 `V:` 認譜表，不依順序。
  */
+/**
+ * 每個聲部的歌詞行數：連續的 `w:` 行是同一組系統的歌詞，取各段中最多的行數。
+ * 空白的歌詞行（如 `w: * * *`）也會計入，使分部保存的空白行可以還原。
+ */
+function lyricRowsByVoice(abcText: string, voiceAt: (position: number) => string): Map<string, number> {
+	const rows = new Map<string, number>();
+	let run = 0;
+	let runVoice = '';
+	const flush = (): void => {
+		if (run > 0) rows.set(runVoice, Math.max(rows.get(runVoice) ?? 0, run));
+		run = 0;
+	};
+	let lineStart = 0;
+	for (const line of abcText.split('\n')) {
+		if (/^w:/.test(line)) {
+			const voice = voiceAt(lineStart);
+			if (run > 0 && voice !== runVoice) flush();
+			runVoice = voice;
+			run += 1;
+		} else {
+			flush();
+		}
+		lineStart += line.length + 1;
+	}
+	flush();
+	return rows;
+}
+
 function collectStaves(tune: ParsedTune, abcText: string): StaffBucket[] {
 	const { order, voiceAt } = locateVoices(abcText);
 	const voiceOf = (elems: ParsedElem[]): string | undefined => {
@@ -662,6 +692,10 @@ function collectStaves(tune: ParsedTune, abcText: string): StaffBucket[] {
 		for (const [vIdx, elems] of (staff.voices ?? []).entries()) {
 			(bucket.voices[vIdx] ??= []).push(...lineStart, ...elems);
 		}
+	}
+	const rowsOfVoice = lyricRowsByVoice(abcText, voiceAt);
+	for (const [id, bucket] of bucketOfVoice) {
+		bucket.lyricRows = Math.max(bucket.lyricRows ?? 0, rowsOfVoice.get(id) ?? 0);
 	}
 	return buckets.sort((a, b) => order.indexOf(a.firstVoice) - order.indexOf(b.firstVoice));
 }
@@ -757,6 +791,7 @@ export async function abcToProject(abcText: string, sourceName = 'import.abc'): 
 			measures,
 		});
 		if (pt.bucket.subName) part.subName = pt.bucket.subName;
+		if (pt.bucket.lyricRows) part.lyricRowCount = pt.bucket.lyricRows;
 		return part;
 	});
 

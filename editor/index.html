@@ -305,6 +305,14 @@
     <div id="inline-edit-box" class="inline-edit-box" hidden>
       <span id="inline-edit-label" class="inline-edit-label">第 1 段歌詞</span>
       <input id="inline-edit-input" type="text" autocomplete="off" />
+      <div id="inline-edit-align" class="inline-edit-align" hidden>
+        <button type="button" data-lyric-placement="align:left" title="左對齊">左</button>
+        <button type="button" data-lyric-placement="align:center" title="置中對齊">中</button>
+        <button type="button" data-lyric-placement="align:right" title="右對齊">右</button>
+        <button type="button" data-lyric-placement="takesWidth:true" title="占寬（撐開欄位）">站位</button>
+        <button type="button" data-lyric-placement="takesWidth:false" title="不占寬（不影響間距）">不站位</button>
+        <button type="button" data-lyric-placement="auto" title="清除手動設定，回到自動規則">自動</button>
+      </div>
     </div>
     <dialog id="midi-import-dialog" class="midi-dialog">
       <form id="midi-import-form" method="dialog">

@@ -36,6 +36,7 @@ import type {
 	GlobalMeasure,
 	JianpuProject,
 	LyricEntry,
+	LyricPlacementOverride,
 	MetaField,
 	NoteEvent,
 	Offset2D,
@@ -1592,6 +1593,27 @@ export function moveLyricAnchorCommand(project: JianpuProject, sel: EditorSelect
 	}
 	if (prev && prev.dx === next.dx && prev.dy === next.dy) return false;
 	ly.offset = next;
+	return true;
+}
+
+/** 設定單一歌詞的手動對齊或占寬；傳入 `auto` 清除手動覆蓋，回到自動規則。 */
+export function setLyricPlacementCommand(
+	project: JianpuProject,
+	sel: Extract<EditorSelection, { voiceIdx: number; eventIdx: number }>,
+	verse: number,
+	patch: LyricPlacementOverride | 'auto',
+): boolean {
+	const ctx = getTargetEvent(project, sel);
+	const ly = ctx?.ev.lyrics.find((item) => item.verse === verse);
+	if (!ly) return false;
+	if (patch === 'auto') {
+		if (!ly.placement) return false;
+		delete ly.placement;
+		return true;
+	}
+	const next: LyricPlacementOverride = { ...ly.placement, ...patch };
+	if (ly.placement?.align === next.align && ly.placement?.takesWidth === next.takesWidth) return false;
+	ly.placement = next;
 	return true;
 }
 

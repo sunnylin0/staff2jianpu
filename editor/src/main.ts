@@ -77,6 +77,7 @@ import { createWorkspace, type InlineStepMode, type WorkspaceSnapshot } from './
 import type { ContextMenuEntry, ContextMenuItem, CountInput } from './workspace-menu-items';
 import { newPartMergedStatus, planNewPartImport } from './project-session';
 import { widthScope } from './workspace-core';
+import { addLyricRowCommand, partLyricRowCount, removeLyricRowCommand } from './lyric-rows';
 import { setupZoom } from './zoom';
 
 type KeyModeChoice = { mode: 'follow' } | { mode: 'fixed'; key: number };
@@ -195,6 +196,7 @@ const ctxEntries = document.getElementById('ctx-entries') as HTMLElement;
 const inlineEditBox = document.getElementById('inline-edit-box') as HTMLElement;
 const inlineEditLabel = document.getElementById('inline-edit-label') as HTMLElement;
 const inlineEditInput = document.getElementById('inline-edit-input') as HTMLInputElement;
+const inlineEditAlign = document.getElementById('inline-edit-align') as HTMLElement;
 
 const partSettingsEl = document.getElementById('part-settings') as HTMLElement;
 const notationSelect = document.getElementById('notation-select') as HTMLSelectElement;
@@ -687,6 +689,32 @@ function syncPartManagerUi(): void {
 		});
 		lyricLabel.append(lyricChk, '詞');
 		row.appendChild(lyricLabel);
+
+		// 歌詞行數：+ 增加一組空行；− 只刪除最後一組且該組沒有歌詞的行
+		const rowsLabel = document.createElement('span');
+		rowsLabel.className = 'part-row-chk';
+		rowsLabel.textContent = `歌詞行 ${partLyricRowCount(part)}`;
+		const addRowBtn = document.createElement('button');
+		addRowBtn.type = 'button';
+		addRowBtn.className = 'part-row-btn';
+		addRowBtn.textContent = '+';
+		addRowBtn.title = '增加一組歌詞行';
+		addRowBtn.addEventListener('click', () => {
+			runProjectEdit((proj) => addLyricRowCommand(proj, idx));
+		});
+		const removeRowBtn = document.createElement('button');
+		removeRowBtn.type = 'button';
+		removeRowBtn.className = 'part-row-btn';
+		removeRowBtn.textContent = '−';
+		removeRowBtn.title = '刪除最後一組歌詞行（該組有歌詞時無法刪除）';
+		removeRowBtn.addEventListener('click', () => {
+			if (partLyricRowCount(currentProject!.parts[idx]!) === 0) {
+				statusInfo.textContent = '沒有可刪除的歌詞行';
+			} else if (!runProjectEdit((proj) => removeLyricRowCommand(proj, idx))) {
+				statusInfo.textContent = '最後一組歌詞行仍有歌詞，無法刪除';
+			}
+		});
+		row.append(rowsLabel, addRowBtn, removeRowBtn);
 
 		const upBtn = document.createElement('button');
 		upBtn.type = 'button';
@@ -1593,6 +1621,19 @@ function syncInlineEditDom(st: WorkspaceSnapshot): void {
 	}
 	inlineEditLabel.textContent = edit.label;
 	inlineEditInput.value = edit.value;
+	inlineEditAlign.hidden = edit.kind !== 'lyric';
+	if (edit.kind === 'lyric') {
+		for (const btn of inlineEditAlign.querySelectorAll<HTMLButtonElement>('button[data-lyric-placement]')) {
+			const spec = btn.dataset.lyricPlacement ?? '';
+			const active =
+				spec === 'auto'
+					? false
+					: spec.startsWith('align:')
+						? edit.placement.align === spec.slice('align:'.length)
+						: edit.placement.takesWidth === (spec === 'takesWidth:true');
+			btn.classList.toggle('is-active', active);
+		}
+	}
 	const targetSel: EditorSelection =
 		edit.kind === 'lyric' ? { ...edit.sel, kind: 'pitch', pitchIdx: 0 } : edit.sel;
 	const selector = selectionToDomSelectors(targetSel)[0];
@@ -1789,6 +1830,18 @@ artMarcatoBtn.addEventListener('click', () => {
 
 artFermataBtn.addEventListener('click', () => {
 	workspace.executeContextAction({ type: 'art', attr: 'fermata' });
+});
+
+// 對齊按鈕：阻止按下時搶走輸入框焦點，避免結束編輯
+inlineEditAlign.addEventListener('mousedown', (e) => e.preventDefault());
+inlineEditAlign.addEventListener('click', (e) => {
+	const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-lyric-placement]');
+	if (!btn) return;
+	const spec = btn.dataset.lyricPlacement ?? '';
+	if (spec === 'auto') workspace.setInlineLyricPlacement('auto');
+	else if (spec.startsWith('align:')) {
+		workspace.setInlineLyricPlacement({ align: spec.slice('align:'.length) as 'left' | 'center' | 'right' });
+	} else workspace.setInlineLyricPlacement({ takesWidth: spec === 'takesWidth:true' });
 });
 
 inlineEditInput.addEventListener('keydown', (e) => {

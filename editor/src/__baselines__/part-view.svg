@@ -13,200 +13,200 @@
 <line x1="56.0" y1="157" x2="56.0" y2="211.375" stroke="#111" stroke-width="0.7" />
 </g>
 <g class="measure-group" data-measure-no="1">
-<rect x="60.0" y="108.0" width="98.7" height="167.9" data-at0-x="75.1" data-baseline-y="171.5" fill="transparent" />
+<rect x="60.0" y="108.0" width="77.9" height="167.9" data-at0-x="72.7" data-baseline-y="171.5" fill="transparent" />
 <g class="selectable" data-select-type="pitch" data-measure-no="1" data-voice-idx="0" data-event-idx="0" data-pitch-idx="0">
-<text x="75.1" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">1</text>
+<text x="72.7" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">1</text>
 </g>
-<circle cx="80.7" cy="167.5" r="1.1" fill="#111" />
+<circle cx="78.3" cy="167.5" r="1.1" fill="#111" />
 <g class="selectable" data-select-type="pitch" data-measure-no="1" data-voice-idx="0" data-event-idx="1" data-pitch-idx="0">
-<text x="112.6" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">2</text>
-<text x="108.1" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♯</text>
+<text x="101.4" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">2</text>
+<text x="96.9" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♯</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="1" data-voice-idx="0" data-event-idx="2" data-pitch-idx="0">
-<text x="128.2" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">3</text>
+<text x="113.4" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">3</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="1" data-voice-idx="0" data-event-idx="2" data-pitch-idx="0">
-<line x1="142.4" y1="167.1" x2="149.4" y2="167.1" stroke="#111" stroke-width="1.2" />
+<line x1="123.5" y1="167.1" x2="130.5" y2="167.1" stroke="#111" stroke-width="1.2" />
 </g>
-<line x1="108.6" y1="174.0" x2="116.6" y2="174.0" stroke="#111" stroke-width="0.9" />
+<line x1="97.4" y1="174.0" x2="105.4" y2="174.0" stroke="#111" stroke-width="0.9" />
 <g class="selectable" data-select-type="pitch" data-measure-no="1" data-voice-idx="1" data-event-idx="0" data-pitch-idx="0">
-<text x="75.1" y="203.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">5</text>
+<text x="72.7" y="203.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">5</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="1" data-voice-idx="1" data-event-idx="1" data-pitch-idx="0">
-<text x="88.7" y="203.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">6</text>
+<text x="83.1" y="203.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">6</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="1" data-voice-idx="1" data-event-idx="2" data-pitch-idx="0">
-<text x="104.3" y="203.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">5</text>
+<text x="95.1" y="203.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">5</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="1" data-voice-idx="1" data-event-idx="3" data-pitch-idx="0">
-<text x="128.2" y="203.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">0</text>
+<text x="113.4" y="203.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">0</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="1" data-voice-idx="1" data-event-idx="3" data-pitch-idx="0">
-<text x="145.9" y="203.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">0</text>
+<text x="127.0" y="203.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">0</text>
 </g>
-<line x1="71.1" y1="205.9" x2="92.7" y2="205.9" stroke="#111" stroke-width="0.9" />
+<line x1="68.7" y1="205.9" x2="87.1" y2="205.9" stroke="#111" stroke-width="0.9" />
 <g class="selectable" data-select-type="lyric" data-measure-no="1" data-voice-idx="0" data-event-idx="0" data-verse="1">
-<rect x="68.4" y="211.8" width="13.5" height="13.5" fill="transparent" />
-<text x="75.1" y="221.4" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">春</text>
+<rect x="65.9" y="211.8" width="13.5" height="13.5" fill="transparent" />
+<text x="72.7" y="221.4" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">春</text>
 </g>
 <g class="selectable" data-select-type="lyric" data-measure-no="1" data-voice-idx="0" data-event-idx="2" data-verse="1">
-<rect x="107.2" y="211.8" width="42.0" height="13.5" fill="transparent" />
-<text x="128.2" y="221.4" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">風吹過來</text>
+<rect x="110.3" y="211.8" width="42.0" height="13.5" fill="transparent" />
+<text x="110.3" y="221.4" text-anchor="start" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">風吹過來</text>
 </g>
 <g class="selectable" data-select-type="barline" data-measure-no="1" data-barline-side="right">
-<rect x="154.7" y="157.0" width="5.5" height="54.4" fill="transparent" />
-<line x1="158.7" y1="157" x2="158.7" y2="211.375" stroke="#111" stroke-width="0.7" />
+<rect x="133.9" y="157.0" width="5.5" height="54.4" fill="transparent" />
+<line x1="137.9" y1="157" x2="137.9" y2="211.375" stroke="#111" stroke-width="0.7" />
 </g>
 </g>
 <g class="measure-group" data-measure-no="2">
-<rect x="158.7" y="108.0" width="117.7" height="167.9" data-at0-x="176.4" data-baseline-y="171.5" fill="transparent" />
+<rect x="137.9" y="108.0" width="124.0" height="167.9" data-at0-x="156.6" data-baseline-y="171.5" fill="transparent" />
 <g class="selectable" data-select-type="barline" data-measure-no="2" data-barline-side="left">
-<rect x="158.2" y="157.0" width="5.5" height="54.4" fill="transparent" />
-<line x1="158.2" y1="157" x2="158.2" y2="211.375" stroke="#111" stroke-width="2.2" />
-<line x1="161.7" y1="157" x2="161.7" y2="211.375" stroke="#111" stroke-width="0.7" />
-<circle cx="165.2" cy="181.2" r="1.1" fill="#111" />
-<circle cx="165.2" cy="187.2" r="1.1" fill="#111" />
+<rect x="137.4" y="157.0" width="5.5" height="54.4" fill="transparent" />
+<line x1="137.4" y1="157" x2="137.4" y2="211.375" stroke="#111" stroke-width="2.2" />
+<line x1="140.9" y1="157" x2="140.9" y2="211.375" stroke="#111" stroke-width="0.7" />
+<circle cx="144.4" cy="181.2" r="1.1" fill="#111" />
+<circle cx="144.4" cy="187.2" r="1.1" fill="#111" />
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="2" data-voice-idx="0" data-event-idx="0" data-pitch-idx="0">
-<text x="176.4" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">3</text>
+<text x="156.6" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">3</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="2" data-voice-idx="0" data-event-idx="1" data-pitch-idx="0">
-<text x="191.4" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">4</text>
-<text x="186.9" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♯</text>
+<text x="171.6" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">4</text>
+<text x="167.1" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♯</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="2" data-voice-idx="0" data-event-idx="2" data-pitch-idx="0">
-<text x="204.1" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">5</text>
+<text x="184.5" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">5</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="2" data-voice-idx="0" data-event-idx="3" data-pitch-idx="0">
-<text x="217.9" y="165.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="8.5" font-weight="700" fill="#111">6</text>
-<text x="214.8" y="163.5" text-anchor="end" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#111">♯</text>
-<line x1="214.3" y1="167.3" x2="221.5" y2="166.1" stroke="#111" stroke-width="0.7" />
-<line x1="214.3" y1="169.3" x2="221.5" y2="168.1" stroke="#111" stroke-width="0.7" />
-<path d="M 219.4 157.8 Q 224.3 154.0 229.3 160.9" fill="none" stroke="#111" stroke-width="0.65" />
+<text x="199.1" y="165.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="8.5" font-weight="700" fill="#111">6</text>
+<text x="196.0" y="163.5" text-anchor="end" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#111">♯</text>
+<line x1="195.5" y1="167.3" x2="202.6" y2="166.1" stroke="#111" stroke-width="0.7" />
+<line x1="195.5" y1="169.3" x2="202.6" y2="168.1" stroke="#111" stroke-width="0.7" />
+<path d="M 200.6 157.8 Q 206.0 154.0 211.4 160.9" fill="none" stroke="#111" stroke-width="0.65" />
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="2" data-voice-idx="0" data-event-idx="4" data-pitch-idx="0">
-<text x="230.8" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">7</text>
+<text x="212.9" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">7</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="2" data-voice-idx="0" data-event-idx="5" data-pitch-idx="0">
-<text x="247.9" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">1</text>
+<text x="231.3" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">1</text>
 </g>
 <g class="selectable" data-select-type="articulation" data-measure-no="2" data-voice-idx="0" data-event-idx="5" data-attr="fermata">
-<rect x="241.9" y="150.5" width="12.0" height="10.0" fill="transparent" />
-<path d="M 242.9 158.0 Q 247.9 150.5 252.9 158.0" fill="none" stroke="#111" stroke-width="0.9" />
-<circle cx="247.9" cy="157.0" r="0.9" fill="#111" />
+<rect x="225.3" y="150.5" width="12.0" height="10.0" fill="transparent" />
+<path d="M 226.3 158.0 Q 231.3 150.5 236.3 158.0" fill="none" stroke="#111" stroke-width="0.9" />
+<circle cx="231.3" cy="157.0" r="0.9" fill="#111" />
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="2" data-voice-idx="0" data-event-idx="5" data-pitch-idx="0">
-<line x1="261.0" y1="167.1" x2="268.0" y2="167.1" stroke="#111" stroke-width="1.2" />
+<line x1="245.6" y1="167.1" x2="252.6" y2="167.1" stroke="#111" stroke-width="1.2" />
 </g>
 <g class="selectable" data-select-type="technique" data-measure-no="2" data-voice-idx="0" data-event-idx="4" data-index="0">
-<text x="230.8" y="153.7" text-anchor="middle" font-family="'Microsoft JhengHei', sans-serif" font-size="8.5" fill="#333">輪指</text>
+<text x="212.9" y="153.7" text-anchor="middle" font-family="'Microsoft JhengHei', sans-serif" font-size="8.5" fill="#333">輪指</text>
 </g>
-<line x1="172.4" y1="174.0" x2="208.1" y2="174.0" stroke="#111" stroke-width="0.9" />
-<path d="M 172.4 180.5 V 183.5 H 185.2 M 195.2 183.5 H 208.1 V 180.5" fill="none" stroke="#111" stroke-width="0.7" />
-<text x="190.2" y="186.0" text-anchor="middle" font-family="'Times New Roman', serif" font-size="8.5" font-style="italic" font-weight="700" fill="#111">3</text>
+<line x1="152.6" y1="174.0" x2="188.5" y2="174.0" stroke="#111" stroke-width="0.9" />
+<path d="M 152.6 180.5 V 183.5 H 165.6 M 175.6 183.5 H 188.5 V 180.5" fill="none" stroke="#111" stroke-width="0.7" />
+<text x="170.6" y="186.0" text-anchor="middle" font-family="'Times New Roman', serif" font-size="8.5" font-style="italic" font-weight="700" fill="#111">3</text>
 <g class="selectable" data-select-type="lyric" data-measure-no="2" data-voice-idx="0" data-event-idx="0" data-verse="1">
-<rect x="169.6" y="188.9" width="13.5" height="13.5" fill="transparent" />
-<text x="176.4" y="198.5" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">一</text>
+<rect x="149.9" y="188.9" width="13.5" height="13.5" fill="transparent" />
+<text x="156.6" y="198.5" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">一</text>
 </g>
 <g class="selectable" data-select-type="lyric" data-measure-no="2" data-voice-idx="0" data-event-idx="1" data-verse="1">
-<rect x="184.6" y="188.9" width="13.5" height="13.5" fill="transparent" />
-<text x="191.4" y="198.5" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">二</text>
+<rect x="164.9" y="188.9" width="13.5" height="13.5" fill="transparent" />
+<text x="171.6" y="198.5" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">二</text>
 </g>
 <g class="selectable" data-select-type="lyric" data-measure-no="2" data-voice-idx="0" data-event-idx="2" data-verse="1">
-<rect x="197.3" y="188.9" width="13.5" height="13.5" fill="transparent" />
-<text x="204.1" y="198.5" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">三</text>
+<rect x="177.8" y="188.9" width="13.5" height="13.5" fill="transparent" />
+<text x="184.5" y="198.5" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">三</text>
 </g>
 <g class="selectable" data-select-type="barline" data-measure-no="2" data-barline-side="right">
-<rect x="272.4" y="157.0" width="5.5" height="54.4" fill="transparent" />
-<line x1="276.4" y1="157" x2="276.4" y2="211.375" stroke="#111" stroke-width="0.7" />
+<rect x="257.8" y="157.0" width="5.5" height="54.4" fill="transparent" />
+<line x1="261.8" y1="157" x2="261.8" y2="211.375" stroke="#111" stroke-width="0.7" />
 </g>
 </g>
 <g class="measure-group" data-measure-no="3">
-<rect x="276.4" y="108.0" width="75.5" height="167.9" data-at0-x="290.9" data-baseline-y="171.5" fill="transparent" />
+<rect x="261.8" y="108.0" width="79.5" height="167.9" data-at0-x="276.5" data-baseline-y="171.5" fill="transparent" />
 <g class="selectable" data-select-type="pitch" data-measure-no="3" data-voice-idx="0" data-event-idx="0" data-pitch-idx="0">
-<text x="290.9" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">1</text>
-<text x="286.4" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♯</text>
+<text x="276.5" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">1</text>
+<text x="272.0" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♯</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="3" data-voice-idx="0" data-event-idx="0" data-pitch-idx="0">
-<line x1="301.8" y1="167.1" x2="308.8" y2="167.1" stroke="#111" stroke-width="1.2" />
+<line x1="288.4" y1="167.1" x2="295.4" y2="167.1" stroke="#111" stroke-width="1.2" />
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="3" data-voice-idx="0" data-event-idx="0" data-pitch-idx="0">
-<line x1="315.8" y1="167.1" x2="322.8" y2="167.1" stroke="#111" stroke-width="1.2" />
+<line x1="303.2" y1="167.1" x2="310.2" y2="167.1" stroke="#111" stroke-width="1.2" />
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="3" data-voice-idx="0" data-event-idx="0" data-pitch-idx="0">
-<line x1="329.8" y1="167.1" x2="336.8" y2="167.1" stroke="#111" stroke-width="1.2" />
+<line x1="318.1" y1="167.1" x2="325.1" y2="167.1" stroke="#111" stroke-width="1.2" />
 </g>
 <g class="selectable" data-select-type="text" data-measure-no="3" data-text-source="dynamics" data-index="0">
-<text x="290.9" y="189.5" text-anchor="middle" font-family="&#39;Times New Roman&#39;, serif" font-size="9.5" font-style="italic" font-weight="700" fill="#111">mf</text>
-<rect x="284.3" y="180.9" width="13.1" height="11.4" fill="transparent" />
+<text x="276.5" y="189.5" text-anchor="middle" font-family="&#39;Times New Roman&#39;, serif" font-size="9.5" font-style="italic" font-weight="700" fill="#111">mf</text>
+<rect x="269.9" y="180.9" width="13.1" height="11.4" fill="transparent" />
 </g>
 <g class="selectable" data-select-type="lyric" data-measure-no="3" data-voice-idx="0" data-event-idx="0" data-verse="1">
-<rect x="284.1" y="192.4" width="13.5" height="13.5" fill="transparent" />
-<text x="290.9" y="202.0" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">長</text>
+<rect x="269.7" y="192.4" width="13.5" height="13.5" fill="transparent" />
+<text x="276.5" y="202.0" text-anchor="middle" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="9.5" fill="#111">長</text>
 </g>
 <g class="selectable" data-select-type="barline" data-measure-no="3" data-barline-side="right">
-<rect x="348.0" y="157.0" width="5.5" height="54.4" fill="transparent" />
-<circle cx="345.0" cy="181.2" r="1.1" fill="#111" />
-<circle cx="345.0" cy="187.2" r="1.1" fill="#111" />
-<line x1="348.5" y1="157" x2="348.5" y2="211.375" stroke="#111" stroke-width="0.7" />
-<line x1="352.0" y1="157" x2="352.0" y2="211.375" stroke="#111" stroke-width="2.2" />
+<rect x="337.3" y="157.0" width="5.5" height="54.4" fill="transparent" />
+<circle cx="334.3" cy="181.2" r="1.1" fill="#111" />
+<circle cx="334.3" cy="187.2" r="1.1" fill="#111" />
+<line x1="337.8" y1="157" x2="337.8" y2="211.375" stroke="#111" stroke-width="0.7" />
+<line x1="341.3" y1="157" x2="341.3" y2="211.375" stroke="#111" stroke-width="2.2" />
 </g>
 </g>
 <g class="measure-group" data-measure-no="4">
-<rect x="352.0" y="108.0" width="119.3" height="167.9" data-at0-x="360.9" data-baseline-y="171.5" fill="transparent" />
+<rect x="341.3" y="108.0" width="125.6" height="167.9" data-at0-x="351.0" data-baseline-y="171.5" fill="transparent" />
 <g class="selectable" data-select-type="pitch" data-measure-no="4" data-voice-idx="0" data-event-idx="0" data-pitch-idx="0">
-<text x="360.9" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">7</text>
+<text x="351.0" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">7</text>
 </g>
-<circle cx="360.9" cy="179.2" r="1" fill="#111" />
+<circle cx="351.0" cy="179.2" r="1" fill="#111" />
 <g class="selectable" data-select-type="pitch" data-measure-no="4" data-voice-idx="0" data-event-idx="1" data-pitch-idx="0">
-<text x="375.9" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">1</text>
-<text x="371.4" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♯</text>
+<text x="366.0" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">1</text>
+<text x="361.5" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♯</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="4" data-voice-idx="0" data-event-idx="2" data-pitch-idx="0">
-<text x="390.9" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">7</text>
-<text x="386.4" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♭</text>
+<text x="381.0" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">7</text>
+<text x="376.5" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♭</text>
 </g>
-<circle cx="390.9" cy="179.2" r="1" fill="#111" />
+<circle cx="381.0" cy="179.2" r="1" fill="#111" />
 <g class="selectable" data-select-type="pitch" data-measure-no="4" data-voice-idx="0" data-event-idx="3" data-pitch-idx="0">
-<text x="405.9" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">1</text>
-<text x="401.4" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♮</text>
+<text x="396.0" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">1</text>
+<text x="391.5" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♮</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="4" data-voice-idx="0" data-event-idx="4" data-pitch-idx="0">
-<text x="416.7" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">2</text>
+<text x="408.2" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">2</text>
 </g>
-<circle cx="422.4" cy="167.5" r="1.1" fill="#111" />
+<circle cx="413.9" cy="167.5" r="1.1" fill="#111" />
 <g class="selectable" data-select-type="pitch" data-measure-no="4" data-voice-idx="0" data-event-idx="5" data-pitch-idx="0">
-<text x="430.4" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">3</text>
+<text x="423.2" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">3</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="4" data-voice-idx="0" data-event-idx="6" data-pitch-idx="0">
-<text x="445.4" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">4</text>
-<text x="440.9" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♯</text>
+<text x="438.2" y="171.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">4</text>
+<text x="433.7" y="168.5" text-anchor="end" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#111">♯</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="4" data-voice-idx="0" data-event-idx="6" data-pitch-idx="1">
-<text x="445.4" y="158.0" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">6</text>
+<text x="438.2" y="158.0" text-anchor="middle" font-family="Arial, sans-serif" font-size="12.5" font-weight="700" fill="#111">6</text>
 </g>
 <g class="selectable" data-select-type="pitch" data-measure-no="4" data-voice-idx="0" data-event-idx="6" data-pitch-idx="0">
-<line x1="456.7" y1="167.1" x2="463.7" y2="167.1" stroke="#111" stroke-width="1.2" />
+<line x1="451.3" y1="167.1" x2="458.3" y2="167.1" stroke="#111" stroke-width="1.2" />
 </g>
-<line x1="356.9" y1="174.0" x2="409.9" y2="174.0" stroke="#111" stroke-width="0.9" />
-<line x1="412.7" y1="174.0" x2="434.4" y2="174.0" stroke="#111" stroke-width="0.9" />
-<line x1="356.9" y1="176.6" x2="409.9" y2="176.6" stroke="#111" stroke-width="0.9" />
-<line x1="426.4" y1="176.6" x2="434.4" y2="176.6" stroke="#111" stroke-width="0.9" />
-<text x="354.0" y="151.0" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="#111">1 = D</text>
+<line x1="347.0" y1="174.0" x2="400.0" y2="174.0" stroke="#111" stroke-width="0.9" />
+<line x1="404.2" y1="174.0" x2="427.2" y2="174.0" stroke="#111" stroke-width="0.9" />
+<line x1="347.0" y1="176.6" x2="400.0" y2="176.6" stroke="#111" stroke-width="0.9" />
+<line x1="419.2" y1="176.6" x2="427.2" y2="176.6" stroke="#111" stroke-width="0.9" />
+<text x="343.3" y="151.0" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="#111">1 = D</text>
 <g class="selectable" data-select-type="barline" data-measure-no="4" data-barline-side="right">
-<rect x="467.3" y="157.0" width="5.5" height="54.4" fill="transparent" />
-<line x1="471.3" y1="157" x2="471.3" y2="211.375" stroke="#111" stroke-width="0.7" />
+<rect x="462.9" y="157.0" width="5.5" height="54.4" fill="transparent" />
+<line x1="466.9" y1="157" x2="466.9" y2="211.375" stroke="#111" stroke-width="0.7" />
 </g>
 </g>
 <g class="measure-group" data-measure-no="5">
-<rect x="471.3" y="108.0" width="81.7" height="167.9" data-at0-x="479.3" data-baseline-y="171.5" fill="transparent" />
-<text x="478.7" y="166.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">3</text>
-<line x1="475.2" y1="168.0" x2="482.2" y2="168.0" stroke="#111" stroke-width="0.6" />
-<text x="478.7" y="175.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">4</text>
-<rect x="489.9" y="165.5" width="55.2" height="4" fill="#111" />
-<line x1="489.9" y1="162.5" x2="489.9" y2="172.5" stroke="#111" stroke-width="0.9" />
-<line x1="545.1" y1="162.5" x2="545.1" y2="172.5" stroke="#111" stroke-width="0.9" />
-<text x="517.5" y="161.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="#111">2</text>
+<rect x="466.9" y="108.0" width="86.1" height="167.9" data-at0-x="474.9" data-baseline-y="171.5" fill="transparent" />
+<text x="474.5" y="166.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">3</text>
+<line x1="471.0" y1="168.0" x2="478.0" y2="168.0" stroke="#111" stroke-width="0.6" />
+<text x="474.5" y="175.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" fill="#111">4</text>
+<rect x="486.3" y="165.5" width="58.6" height="4" fill="#111" />
+<line x1="486.3" y1="162.5" x2="486.3" y2="172.5" stroke="#111" stroke-width="0.9" />
+<line x1="544.9" y1="162.5" x2="544.9" y2="172.5" stroke="#111" stroke-width="0.9" />
+<text x="515.6" y="161.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" font-weight="700" fill="#111">2</text>
 <g class="selectable" data-select-type="barline" data-measure-no="5" data-barline-side="right">
 <rect x="549.0" y="157.0" width="5.5" height="54.4" fill="transparent" />
 <line x1="549.5" y1="157" x2="549.5" y2="211.375" stroke="#111" stroke-width="0.7" />
