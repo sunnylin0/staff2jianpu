@@ -983,11 +983,9 @@ export function nextLyricNoteCursor(
 }
 
 /** 歌詞輸入依 `/` 分段；去除前後空白，略過空段。 */
+/** 依 `/` 分段；空段保留，代表跳過該音符（連續 `/` 跳過多個音符）。 */
 export function splitLyricSegments(value: string): string[] {
-	return value
-		.split('/')
-		.map((segment) => segment.trim())
-		.filter((segment) => segment !== '');
+	return value.split('/').map((segment) => segment.trim());
 }
 
 /**
@@ -1009,7 +1007,7 @@ export function fillLyricSegmentsCommand(
 			if (!next) break;
 			cursor = next;
 		}
-		setEventLyricCommand(project, cursor, verse, segment);
+		if (segment !== '') setEventLyricCommand(project, cursor, verse, segment);
 		placed += 1;
 	}
 	return { last: cursor, left: segments.slice(placed) };

@@ -55,3 +55,22 @@ describe('輸入框：對齊按鈕、↑/↓ 與 Shift+Enter 的修正', () => {
 		expect(events[1]!.lyrics).toContainEqual(expect.objectContaining({ verse: 1, text: 'b' }));
 	});
 });
+
+describe('歌詞批次填入：連續 / 跳過音符', () => {
+	/** 六個音、每個音一個歌詞（a–f），跨兩小節。 */
+	const SIX_SRC = 'X:1\nT:t\nM:4/4\nL:1/4\nK:C\nV:1 name="甲"\nC D E F|G A|]\nw: a b c d e f\n';
+
+	it('每個 / 前進一個音符，連續的 / 會跳過中間的音符（被跳過的音符保留原歌詞）', async () => {
+		const { createWorkspace } = await import('./workspace');
+		const project = await abcToProject(SIX_SRC);
+		const ws = createWorkspace();
+		ws.loadProject(project);
+		ws.openInlineEdit(firstNoteSel, 1);
+		ws.commitInlineEdit('甲////丙', 'close');
+		const texts = ws
+			.getSnapshot()
+			.project!.parts[0]!.measures.flatMap((m) => m.voices[0]!.events)
+			.map((ev) => ev.lyrics.find((l) => l.verse === 1)?.text ?? '');
+		expect(texts).toEqual(['甲', 'b', 'c', 'd', '丙', 'f']);
+	});
+});
