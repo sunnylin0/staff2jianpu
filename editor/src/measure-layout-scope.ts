@@ -19,6 +19,21 @@ function renumberByNo(
 	return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/** 總譜組內行距的鍵為「小節號:分部編號」；依映射重編小節號，映射為 null 的項目移除。 */
+function renumberInnerKeys(
+	table: Record<string, number> | undefined,
+	mapNo: (no: number) => number | null,
+): Record<string, number> | undefined {
+	if (!table) return undefined;
+	const out: Record<string, number> = {};
+	for (const [key, value] of Object.entries(table)) {
+		const [noText, partText] = key.split(':');
+		const no = mapNo(Number(noText));
+		if (no !== null) out[`${no}:${partText}`] = value;
+	}
+	return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /** 小節寬度與逐行小節數的範圍：總譜共用一組，每份分譜各有一組。 */
 export type MeasureWidthScope = { partIdx: number } | 'score';
 
@@ -64,6 +79,15 @@ export function renumberLayoutData(
 	measureCount: number,
 ): void {
 	setOptional(project.layout, 'scoreRowGaps', renumberByNo(project.layout.scoreRowGaps, mapNo));
+	setOptional(
+		project.layout,
+		'scoreInnerRowGaps',
+		renumberInnerKeys(project.layout.scoreInnerRowGaps, mapNo),
+	);
+	for (const part of project.parts) {
+		setOptional(part, 'partRowGaps', renumberByNo(part.partRowGaps, mapNo));
+		setOptional(part, 'partInnerRowGaps', renumberByNo(part.partInnerRowGaps, mapNo));
+	}
 	const stores = [scoreStore(project.layout), ...project.parts.map(partStore)];
 	for (const store of stores) {
 		store.setWidths(renumberFactors(store.widths, mapNo));

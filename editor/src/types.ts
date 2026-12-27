@@ -106,6 +106,10 @@ export interface Part {
 	showLyricsInScore?: boolean;
 	/** 不顯示於總譜與分部檢視的歌詞組（節號，從 1 起）；缺值表示全部顯示。 */
 	hiddenLyricRows?: number[];
+	/** 分譜中此分部各行的行距（以小節號為鍵）；只影響此分部的分譜。 */
+	partRowGaps?: Record<number, number>;
+	/** 分譜大譜表中此分部行與上一行之間的組內行距（以小節號為鍵）。 */
+	partInnerRowGaps?: Record<number, number>;
 	/** 分譜的記譜方式；未設定時為簡譜。 */
 	notation?: Notation;
 	/** 五線譜使用的譜號；切換成五線譜時決定並保存。 */
@@ -180,6 +184,8 @@ export interface ProjectLayout {
 	scoreLineStarts?: number[];
 	/** 總譜組譜表的行距，以該組第一小節的小節號為鍵；未列出的為 0。 */
 	scoreRowGaps?: Record<number, number>;
+	/** 總譜組內行距，鍵為「小節號:分部編號」。 */
+	scoreInnerRowGaps?: Record<string, number>;
 	/** 總譜行尾小節的縮短量（寬度），以小節號為鍵；只會縮短，未列出的為 0。 */
 	scoreLineEnds?: Record<number, number>;
 }

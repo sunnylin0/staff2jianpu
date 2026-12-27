@@ -3,7 +3,7 @@ import { effectiveLyricPlacement, lyricAnchorX } from './lyric-align';
 import { projectWithLyricVisibility, storedLyricRows } from './lyric-rows';
 import { scoreRowLabel } from './part-name';
 import { insertedStyleKey } from './text-slots';
-import { scoreRowGapAt } from './score-row-gap';
+import { partInnerRowGapAt, partRowGapAt, scoreInnerRowGapAt, scoreRowGapAt } from './score-row-gap';
 import type { EditorSelection } from './editor';
 import {
 	GRACE_SIZE_RATIO,
@@ -3107,7 +3107,7 @@ function collectMeasureMetrics(
  * @returns 總譜系統列表
  */
 function buildSystems(
-	{ isSinglePart, staffStartX, scoreRowGaps }: SystemPagesConfig,
+	{ isSinglePart, staffStartX, rowGapAt, innerGapAt }: SystemPagesConfig,
 	expandedByPart: ExpandedPart[],
 	lines: readonly BrokenLine[],
 	metrics: readonly MeasureMetric[],
@@ -3154,11 +3154,16 @@ function buildSystems(
 				line,
 			};
 		});
-		// 組譜表行距只作用於總譜；分譜沒有組的概念
 		const firstMeasureNo = expandedByPart[0]?.slots[firstIdx]?.globalMeasure.no ?? firstIdx + 1;
-		const gapAbove = isSinglePart ? 0 : scoreRowGapAt(scoreRowGaps, firstMeasureNo);
+		// 組內行距加在該分部行的上方，即上一行的下方
+		const innerAbove = rows.map((row, r) => (r === 0 ? 0 : innerGapAt(row.partIndex, firstMeasureNo)));
+		const spaced = rows.map((row, r) => {
+			const below = innerAbove[r + 1] ?? 0;
+			return below === 0 ? row : { ...row, line: { ...row.line, lineHeight: row.line.lineHeight + below } };
+		});
+		const gapAbove = rowGapAt(firstMeasureNo);
 		const totalHeight =
-			rows.reduce((sum, r) => sum + r.line.lineHeight, 0) + (isSinglePart ? 0 : 10) + gapAbove;
+			spaced.reduce((sum, r) => sum + r.line.lineHeight, 0) + (isSinglePart ? 0 : 10) + gapAbove;
 		return {
 			measureIndices: indices,
 			firstMeasureNo,
@@ -3166,7 +3171,7 @@ function buildSystems(
 			geometry,
 			pageBreak: metrics[firstIdx]!.hasPageBreak,
 			totalHeight,
-			rows,
+			rows: spaced,
 		};
 	});
 }
@@ -3223,7 +3228,6 @@ function renderPartRow(params: {
 		pageIdx,
 		sysIdx,
 		hasStaff,
-		isSinglePart,
 		staffStartX,
 		marginLeft,
 		labelSize,
@@ -3238,7 +3242,7 @@ function renderPartRow(params: {
 	} = params;
 	const { row, rowY: rY, baselineY, barTop, barBottom } = rowPos;
 	const { part, partIndex, suppressLyrics, line } = row;
-	if (!isSinglePart) els.push(`<g class="score-part-row" data-part-idx="${partIndex}">`);
+	els.push(`<g class="score-part-row" data-part-idx="${partIndex}">`);
 	if (line.staff) els.push(line.staff.render(baselineY));
 	// 左側分部名稱標籤；五線譜對齊譜表中央
 	// 名稱留空時不印字（欄寬也不保留，見 renderScorePagesSvg）
@@ -3324,7 +3328,7 @@ function renderPartRow(params: {
 		});
 		if (measureNoSvg) els.push(measureNoSvg);
 	}
-	if (!isSinglePart) els.push('</g>');
+	els.push('</g>');
 }
 
 /** 大括號的寬度，與它右側到系統線的間隔。 */
@@ -3534,7 +3538,10 @@ export function renderScorePagesSvg(sourceProject: JianpuProject, options?: Rend
 			widthFactors: project.layout.scoreMeasureWidths,
 			widthEnds: project.layout.scoreLineEnds ?? {},
 			lineStarts: project.layout.scoreLineStarts,
-			scoreRowGaps: project.layout.scoreRowGaps ?? {},
+			scoreView: true,
+			rowGapAt: (measureNo) => scoreRowGapAt(project.layout.scoreRowGaps, measureNo),
+			innerGapAt: (partIdx, measureNo) =>
+				scoreInnerRowGapAt(project.layout.scoreInnerRowGaps, measureNo, partIdx),
 			partLabel: '總譜',
 			defaultFooter: expandedByPart.some((entry) => entry.staff !== null) ? '總譜' : '簡譜總譜',
 		},
@@ -3588,6 +3595,9 @@ export function renderPartPagesSvg(
 			rows,
 			isSinglePart: parts.length === 1,
 			staffStartX: marginLeft + 18,
+			scoreView: false,
+			rowGapAt: (measureNo) => partRowGapAt(parts[0], measureNo),
+			innerGapAt: (partIdx, measureNo) => partInnerRowGapAt(project.parts[partIdx], measureNo),
 			labelSize: null,
 			widthFactors: parts[0]!.measureWidths,
 			widthEnds: parts[0]!.lineEnds ?? {},
@@ -3603,8 +3613,11 @@ interface SystemPagesConfig {
 	rows: ExpandedPart[];
 	/** 只有一個分部的分譜：沒有分部的外層群組，行距也不加寬。 */
 	isSinglePart: boolean;
-	/** 總譜組譜表行距，以第一小節號為鍵（見 `score-row-gap.ts`）。 */
-	scoreRowGaps?: Record<number, number>;
+	/** 是否為總譜；總譜才會以群組標示，供拖動行距時整組移動。 */
+	scoreView: boolean;
+	/** 組行距（依組的第一小節號）與組內行距（依分部與小節號）。 */
+	rowGapAt: (measureNo: number) => number;
+	innerGapAt: (partIdx: number, measureNo: number) => number;
 	/** 第一組以外的組向左移動的量（沒有子名稱時等於標籤欄寬）。 */
 	laterSystemShift?: number;
 	/** 樂譜主體的左邊界。 */
@@ -3628,8 +3641,7 @@ function renderSystemPagesSvg(
 	options: RenderOptions | undefined,
 ): string[] {
 	const { isSinglePart, staffStartX, labelSize, partLabel, defaultFooter } = config;
-	// 只有總譜會傳入組譜表行距（見 renderScorePagesSvg）
-	const scoreView = config.scoreRowGaps !== undefined;
+	const scoreView = config.scoreView;
 	// 速度為所有分部共用，只在最上方的分部標示
 	const expandedByPart = config.rows.map((entry, rowIdx) =>
 		rowIdx === 0 ? entry : { ...entry, slots: entry.slots.map((slot) => ({ ...slot, tempoChange: null })) },
@@ -3717,8 +3729,7 @@ function renderSystemPagesSvg(
 			const topGap = sysIdx === 0 && pageIdx > 0 ? 0 : sys.gapAbove;
 			sysY += topGap;
 			// 只有總譜加群組，供拖動行距時整組移動；分譜的輸出與先前相同
-			if (scoreView)
-				els.push(`<g class="score-system" data-first-measure="${escapeXml(String(sys.firstMeasureNo))}">`);
+			els.push(`<g class="score-system" data-first-measure="${escapeXml(String(sys.firstMeasureNo))}">`);
 			// 第一組以外、且沒有子名稱時，整組左移（見 laterSystemShift）
 			const shift = scoreView && !(pageIdx === 0 && sysIdx === 0) ? (config.laterSystemShift ?? 0) : 0;
 			if (shift !== 0) els.push(`<g transform="translate(${-shift}, 0)">`);
@@ -3739,7 +3750,7 @@ function renderSystemPagesSvg(
 				els,
 			});
 			if (shift !== 0) els.push('</g>');
-			if (scoreView) els.push('</g>');
+			els.push('</g>');
 			sysY += sys.totalHeight - sys.gapAbove;
 		});
 

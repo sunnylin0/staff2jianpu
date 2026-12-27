@@ -8,6 +8,8 @@
 <line x1="42" y1="68" x2="553" y2="68" stroke="#666" stroke-width="0.7" />
 <text x="42" y="86" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="10" font-weight="700" fill="#111">1 = C　4/4</text>
 <text x="553" y="86" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. 1 – 6</text>
+<g class="score-system" data-first-measure="1">
+<g class="score-part-row" data-part-idx="0">
 <g class="selectable" data-select-type="barline" data-measure-no="1" data-barline-side="left">
 <rect x="54.5" y="157.0" width="5.5" height="54.4" fill="transparent" />
 <line x1="56.0" y1="157" x2="56.0" y2="211.375" stroke="#111" stroke-width="0.7" />
@@ -216,6 +218,8 @@
 <g class="selectable" data-select-type="measureNo" data-measure-no="1">
 <rect x="52.0" y="145.1" width="7.9" height="11.6" fill="transparent" />
 <text x="56.0" y="153.0" text-anchor="middle" font-family="Arial, sans-serif" font-size="7.5" fill="#666666">1</text>
+</g>
+</g>
 </g>
 <g class="selectable" data-select-type="meta" data-meta-field="footerNote">
 <text x="42" y="818" font-family="&#39;Microsoft JhengHei&#39;, &#39;Noto Sans TC&#39;, sans-serif" font-size="8" fill="#666666">不加點的 1 = C4</text>

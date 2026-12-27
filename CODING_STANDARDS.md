@@ -15,5 +15,5 @@
 
 ## 3. 安全性與 DOM／HTTP 邊界
 - **SVG 字串淨化**：所有外部或使用者樣式欄位插入 SVG 屬性前須通過 `escapeXml()` 與 `sanitizeColor()`，不得未跳脫直接內插顏色或字型。
-- **互動命中區與 DOM 屬性不變量**：可右鍵或點選的 SVG 群組（如 `<g class="measure-group">`）須內含透明 `<rect>`，避免滑鼠點在小節空白處無法觸發事件；單分部渲染的 `<g class="measure-group" data-measure-no="..."><rect ...>` 屬性順序受 `jianpu.test.ts` 正則匹配約束，總譜模式則透過外層 `<g class="score-part-row" data-part-idx="...">` 傳遞分部索引。
+- **互動命中區與 DOM 屬性不變量**：可右鍵或點選的 SVG 群組（如 `<g class="measure-group">`）須內含透明 `<rect>`，避免滑鼠點在小節空白處無法觸發事件；單分部渲染的 `<g class="measure-group" data-measure-no="..."><rect ...>` 屬性順序受 `jianpu.test.ts` 正則匹配約束，總譜模式則透過外層 `<g class="score-part-row" data-part-idx="...">` 傳遞分部索引。分譜（含大譜表）同樣輸出 `score-part-row` 與 `score-system` 外層群組，供列首小節線拖動行距時的預覽與命中，群組沒有 transform，不影響版面。
 - **磁碟寫入保護**：`server.py` 寫入 API 須通過 `_safe_under()`、拒絕 `_SKIP_DIRS`、驗證 `format == 'jianpu-project'`，並在 JSON 回應附帶 `Cache-Control: no-store`。

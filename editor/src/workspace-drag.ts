@@ -13,7 +13,17 @@ import {
 import { DEFAULT_PAGE_TEXT_X, DEFAULT_PAGE_TEXT_Y } from './jianpu';
 import { clampBarlineShift, findInnerBarline, type InnerBarline } from './measure-widths';
 import { selectionToDomSelectors } from './selection-codec';
-import { scoreRowGapAt, setScoreRowGapCommand } from './score-row-gap';
+import { partViewIndices } from './grand-staff';
+import {
+	partInnerRowGapAt,
+	partRowGapAt,
+	scoreInnerRowGapAt,
+	scoreRowGapAt,
+	setPartInnerRowGapCommand,
+	setPartRowGapCommand,
+	setScoreInnerRowGapCommand,
+	setScoreRowGapCommand,
+} from './score-row-gap';
 import { resolveLayout } from './styles';
 import type { JianpuProject, Offset2D } from './types';
 import { findPartMeasure, rowPrefix, widthScope, type WorkspaceCore } from './workspace-core';
@@ -38,8 +48,10 @@ export type DragTargetSpec =
 	  }
 	| { kind: 'mark'; sel: MarkSelection }
 	| { kind: 'text'; index: number; pageW: number; pageH: number }
-	/** 總譜某組與上一組之間的行距（以該組第一個小節為鍵）。 */
-	| { kind: 'rowGap'; partIdx: number; measureNo: number };
+	/** 行距：組行距（scope 為 group，與上一組之間）或組內行距（scope 為 inner，與上一分部行之間），以該行第一個小節為鍵。 */
+	| { kind: 'rowGap'; partIdx: number; measureNo: number; scope: 'group' | 'inner' };
+
+type RowGapTarget = Extract<DragTargetSpec, { kind: 'rowGap' }>;
 
 export interface DragStartInput {
 	target: DragTargetSpec;
@@ -107,7 +119,9 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 			case 'barline':
 				return barlineSelector(barline!, target.partIdx);
 			case 'rowGap':
-				return `.score-system[data-first-measure="${target.measureNo}"]`;
+				return target.scope === 'group'
+					? `.score-system[data-first-measure="${target.measureNo}"]`
+					: `.score-system[data-first-measure="${target.measureNo}"] .score-part-row[data-part-idx="${target.partIdx}"]`;
 			case 'measureNo': {
 				if (target.mode === 'base') return '.selectable[data-select-type="measureNo"]';
 				const { partIdx, measureNo } = target;
@@ -135,7 +149,7 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 				return barline && { ...at(undefined), barline };
 			}
 			case 'rowGap':
-				return at({ dx: 0, dy: scoreRowGapAt(project.layout.scoreRowGaps, target.measureNo) });
+				return at({ dx: 0, dy: rowGapValue(project, target) });
 			case 'measureNo': {
 				const part = project.parts[target.partIdx];
 				if (!part || ly.measureNoPosition === 'none') return null;
@@ -191,9 +205,44 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 
 	/** 總譜中每組第一個小節的左側小節線，對應組譜表行距；其他情況為 `null`。 */
 	function rowGapTargetOf(target: DragTargetSpec): DragTargetSpec | null {
-		if (target.kind !== 'barline' || target.side !== 'left' || state.viewMode !== 'score') return null;
+		const { project } = state;
+		if (target.kind !== 'barline' || target.side !== 'left' || !project) return null;
 		const startsRow = state.measureLines.some((line) => line[0]?.no === target.measureNo);
-		return startsRow ? { kind: 'rowGap', partIdx: target.partIdx, measureNo: target.measureNo } : null;
+		if (!startsRow) return null;
+		// 總譜的每個可見分部為一行；分譜為目前分部所在的行（大譜表為兩行）
+		const rows =
+			state.viewMode === 'score'
+				? project.parts.flatMap((part, idx) => (part.showInScore !== false ? [idx] : []))
+				: partViewIndices(project, state.activePartIdx);
+		if (!rows.includes(target.partIdx)) return null;
+		// 第一行調整整組與上一組的距離；之後的行調整組內與上一行的距離
+		const scope = target.partIdx === rows[0] ? 'group' : 'inner';
+		return { kind: 'rowGap', partIdx: target.partIdx, measureNo: target.measureNo, scope };
+	}
+
+	/** 行距目標目前的數值（依檢視模式讀取各自保存的位置）。 */
+	function rowGapValue(project: JianpuProject, target: RowGapTarget): number {
+		const { measureNo, partIdx, scope } = target;
+		if (state.viewMode === 'score') {
+			return scope === 'group'
+				? scoreRowGapAt(project.layout.scoreRowGaps, measureNo)
+				: scoreInnerRowGapAt(project.layout.scoreInnerRowGaps, measureNo, partIdx);
+		}
+		const part = project.parts[partIdx];
+		return scope === 'group' ? partRowGapAt(part, measureNo) : partInnerRowGapAt(part, measureNo);
+	}
+
+	/** 寫入行距目標的數值；回傳是否有變動。 */
+	function writeRowGapCommand(proj: JianpuProject, target: RowGapTarget, gap: number): boolean {
+		const { measureNo, partIdx, scope } = target;
+		if (state.viewMode === 'score') {
+			return scope === 'group'
+				? setScoreRowGapCommand(proj, measureNo, gap)
+				: setScoreInnerRowGapCommand(proj, measureNo, partIdx, gap);
+		}
+		return scope === 'group'
+			? setPartRowGapCommand(proj, partIdx, measureNo, gap)
+			: setPartInnerRowGapCommand(proj, partIdx, measureNo, gap);
 	}
 
 	function move(clientX: number, clientY: number): DragPreview | null {
@@ -244,7 +293,7 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 			case 'barline':
 				return moveBarlineCommand(proj, widthScope(state), from.barline!, svgDx);
 			case 'rowGap':
-				return setScoreRowGapCommand(proj, target.measureNo, from.offset.dy + svgDy);
+				return writeRowGapCommand(proj, target, from.offset.dy + svgDy);
 			case 'measureNo':
 				return target.mode === 'base'
 					? moveMeasureNumberBaseOffsetCommand(proj, offset)

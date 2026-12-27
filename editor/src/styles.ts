@@ -431,12 +431,14 @@ export function createStyleTemplate(
 
 /** 替換版面設定；總譜的小節寬度屬於樂譜內容，不隨版面設定或範本改變。 */
 export function replaceLayout(project: JianpuProject, next: ProjectLayout): void {
-	const { scoreMeasureWidths, scoreLineStarts, scoreRowGaps, scoreLineEnds } = project.layout;
+	const { scoreMeasureWidths, scoreLineStarts, scoreRowGaps, scoreInnerRowGaps, scoreLineEnds } =
+		project.layout;
 	project.layout = {
 		...next,
 		...(scoreMeasureWidths && { scoreMeasureWidths }),
 		...(scoreLineStarts && { scoreLineStarts }),
 		...(scoreRowGaps && { scoreRowGaps }),
+		...(scoreInnerRowGaps && { scoreInnerRowGaps }),
 		...(scoreLineEnds && { scoreLineEnds }),
 	};
 }

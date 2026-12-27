@@ -600,13 +600,33 @@ describe('總譜組譜表行距的拖動', () => {
 		expect(ws.getSnapshot().project!.layout.scoreRowGaps).toEqual({ 1: 30 });
 	});
 
-	it('分譜中不能拖動組譜表行距', () => {
+	it('分譜中列首小節線上下拖動，改寫該分部的分譜行距，不改動總譜行距', () => {
 		const ws = createWorkspace();
 		ws.loadProject(makeWorkspaceTestProject());
 		ws.setViewMode('part');
 		expect(
 			ws.beginDrag({ target: rowStartBarline, startClientX: 100, startClientY: 100, scaleX: 1, scaleY: 1 }),
-		).toBe(false);
+		).toBe(true);
+		ws.moveDrag(100, 130);
+		ws.endDrag(100, 130);
+		expect(ws.getSnapshot().project!.parts[0]!.partRowGaps).toEqual({ 1: 30 });
+		expect(ws.getSnapshot().project!.layout.scoreRowGaps).toBeUndefined();
+	});
+
+	it('總譜中第二個分部的列首小節線拖動，改寫組內行距', () => {
+		const project = makeWorkspaceTestProject();
+		project.parts.push({ ...structuredClone(project.parts[0]!), id: 'p2', name: '二' });
+		const ws = createWorkspace();
+		ws.loadProject(project);
+		ws.setViewMode('score');
+		const second = { kind: 'barline' as const, partIdx: 1, measureNo: 1, side: 'left' as const };
+		expect(ws.beginDrag({ target: second, startClientX: 100, startClientY: 100, scaleX: 1, scaleY: 1 })).toBe(
+			true,
+		);
+		ws.moveDrag(100, 130);
+		ws.endDrag(100, 130);
+		expect(ws.getSnapshot().project!.layout.scoreInnerRowGaps).toEqual({ '1:1': 30 });
+		expect(ws.getSnapshot().project!.layout.scoreRowGaps).toBeUndefined();
 	});
 });
 
