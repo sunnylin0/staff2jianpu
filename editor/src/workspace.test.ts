@@ -734,3 +734,24 @@ describe('插入模式：空小節', () => {
 		expect(events[0]!.pitches[0]!.step).toBe('E');
 	});
 });
+
+describe('後方插入多個小節與 Enter 手動換行', () => {
+	it('後方插入 3 個小節時，全曲增加 3 小節，且插在指定小節之後', async () => {
+		const { insertMeasuresAfterCommand } = await import('./skeleton-edit');
+		const project = makeWorkspaceTestProject();
+		const before = project.global.measures.length;
+		expect(insertMeasuresAfterCommand(project, 1, 3)).toBe(true);
+		expect(project.global.measures.length).toBe(before + 3);
+		expect(project.global.measures.map((m) => m.no)).toEqual(
+			Array.from({ length: before + 3 }, (_, i) => i + 1),
+		);
+	});
+
+	it('選取小節時按 Enter 設定或取消手動換行', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.setMeasureSelection({ partIdxs: [0], fromNo: 2, toNo: 2, anchorNo: 2, focusNo: 2 });
+		expect(ws.pressKey('Enter').mutated).toBe(true);
+		expect(ws.getSnapshot().project!.parts[0]!.measures[1]!.manualBreak).toBe(true);
+	});
+});

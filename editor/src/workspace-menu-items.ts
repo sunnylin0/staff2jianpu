@@ -38,7 +38,7 @@ export type ContextMenuAction =
 	| { type: 'barline'; side: 'left'; kind: BarLineLeft }
 	| { type: 'barline'; side: 'right'; kind: BarLineRight }
 	| { type: 'skeleton'; field: SkeletonField; value?: string }
-	| { type: 'measureOp'; op: 'insertAfter' | 'delete' }
+	| { type: 'measureOp'; op: 'insertAfter' | 'delete'; count?: number }
 	| { type: 'measureNoOp'; op: 'resetOne' | 'resetAll' }
 	| { type: 'widthOp'; op: 'resetOne' | 'resetAll' }
 	| { type: 'lyricOp'; op: 'resetOne' | 'resetAll' }
@@ -71,11 +71,19 @@ export interface MenuLabels {
 	wholeEventLabel: '選取整顆音符／和弦事件' | '取消選取整顆和弦事件';
 }
 
+/** 項目旁的數字輸入框（例如插入小節的數量）。 */
+export interface CountInput {
+	defaultValue: number;
+	min: number;
+	max: number;
+}
+
 interface MenuItemSpec {
 	label: string | keyof MenuLabels;
 	action: ContextMenuAction;
 	enabledBy: keyof MenuAvailability;
 	title?: string;
+	countInput?: CountInput;
 }
 
 type MenuEntrySpec =
@@ -90,6 +98,7 @@ export interface ContextMenuItem {
 	title?: string;
 	enabled: boolean;
 	action: ContextMenuAction;
+	countInput?: CountInput;
 }
 
 export type ContextMenuEntry =
@@ -206,7 +215,10 @@ const MENU: readonly MenuEntrySpec[] = [
 		kind: 'row',
 		label: '小節',
 		items: [
-			item('measure', '後方插入小節', { type: 'measureOp', op: 'insertAfter' }),
+			{
+				...item('measure', '後方插入小節', { type: 'measureOp', op: 'insertAfter' }),
+				countInput: { defaultValue: 1, min: 1, max: 99 },
+			},
 			item('measure', '刪除此小節', { type: 'measureOp', op: 'delete' }),
 		],
 	},
@@ -249,12 +261,13 @@ const MENU: readonly MenuEntrySpec[] = [
 ];
 
 export function buildEntries(availability: MenuAvailability, labels: MenuLabels): ContextMenuEntry[] {
-	const build = ({ label, action, enabledBy, title }: MenuItemSpec): ContextMenuItem => ({
+	const build = ({ label, action, enabledBy, title, countInput }: MenuItemSpec): ContextMenuItem => ({
 		id: Object.values(action).join(':'),
 		label: label in labels ? labels[label as keyof MenuLabels] : label,
 		...(title && { title }),
 		enabled: availability[enabledBy],
 		action,
+		...(countInput && { countInput }),
 	});
 	return MENU.map((entry): ContextMenuEntry => {
 		if (entry === 'separator') return { kind: 'separator' };

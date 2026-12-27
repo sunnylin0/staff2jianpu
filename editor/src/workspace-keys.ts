@@ -155,6 +155,10 @@ export function createKeyHandler(
 	function pressOnMeasures(input: Key, sel: MeasureSelection): KeyResult {
 		const op = measureContentOp(input);
 		if (op) return handled(measures.runContentOp(op, sel));
+		// Enter：設定或取消選取小節的手動換行
+		if (input.key === 'Enter' && !input.alt && !input.shift && !input.ctrl) {
+			return handled(measures.toggleLineBreak(sel.partIdxs[0] ?? state.activePartIdx, sel.focusNo));
+		}
 		const dir = input.key === 'ArrowRight' ? 1 : input.key === 'ArrowLeft' ? -1 : null;
 		if (dir === null || input.alt || input.shift === input.ctrl) return IGNORED;
 		if (input.ctrl) return handled(measures.moveLine(sel.focusNo, dir));

@@ -96,6 +96,17 @@ function renumberMeasuresAndShiftRefs(
 }
 
 /** 在指定小節後方插入空白小節，所有分部同步；終止線留在曲尾，被切斷的連結線移除。 */
+/** 在指定小節之後連續插入 count 個小節；每個新小節接在前一個之後。 */
+export function insertMeasuresAfterCommand(
+	project: JianpuProject,
+	afterMeasureNo: number,
+	count: number,
+): boolean {
+	let changed = false;
+	for (let i = 0; i < count; i++) changed = insertMeasureCommand(project, afterMeasureNo + i) || changed;
+	return changed;
+}
+
 export function insertMeasureCommand(project: JianpuProject, afterMeasureNo: number): boolean {
 	const afterIdx =
 		afterMeasureNo <= 0 ? -1 : project.global.measures.findIndex((m) => m.no === afterMeasureNo);

@@ -32,7 +32,7 @@ import {
 import { partViewColumns } from './grand-staff';
 import { coversMeasure, selectMeasure, type MeasureHit, type MeasureSelection } from './measure-selection';
 import { restLength } from './multi-rest';
-import { deleteMeasureCommand, insertMeasureCommand } from './skeleton-edit';
+import { deleteMeasureCommand, insertMeasuresAfterCommand } from './skeleton-edit';
 import { resolveLayout } from './styles';
 import type { GlobalMeasure, JianpuProject, Offset2D } from './types';
 import {
@@ -379,8 +379,13 @@ export function createMenuControl(
 			case 'skeleton':
 				return onMeasure((no) => editSkeleton(no, action.field, action.value));
 			case 'measureOp': {
-				const command = action.op === 'insertAfter' ? insertMeasureCommand : deleteMeasureCommand;
-				return onMeasure((no) => mutate((proj) => command(proj, no), { clearSelection: true }));
+				if (action.op === 'insertAfter') {
+					const count = action.count ?? 1;
+					return onMeasure((no) =>
+						mutate((proj) => insertMeasuresAfterCommand(proj, no, count), { clearSelection: true }),
+					);
+				}
+				return onMeasure((no) => mutate((proj) => deleteMeasureCommand(proj, no), { clearSelection: true }));
 			}
 			case 'measureNoOp':
 				if (action.op === 'resetAll') {

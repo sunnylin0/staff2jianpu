@@ -74,7 +74,7 @@ import {
 import { KEY_TONICS } from './theory';
 import type { Clef, ElementStyle, JianpuKeySegment, JianpuProject, Part, StyleCategoryKey } from './types';
 import { createWorkspace, type InlineStepMode, type WorkspaceSnapshot } from './workspace';
-import type { ContextMenuEntry, ContextMenuItem } from './workspace-menu-items';
+import type { ContextMenuEntry, ContextMenuItem, CountInput } from './workspace-menu-items';
 import { newPartMergedStatus, planNewPartImport } from './project-session';
 import { widthScope } from './workspace-core';
 import { setupZoom } from './zoom';
@@ -1614,6 +1614,19 @@ function createContextMenuButton({ id, label, title, enabled }: ContextMenuItem)
 	return btn;
 }
 
+/** 項目旁的數字輸入框；送出時讀取其值（見 `contextMenu` 的點擊處理）。 */
+function createCountInput(id: string, { defaultValue, min, max }: CountInput): HTMLInputElement {
+	const input = document.createElement('input');
+	input.type = 'number';
+	input.className = 'ctx-count';
+	input.dataset['ctxCount'] = id;
+	input.value = String(defaultValue);
+	input.min = String(min);
+	input.max = String(max);
+	input.title = '數量';
+	return input;
+}
+
 function createContextMenuEntry(entry: ContextMenuEntry): HTMLElement {
 	if (entry.kind === 'separator') {
 		const line = document.createElement('hr');
@@ -1634,6 +1647,7 @@ function createContextMenuEntry(entry: ContextMenuEntry): HTMLElement {
 		const btn = createContextMenuButton(item);
 		btn.className = 'ctx-mini';
 		row.append(btn);
+		if (item.countInput) row.append(createCountInput(item.id, item.countInput));
 	}
 	return row;
 }
@@ -2009,7 +2023,16 @@ contextMenu.addEventListener('click', (e) => {
 		return entry.kind === 'item' ? [entry.item] : entry.items;
 	});
 	const item = items?.find((it) => it.id === id);
-	if (item?.enabled) workspace.executeContextAction(item.action);
+	if (!item?.enabled) return;
+	if (!item.countInput) {
+		workspace.executeContextAction(item.action);
+		return;
+	}
+	// 數量輸入框的值夾在允許範圍內；不合法時使用預設值
+	const { defaultValue, min, max } = item.countInput;
+	const input = contextMenu.querySelector<HTMLInputElement>(`input[data-ctx-count="${id}"]`);
+	const count = Math.trunc(clampFinite(Number(input?.value), min, max, defaultValue));
+	if (item.action.type === 'measureOp') workspace.executeContextAction({ ...item.action, count });
 });
 
 document.addEventListener('click', (e) => {
