@@ -6,7 +6,7 @@ import type { CrowdedLine } from './jianpu';
 import type { MeasureBox, MeasureSelection } from './measure-selection';
 import type { MeasureLine } from './measure-widths';
 import type { PlayerState } from './playback';
-import type { JianpuProject, NoteEvent, PartMeasure } from './types';
+import type { DurationValue, JianpuProject, NoteEvent, PartMeasure } from './types';
 import type { DragPreview } from './workspace-drag';
 import type { ContextMenuModel } from './workspace-menu-items';
 
@@ -55,6 +55,10 @@ export interface WorkspaceState {
 	/** 目前檢視中音符放不下的行。 */
 	crowdedLines: CrowdedLine[];
 	insertTextMode: boolean;
+	/** 插入模式：選取音符或小節後按 0–7 插入新音（見 `Insert` 鍵）。 */
+	insertMode: boolean;
+	/** 插入模式下新音的時值；沿用上一次輸入的時值。 */
+	insertDuration: DurationValue;
 	dragPreview: DragPreview | null;
 	inlineEdit: InlineEditState | null;
 	contextMenu: ContextMenuModel | null;

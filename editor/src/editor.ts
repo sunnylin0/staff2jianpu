@@ -589,7 +589,7 @@ export function insertNoteAfterCommand(project: JianpuProject, sel: EditorSelect
 		type: !refEv || refEv.type === 'rest' ? 'rest' : 'note',
 		pitches: refEv && refEv.pitches.length > 0 ? [{ ...refEv.pitches[0]! }] : [],
 		duration: refEv ? refEv.duration : '4',
-		dots: 0,
+		dots: refEv ? refEv.dots : 0,
 		tuplet: null,
 		tieStart: false,
 		slurStart: [],
@@ -605,6 +605,54 @@ export function insertNoteAfterCommand(project: JianpuProject, sel: EditorSelect
 	vCtx.events.splice(insertAt, 0, cloned);
 	if (sel.voiceIdx === 0) shiftMeasureMarks(vCtx.pm, (at) => (at >= insertAt ? at + 1 : at));
 	return contentChanged(vCtx);
+}
+
+/**
+ * 插入模式：在選取的音符之後插入一顆音，音高為 degree（`0` 為休止），時值沿用被選音符。
+ *
+ * 回傳新音的索引；無法插入時為 `null`。
+ */
+export function insertDegreeAfterNoteCommand(
+	project: JianpuProject,
+	sel: EditorSelection,
+	degree: number,
+): number | null {
+	if (sel.kind !== 'pitch') return null;
+	if (!insertNoteAfterCommand(project, sel)) return null;
+	const next = { ...sel, eventIdx: sel.eventIdx + 1, pitchIdx: 0 };
+	setPitchDegreeCommand(project, next, degree);
+	return next.eventIdx;
+}
+
+/**
+ * 插入模式：在小節的末尾插入一顆音，音高為 degree（`0` 為休止），時值為 duration。
+ *
+ * 回傳新音的索引；小節不存在時為 `null`。
+ */
+export function insertDegreeAtMeasureEndCommand(
+	project: JianpuProject,
+	partIdx: number,
+	measureNo: number,
+	degree: number,
+	duration: DurationValue,
+): number | null {
+	const vCtx = getTargetVoice(project, {
+		kind: 'pitch',
+		partIdx,
+		measureNo,
+		voiceIdx: 0,
+		eventIdx: 0,
+		pitchIdx: 0,
+	});
+	if (!vCtx) return null;
+	const index = vCtx.events.length;
+	vCtx.events.push(createNoteEvent({ type: 'rest', pitches: [], duration }));
+	setPitchDegreeCommand(
+		project,
+		{ kind: 'pitch', partIdx, measureNo, voiceIdx: 0, eventIdx: index, pitchIdx: 0 },
+		degree,
+	);
+	return index;
 }
 
 /** 切換連結線 tieStart。 */

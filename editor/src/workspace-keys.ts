@@ -1,5 +1,7 @@
 /** 快捷鍵：把按鍵換成操作；修改音符的動作與右鍵選單共用。 */
 import {
+	insertDegreeAfterNoteCommand,
+	insertDegreeAtMeasureEndCommand,
 	moveNoteSelection,
 	nudgeLyricCommand,
 	nudgeMarkCommand,
@@ -10,7 +12,12 @@ import {
 import { stepMeasuresEnd, type MeasureSelection } from './measure-selection';
 import { isStaffPart } from './staff-loader';
 import type { JianpuProject } from './types';
-import { isDynamicSelection, isSingableLyricSelection, type WorkspaceCore } from './workspace-core';
+import {
+	findPartMeasure,
+	isDynamicSelection,
+	isSingableLyricSelection,
+	type WorkspaceCore,
+} from './workspace-core';
 import type { MeasureActions, MeasureContentOp } from './workspace-measures';
 import type { MenuControl } from './workspace-menu';
 import type { NoteAction } from './workspace-menu-items';
@@ -97,7 +104,8 @@ export interface KeyActions {
 	undo(): boolean;
 	redo(): boolean;
 	togglePlayback(): void;
-	/** 依序關閉選單、文字編輯、插入模式與小節選取。 */
+	toggleInsertMode(): boolean;
+	/** 依序關閉選單、文字編輯、插入文字模式與小節選取。 */
 	escape(): void;
 }
 
@@ -108,6 +116,41 @@ export function createKeyHandler(
 	actions: KeyActions,
 ): (input: string | KeyInput) => KeyResult {
 	const { state, mutate } = core;
+
+	/** 插入模式的 0–7：選音符時插在其後，選小節時插在小節末尾；插入後選取移到新音。 */
+	function insertDegreeKey(
+		degree: number,
+		selection: EditorSelection | null,
+		measureSel: MeasureSelection | null,
+	): KeyResult {
+		const target: { at: Extract<EditorSelection, { kind: 'pitch' }> | null } = { at: null };
+		const changed = core.mutate((proj) => {
+			if (selection?.kind === 'pitch') {
+				const idx = insertDegreeAfterNoteCommand(proj, selection, degree);
+				if (idx === null) return false;
+				target.at = { ...selection, eventIdx: idx, pitchIdx: 0 };
+				return true;
+			}
+			if (!measureSel) return false;
+			const partIdx = measureSel.partIdxs[0] ?? state.activePartIdx;
+			const measureNo = measureSel.focusNo;
+			const idx = insertDegreeAtMeasureEndCommand(proj, partIdx, measureNo, degree, state.insertDuration);
+			if (idx === null) return false;
+			target.at = { kind: 'pitch', partIdx, measureNo, voiceIdx: 0, eventIdx: idx, pitchIdx: 0 };
+			return true;
+		});
+		const at = target.at;
+		if (!changed || !at) return handled();
+		// 記住新音的時值，下一次插入沿用
+		const ev =
+			state.project &&
+			findPartMeasure(state.project, { partIdx: at.partIdx, measureNo: at.measureNo })?.voices[0]?.events[
+				at.eventIdx
+			];
+		if (ev) state.insertDuration = ev.duration;
+		core.setSelection(at);
+		return handled(true);
+	}
 
 	function pressOnMeasures(input: Key, sel: MeasureSelection): KeyResult {
 		const op = measureContentOp(input);
@@ -185,12 +228,24 @@ export function createKeyHandler(
 		}
 		if (ctrl && lower === 'z') return handled(shift ? actions.redo() : actions.undo());
 		if (ctrl && lower === 'y') return handled(actions.redo());
+		// 插入模式的開關與選取無關，因此在選取檢查之前處理
+		if (key === 'Insert' && !alt) {
+			actions.toggleInsertMode();
+			return handled();
+		}
+		// 插入模式：0–7 插入新音；未選取時只提示
+		if (state.insertMode && !ctrl && !alt && !shift && /^[0-7]$/.test(key)) {
+			if (selection?.kind !== 'pitch' && !measureSelection) {
+				core.showStatus('請先點選音符或小節，再按 0–7 插入');
+				return handled();
+			}
+			return insertDegreeKey(Number(key), selection, measureSelection);
+		}
 		if (measureSelection) return pressOnMeasures(input, measureSelection);
 		if (!selection || ctrl) return IGNORED;
 
 		if (key === 'Delete' || key === 'Backspace') return handled(menu.deleteSelection());
 		if (key in ARROWS) return pressArrow(project, input, selection);
-		if (key === 'Insert' && !alt) return handled(menu.runNoteAction({ type: 'insertNote' }));
 		const action = noteAction(input, selection);
 		if (action) return handled(menu.runNoteAction(action));
 		const isLyricKey = !shift && !alt && (code === 'KeyL' || lower === 'l');

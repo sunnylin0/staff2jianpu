@@ -104,6 +104,7 @@ const saveProjectBtn = document.getElementById('save-project-btn') as HTMLButton
 const undoBtn = document.getElementById('undo-btn') as HTMLButtonElement;
 const redoBtn = document.getElementById('redo-btn') as HTMLButtonElement;
 const insertTextBtn = document.getElementById('insert-text-btn') as HTMLButtonElement;
+const insertModeBtn = document.getElementById('insert-mode-btn') as HTMLButtonElement;
 const insertSlotSelect = document.getElementById('insert-slot-select') as HTMLSelectElement;
 const insertSlotName = document.getElementById('insert-slot-name') as HTMLInputElement;
 const insertSlotText = document.getElementById('insert-slot-text') as HTMLInputElement;
@@ -1743,6 +1744,7 @@ workspace.subscribe((st, changed) => {
 	}
 	if (changed.has('status')) {
 		insertTextBtn.classList.toggle('is-active', st.insertTextMode);
+		insertModeBtn.classList.toggle('is-active', st.insertMode);
 		if (st.statusMessage) statusInfo.textContent = st.statusMessage;
 	}
 });
@@ -1755,6 +1757,10 @@ insertSlotName.addEventListener('change', () => {
 insertSlotText.addEventListener('change', () => {
 	const slot = Number(insertSlotSelect.value);
 	runProjectEdit((proj) => setTextSlotCommand(proj, slot, { text: insertSlotText.value.trim() }));
+});
+
+insertModeBtn.addEventListener('click', () => {
+	workspace.toggleInsertMode();
 });
 
 insertTextBtn.addEventListener('click', () => {

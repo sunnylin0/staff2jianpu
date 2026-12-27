@@ -57,11 +57,12 @@ describe('在總譜的數小節休止上編輯', () => {
 		['縮短時值', 2, '-'],
 		['縮短時值', 3, '-'],
 		['加附點', 3, '.'],
-		['插入音符', 3, 'Insert'],
+		['插入音符（插入模式後按 1）', 3, ['Insert', '1']],
 		['刪除休止符', 3, 'Delete'],
-	])('%s（第 %i 小節）時拆開休止，拍數不合照常標示', async (_, no, key) => {
+	])('%s（第 %i 小節）時拆開休止，拍數不合照常標示', async (_, no, keys) => {
 		const ws = await openScore(no);
-		expect(ws.pressKey(key).mutated).toBe(true);
+		const pressed = (Array.isArray(keys) ? keys : [keys]).map((k) => ws.pressKey(k));
+		expect(pressed.at(-1)!.mutated).toBe(true);
 		expect(ws.getSnapshot().beatIssues.map(({ issue }) => issue.measureNo)).toEqual([no]);
 		expect(rests(projectOf(ws))).toEqual(no === 2 ? ['3x3'] : ['4x2']);
 	});

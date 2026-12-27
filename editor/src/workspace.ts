@@ -94,7 +94,9 @@ export interface Workspace {
 	undo(): boolean;
 	redo(): boolean;
 	setSelection(sel: EditorSelection | null): void;
+	setMeasureSelection(sel: MeasureSelection): void;
 	toggleInsertTextMode(enabled?: boolean): boolean;
+	toggleInsertMode(enabled?: boolean): boolean;
 	click(
 		hit: EditorSelection | null,
 		options?: { shift?: boolean; place?: InsertTextPlacement; measure?: MeasureHit | null },
@@ -212,6 +214,8 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		beatIssues: [],
 		crowdedLines: [],
 		insertTextMode: false,
+		insertMode: false,
+		insertDuration: '4',
 		dragPreview: null,
 		inlineEdit: null,
 		contextMenu: null,
@@ -243,6 +247,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		undo: () => undo(),
 		redo: () => redo(),
 		togglePlayback: () => playback.toggle(),
+		toggleInsertMode: () => toggleInsertMode(),
 		escape: () => {
 			menu.close();
 			cancelInlineEdit();
@@ -467,6 +472,16 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		emit(['pages', 'selection', 'activePart']);
 	}
 
+	/** 切換插入模式；只改狀態與狀態列，不動樂譜。 */
+	function toggleInsertMode(enabled?: boolean): boolean {
+		state.insertMode = enabled ?? !state.insertMode;
+		state.statusMessage = state.insertMode
+			? '插入模式：開啟（點選音符或小節後按 0–7 插入）'
+			: '插入模式：關閉';
+		emit(['status']);
+		return state.insertMode;
+	}
+
 	function toggleInsertTextMode(enabled?: boolean): boolean {
 		state.inlineEdit = null;
 		state.insertTextMode = enabled ?? !state.insertTextMode;
@@ -653,7 +668,9 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		undo,
 		redo,
 		setSelection,
+		setMeasureSelection,
 		toggleInsertTextMode,
+		toggleInsertMode,
 		click,
 		doubleClick,
 		canDragBarline: drag.canDragBarline,

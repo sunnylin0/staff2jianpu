@@ -1,3 +1,4 @@
+import type { Workspace } from './workspace';
 import { describe, expect, it } from 'vitest';
 import { mergeIncomingPartsIntoProject } from './multipart';
 import type { PlaybackCursorSlice, PlaybackTimeline, PlayerState } from './playback';
@@ -606,5 +607,112 @@ describe('總譜組譜表行距的拖動', () => {
 		expect(
 			ws.beginDrag({ target: rowStartBarline, startClientX: 100, startClientY: 100, scaleX: 1, scaleY: 1 }),
 		).toBe(false);
+	});
+});
+
+describe('插入模式（票 01）', () => {
+	it('按 Insert 切換插入模式，狀態列顯示目前狀態，且不改動樂譜', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		const before = JSON.stringify(ws.getSnapshot().project);
+		expect(ws.getSnapshot().insertMode).toBe(false);
+
+		expect(ws.pressKey('Insert')).toEqual({ handled: true, mutated: false });
+		expect(ws.getSnapshot().insertMode).toBe(true);
+		expect(ws.getSnapshot().statusMessage).toContain('插入模式');
+
+		ws.pressKey('Insert');
+		expect(ws.getSnapshot().insertMode).toBe(false);
+		expect(JSON.stringify(ws.getSnapshot().project)).toBe(before);
+	});
+});
+
+describe('插入模式的 0–7（票 02–06）', () => {
+	const eventsOf = (ws: Workspace, no = 1) =>
+		ws.getSnapshot().project!.parts[0]!.measures[no - 1]!.voices[0]!.events;
+	const noteSel = (eventIdx: number, measureNo = 1) => ({
+		kind: 'pitch' as const,
+		partIdx: 0,
+		measureNo,
+		voiceIdx: 0,
+		eventIdx,
+		pitchIdx: 0,
+	});
+
+	it('票 02：插入模式選音符按 5，在其後插入音高 5 的音，時值沿用被選音符', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.click(noteSel(0));
+		const ref = eventsOf(ws)[0]!;
+		const count = eventsOf(ws).length;
+		ws.pressKey('Insert');
+		expect(ws.pressKey('5').mutated).toBe(true);
+		expect(eventsOf(ws).length).toBe(count + 1);
+		expect(eventsOf(ws)[0]).toEqual(ref);
+		expect(eventsOf(ws)[1]!.type).toBe('note');
+		expect(eventsOf(ws)[1]!.pitches[0]!.step).toBe('G');
+		expect(eventsOf(ws)[1]!.duration).toBe(ref.duration);
+	});
+
+	it('票 02：插入模式選音符按 0，插入休止', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.click(noteSel(0));
+		ws.pressKey('Insert');
+		ws.pressKey('0');
+		expect(eventsOf(ws)[1]!.type).toBe('rest');
+	});
+
+	it('票 05：插入後選取移到新音，連續按數字可以往後輸入', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.click(noteSel(0));
+		ws.pressKey('Insert');
+		ws.pressKey('1');
+		expect(ws.getSnapshot().selection).toMatchObject({ kind: 'pitch', eventIdx: 1 });
+		ws.pressKey('2');
+		expect(eventsOf(ws)[2]!.type).toBe('note');
+	});
+
+	it('票 03：插入模式選小節按 4，插在該小節的末尾，時值為四分音符', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.setMeasureSelection({ partIdxs: [0], fromNo: 2, toNo: 2, anchorNo: 2, focusNo: 2 });
+		const count = eventsOf(ws, 2).length;
+		ws.pressKey('Insert');
+		expect(ws.pressKey('4').mutated).toBe(true);
+		expect(eventsOf(ws, 2).length).toBe(count + 1);
+		expect(eventsOf(ws, 2)[count]!.duration).toBe('4');
+	});
+
+	it('票 04：插入模式未選取按 3 不動作，狀態列提示先點選', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.pressKey('Insert');
+		const before = JSON.stringify(ws.getSnapshot().project);
+		expect(ws.pressKey('3').mutated).toBe(false);
+		expect(JSON.stringify(ws.getSnapshot().project)).toBe(before);
+		expect(ws.getSnapshot().statusMessage).toContain('請先點選');
+	});
+
+	it('票 06：非插入模式選音符按 3 改音高，0 為休止，不新增音符', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.click(noteSel(0));
+		const count = eventsOf(ws).length;
+		ws.pressKey('3');
+		expect(eventsOf(ws).length).toBe(count);
+		expect(eventsOf(ws)[0]!.pitches[0]!.step).toBe('E');
+		ws.pressKey('0');
+		expect(eventsOf(ws)[0]!.type).toBe('rest');
+	});
+
+	it('票 06：非插入模式選小節按數字不動作', () => {
+		const ws = createWorkspace();
+		ws.loadProject(makeWorkspaceTestProject());
+		ws.setMeasureSelection({ partIdxs: [0], fromNo: 2, toNo: 2, anchorNo: 2, focusNo: 2 });
+		const before = JSON.stringify(ws.getSnapshot().project);
+		expect(ws.pressKey('5').mutated).toBe(false);
+		expect(JSON.stringify(ws.getSnapshot().project)).toBe(before);
 	});
 });

@@ -167,7 +167,7 @@ const MENU: readonly MenuEntrySpec[] = [
 	single('pitch', '延長記號 (F)', { type: 'art', attr: 'fermata' }),
 	single('pitch', '輪指 (R)', { type: 'art', attr: 'tremolo' }),
 	'separator',
-	single('pitch', '插入音符 (Insert)', { type: 'insertNote' }),
+	single('pitch', '插入音符', { type: 'insertNote' }),
 	single('lyric', '編輯歌詞 (L)', { type: 'openLyric' }),
 	single('chordName', '設定和弦名稱（如 Am7）', { type: 'editChordName' }),
 	{
