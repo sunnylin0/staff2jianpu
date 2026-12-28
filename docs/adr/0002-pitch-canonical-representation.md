@@ -1,5 +1,7 @@
 # 0002. 專案檔儲存原譜音高而非簡譜數字
 
+> Status: accepted（Consequences 第一點的五線譜部分已被 [0007](0007-staff-key-follows-fixed-jianpu-key.md) 取代）
+
 專案檔 `.json` 永遠以 `step`、`octave`、`alter` 儲存原譜音高，並將全曲調號與拍號放在 `global.measures`；簡譜的 `octaveBase`、`octaveShift` 與 `jianpuKey` 僅作為簡譜顯示層的轉換參數，不改動底層音高。
 
 ## Considered Options
