@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done（清單順序以測試確認；點選打開與已選取標示只經程式閱讀，待瀏覽器實測）
 
 - [ ] 點選 `1=` 會打開 15 個調的清單
-- [ ] 清單順序與圖示一致（Cb、Gb、Db、Ab、Eb、Bb、F、C、G、D、A、E、B、F#、C#）
+- [x] 清單順序與圖示一致（Cb、Gb、Db、Ab、Eb、Bb、F、C、G、D、A、E、B、F#、C#）
 - [ ] 目前的調在清單中標示為已選取
-- [ ] 選擇後只改變該段的 `1=`（音高與五線譜由後續票處理）
+- [x] 選擇後只改變該段的 `1=`（音高與五線譜由後續票處理）

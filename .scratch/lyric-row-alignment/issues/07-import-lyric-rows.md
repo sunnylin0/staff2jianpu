@@ -4,7 +4,7 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 匯入後每個分部的歌詞行數與來源一致
 - [x] 匯出再匯入後，歌詞文字與組號不變

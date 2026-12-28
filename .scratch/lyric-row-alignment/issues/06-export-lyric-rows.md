@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done（匯出檔不含對齊資訊尚無自動測試）
 
 - [x] ABC 匯出的 `w:` 行數與各分部的歌詞行數一致
 - [x] MusicXML 每個歌詞的 `lyric number` 對應其組號

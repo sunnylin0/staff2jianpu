@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 分譜中大譜表第二行的行首拖動，只改變兩行之間的距離
 - [x] 分譜與總譜的組內行距互不影響

@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 總譜的行距拖動行為與改動前完全相同（既有測試全部通過）
+- [x] 總譜的行距拖動行為與改動前完全相同（既有測試全部通過）
 - [x] 列首小節線的判斷不再直接寫死總譜，可由檢視模式取得行距種類

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 組譜表第 2、3 行的行首拖動，只改變組內距離，整組距離不變
 - [x] 組譜表第 1 行的行首拖動，仍只改變整組與上一組的距離

@@ -1,10 +1,10 @@
 # Handoff：五線譜分部、小節選取與格式匯出入
 
-- **更新日期**：2026-12-26
-- **分支**：已快轉合併到本機 `main`（`main` 指向 `7d23240`，`feat/staff-notation-beat-alignment` 仍保留），**尚未推送**。最新提交見 `git log`。
-- **未提交**：沒有進行到一半的程式；其餘以 `git status` 為準。
-- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；[架構檢視報告](../docs/arch/architecture-review-20261225-225114.html)候選 4 的歸屬規則已完成，只剩換行優先順序未收攏；待辦 A、D、E 已完成，並審查過待辦 E 的全部變更。
-- **下一步**：由使用者決定是否推送 `main`；其餘為待辦 B 的候選 4 未完成部分與待辦 C。
+- **更新日期**：2026-12-28
+- **分支**：目前在 `feat/score-rows-part-names`（領先 `main` 40 個提交，`main` 指向 `7d23240`）。`main` 已快轉合併了 `feat/staff-notation-beat-alignment` 的提交，但本機已沒有該分支名稱。**沒有遠端，尚未推送任何分支**。最新提交見 `git log`。
+- **未提交**：2026-12-28 更新的票檔與 `editor/src/key-label-reset.test.ts`、`editor/src/lyric-offset-persist.test.ts` 尚未提交，以 `git status` 為準。
+- **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；架構檢視候選 1、2、3、5、6 完成，候選 4 只剩換行優先順序未收攏；待辦 A、D、E 已完成。調性票 01–05、歌詞行票 01–07、分譜行距票 00–03 已於 2026-12-28 依程式與測試更新狀態（見第 9 節）。
+- **下一步**：由使用者決定是否提交與推送；其餘為待辦 B 的候選 4 未完成部分、待辦 C，以及第 9 節列出的瀏覽器實測項目。
 
 ## 未完成項目總表
 
@@ -30,7 +30,8 @@
 
 - [ ] `5868c38`（ABC 換行）尚未 codereview，也未在 abcjs 實際渲染匯出的 ABC 檔確認。
 - [ ] `b7c9598`（ABC 文字前處理）尚未 codereview。
-- [ ] `tests/test_encore_parity.py` 的 1 項失敗（記在待辦 E 的 06 下），最近一次確認是在待辦 D 完成時，之後未重跑，目前狀態不明。
+- [x] `tests/test_encore_parity.py`：2026-12-28 重跑，1 項通過（先前的失敗已不存在）。
+- [ ] 第 9 節的瀏覽器實測與未測項目。
 
 ### 已知而未處理（不列入待辦，記錄在各段）
 
@@ -172,6 +173,8 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 
 待辦 D 完成時（2026-12-26）的結果：前端 639 項測試、型別、lint、建置與瀏覽器 E2E 通過；Python 21 項通過、1 項失敗（`tests/test_encore_parity.py`，即待辦 E 的 06，`main` 就有）。
 
+2026-12-28（目前分支）：前端 `vitest run` 888 項全部通過（含新增的 6 項，見第 9 節）；`tsc --noEmit`、`pnpm run lint` 通過；`tests/test_encore_parity.py` 通過。
+
 - **pre-commit**（`.githooks/pre-commit`）只對提交的 TypeScript／Python 檔做格式、lint 與型別檢查，**不跑測試**；提交前要自己跑測試，也不要略過 hook。
 - **測試逾時**：同時跑全部測試時，`encore-pdf`、`export-mupdf`（600 dpi）等可能因負載逾時。失敗時先單獨重跑該檔案，再判斷是不是真的錯誤。
 - **pytest**：這台電腦要用 `python -m pytest -q --import-mode=importlib`；直接跑 `pytest` 會因其他套件也有 `tests` 而收集失敗。約需 2 分鐘。
@@ -202,3 +205,27 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 - `domain-modeling`：新增詞彙或 ADR 時使用。
 - `diagnosing-bugs`：排版或 E2E 出現不易重現的問題時使用。
 - `codereview`：待辦 E 的 01–05 修完後，只需檢查 `7381d6d` 之後的變更；之前的已檢查過。
+
+## 9. 目前分支（feat/score-rows-part-names）的票與未完成項目（2026-12-28）
+
+本分支約 40 個提交，主要新功能的票檔在 `.scratch/`。以下是 2026-12-28 核對後的狀態；票檔的勾選框已依此更新。
+
+**票的狀態**
+
+| 票 | 狀態 | 尚未確認的項目 |
+| --- | --- | --- |
+| `tone-key` 01–05（調性清單、改 1=、升降音、右鍵選單、拖動 1=） | done | 點選打開清單、已選取標示、右鍵選單的顯示與套用，只經程式閱讀，待瀏覽器實測；02 的五線譜調號顯示；03 的 F 調例子；05 的位置實際存於 `jianpuKey.offset`，與票面「版面設定」不同 |
+| `lyric-row-alignment` 01–07（歌詞行、對齊、占寬、匯出入） | done | 01 不同分部行數互不影響；06 匯出檔不含對齊資訊，兩者尚無自動測試 |
+| `part-view-row-gap` 00–03（分譜行距、組內行距） | done | 無 |
+| `score-rows-and-part-names` 01、02、04、07 | done（未變更） | 存檔後重新開啟、文字格 1～5 的按鈕操作，仍待瀏覽器實測 |
+
+**2026-12-28 新增的測試**
+
+- `editor/src/key-label-reset.test.ts`：改 1=G 後簡譜為 5 6 7 1；升降命令連續累積；升降不改 1=；以零位移重設 1= 標籤回到預設位置。
+- `editor/src/lyric-offset-persist.test.ts`：歌詞拖動位移疊加在自動對齊之後；手動對齊與占寬經 JSON 往返後保留、版面不變。
+
+**其餘待補（未寫測試）**
+
+- 票 `tone-key` 03 的 F 調例子（`D E F# G` 在 F 調為 `6 7 #1 2`）。
+- 票 `lyric-row-alignment` 01 的不同分部區塊高度互不影響；06 的匯出檔不含對齊資訊。
+- 票 `tone-key` 05 的票面「版面設定」與實作（`jianpuKey.offset`）不一致，需決定以哪個為準。

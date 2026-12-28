@@ -4,7 +4,7 @@
 
 **Blocked by:** 00
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 分譜中拖動列首小節線，該行與上一行的距離改變
 - [x] 分譜的行距與總譜的行距互不影響
