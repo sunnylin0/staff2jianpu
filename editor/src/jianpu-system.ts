@@ -367,6 +367,9 @@ export function renderPartRow(params: {
 	staffStartX: number;
 	marginLeft: number;
 	/** 左側分部名稱的字級；`null` 表示不標示。 */
+	/** 是否為總譜；唯一的總譜／分譜判斷來源。 */
+	scoreView: boolean;
+	/** 左側分部名稱的字級；只在總譜有值，僅作為字級使用。 */
 	labelSize: number | null;
 	fontSize: number;
 	st: ResolvedStyles;
@@ -386,6 +389,7 @@ export function renderPartRow(params: {
 		hasStaff,
 		staffStartX,
 		marginLeft,
+		scoreView,
 		labelSize,
 		fontSize,
 		st,
@@ -404,7 +408,7 @@ export function renderPartRow(params: {
 	// 名稱留空時不印字（欄寬也不保留，見 renderScorePagesSvg）
 	// 第一組譜表印名稱，之後印子名稱（見 scoreRowLabel）
 	const labelText = scoreRowLabel(part, pageIdx === 0 && sysIdx === 0);
-	if (labelSize !== null && labelText) {
+	if (scoreView && labelSize !== null && labelText) {
 		const labelY = line.staff ? (barTop + barBottom) / 2 + labelSize * 0.35 : baselineY - 1;
 		els.push(
 			`<text x="${marginLeft}" y="${labelY.toFixed(1)}" font-family="${escapeXml(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXml(labelText)}</text>`,
@@ -555,6 +559,8 @@ export function renderSystem(params: {
 	pageIdx: number;
 	isSinglePart: boolean;
 	staffStartX: number;
+	/** 是否為總譜；唯一的總譜／分譜判斷來源。 */
+	scoreView: boolean;
 	labelSize: number | null;
 	shell: PageRenderShell;
 	selected: EditorSelection | null;
@@ -571,6 +577,7 @@ export function renderSystem(params: {
 		pageIdx,
 		isSinglePart,
 		staffStartX,
+		scoreView,
 		labelSize,
 		shell,
 		selected,
@@ -592,7 +599,7 @@ export function renderSystem(params: {
 	const topBarTop = rowPositions[0]?.barTop ?? sysY;
 	const bottomBarBottom = rowPositions[rowPositions.length - 1]?.barBottom ?? sysY + 20;
 	// 總譜左側系統連結線與每條縱向貫穿小節線；大譜表的分譜直接由行首小節線相連
-	const isScore = labelSize !== null;
+	const isScore = scoreView;
 	if (isScore)
 		els.push(
 			`<line x1="${(staffStartX - 6).toFixed(1)}" y1="${topBarTop.toFixed(1)}" x2="${(staffStartX - 6).toFixed(1)}" y2="${bottomBarBottom.toFixed(1)}" stroke="#111" stroke-width="1.4" />`,
@@ -622,6 +629,7 @@ export function renderSystem(params: {
 			isSinglePart,
 			staffStartX,
 			marginLeft,
+			scoreView,
 			labelSize,
 			fontSize,
 			st,
@@ -743,6 +751,7 @@ export function renderSystemPagesSvg(
 				pageIdx,
 				isSinglePart,
 				staffStartX,
+				scoreView,
 				labelSize,
 				shell,
 				selected,
