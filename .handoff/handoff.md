@@ -224,8 +224,23 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 - `editor/src/key-label-reset.test.ts`：改 1=G 後簡譜為 5 6 7 1；升降命令連續累積；升降不改 1=；以零位移重設 1= 標籤回到預設位置。
 - `editor/src/lyric-offset-persist.test.ts`：歌詞拖動位移疊加在自動對齊之後；手動對齊與占寬經 JSON 往返後保留、版面不變。
 
+**已決定（2026-12-28）**
+
+- 多字歌詞不占寬、允許超出音符欄位並蓋到相鄰音符，是刻意設計（例如 `啦~~~~~~` 的連續延長），需要時以拖動微調，不是缺陷。
+- `eef7312` 造成的既有譜面排版變化（如測試譜第一小節寬度 91.6→75.7）為刻意改動。專案尚未發佈，不需保留舊存檔的排版。票 `lyric-row-alignment/01` 已改寫對應文字。
+
 **其餘待補（未寫測試）**
 
-- 票 `tone-key` 03 的 F 調例子（`D E F# G` 在 F 調為 `6 7 #1 2`）。
 - 票 `lyric-row-alignment` 01 的不同分部區塊高度互不影響；06 的匯出檔不含對齊資訊。
-- 票 `tone-key` 05 的票面「版面設定」與實作（`jianpuKey.offset`）不一致，需決定以哪個為準。
+- 票 `insert-mode`／`extra-behaviors/05` 的插入附點沿用尚無測試。
+- 票 `tone-key` 03 的 1=F 簡譜數字（`D E F# G` 在 1=F 為 `6 7 #1 2`）尚無自動測試。
+
+**已決定（2026-12-28 第二輪）**
+
+- `tone-key/03`：原「F 調中 G 升半音」改為「G 調中 `D E F# G` 升半音」，簡譜 `#5 #6 1 #1` 為 1=G 的數字。
+- `tone-key/05`：1= 位置維持存在該段的 `jianpuKey[i].offset`，票面文字已改為此做法。
+- 超出票面的五項功能保留並補票，新增 `.scratch/extra-behaviors/issues/01–05`（Enter 換行、改模式清行首、↑/↓ 切組、總譜分部名稱字級、插入沿用附點）。
+
+**先不動（待辦）**
+
+- `jianpu.ts` 的規模問題：`renderScorePagesSvg()` 與 `renderSystemPagesSvg()` 內新增的判斷式，違反 `CODING_STANDARDS.md` §2（應拆成小函式）。已決定暫不處理，之後可用純重構完成（`jianpu-baseline.test.ts` 要求輸出逐字相同）。
