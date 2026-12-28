@@ -129,7 +129,10 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  JP["jianpu.ts<br/>簡譜 SVG 排版"]
+  JP["jianpu.ts（入口）<br/>簡譜 SVG 門面"]
+  JPS["jianpu-system.ts<br/>系統框架・頁首頁尾"]
+  JPP["jianpu-primitives.ts<br/>共用繪製元件"]
+  JPL["jianpu-layout.ts<br/>版面計算"]
   JB["jianpu-builder.ts"]
   SE["staff-elements.ts・staff-hits.ts・staff-arcs.ts"]
   SM["staff-marks.ts・marks.ts・articulations.ts"]
@@ -206,7 +209,7 @@ flowchart LR
   EXP["exportGraphicBundle<br/>exportExchangeScore"]
 
   EXP -->|"PDF・SVG"| BUILD["buildExportPayload"]
-  BUILD --> JPR["jianpu.ts<br/>排版"]
+  BUILD --> JPR["jianpu.ts（入口）<br/>排版"]
   BUILD -.->|"五線譜需要時"| SLD["staff-loader.ts"]
   EXP --> MWC["mupdf-worker-client.ts"]
   MWC -.->|"Web Worker"| MWK["mupdf-worker.ts"]

@@ -148,7 +148,7 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 | [project-builder.ts](../editor/src/project-builder.ts) | 所有匯入格式都經過的 `buildJianpuProject`，在此對齊小節並整理圓滑線編號 |
 | [score-import.ts](../editor/src/score-import.ts) | 讀入專案檔（含 PDF、SVG 內嵌的專案檔） |
 | [volta.ts](../editor/src/volta.ts) | 跳房涵蓋哪些小節、第幾遍演奏 |
-| [jianpu.ts](../editor/src/jianpu.ts)、[spacing.ts](../editor/src/elements/spacing.ts) | 簡譜、五線譜共用的排版與繪製；拍點間距 |
+| [jianpu.ts](../editor/src/jianpu.ts)（入口）、[jianpu-layout.ts](../editor/src/jianpu-layout.ts)（版面計算）、[jianpu-primitives.ts](../editor/src/jianpu-primitives.ts)（共用繪製）、[jianpu-system.ts](../editor/src/jianpu-system.ts)（系統框架）、[spacing.ts](../editor/src/elements/spacing.ts) | 簡譜、五線譜共用的排版與繪製；拍點間距。依單向依賴：入口 → 系統框架 → 共用繪製 → 版面計算 |
 | [staff-builder.ts](../editor/src/elements/staff-builder.ts) | 唯一可引用 abcjs 內部模組的檔案（lint 會檢查） |
 | [encore-pdf.ts](../editor/src/encore-pdf.ts)、[parse.py](../staff2jianpu/parse.py) | 網頁版與 Python 的 Encore PDF 解析，結果要一致 |
 | [skeleton-align.ts](../editor/src/skeleton-align.ts) | 對齊全曲小節骨架、填補數小節休止、改拍號後重填休止 |

@@ -1320,3 +1320,9 @@ export interface SystemPagesConfig {
 	partLabel: string;
 	defaultFooter: string;
 }
+
+/** 頁面文字（頁首頁尾）未指定位置時的預設 x 比例。 */
+export const DEFAULT_PAGE_TEXT_X = 0.1;
+
+/** 頁面文字（頁首頁尾）未指定位置時的預設 y 比例。 */
+export const DEFAULT_PAGE_TEXT_Y = 0.92;
