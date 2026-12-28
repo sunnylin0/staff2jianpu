@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] 系統框架的函式與型別已移到新模組，`RenderOptions` 仍可由 `jianpu.ts` 匯入
+- [ ] 系統框架的函式與型別已移到新模組（`RowTop`、`createRowTop`、`finishRowTop`、`RenderOptions` 已在票 02 移到共用繪製，系統框架改為匯入）；`RenderOptions` 仍可由 `jianpu.ts` 匯入
 - [ ] `jianpu.ts` 只剩兩個入口、入口專用的設定計算與常數，以及既有匯出
 - [ ] `jianpu-baseline.test.ts` 逐字通過，`__baselines__/` 的內容沒有改動
 - [ ] `pnpm run check` 通過
