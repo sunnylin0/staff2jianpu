@@ -1337,6 +1337,7 @@ partSelect.addEventListener('change', () => {
 
 managePartsBtn.addEventListener('click', () => {
 	stylePanel.hidden = false;
+	setPageOpen('parts', true);
 	partsManagerSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 });
 
@@ -1503,6 +1504,28 @@ saveProjectBtn.addEventListener('click', () => {
 
 togglePanelBtn.addEventListener('click', () => {
 	stylePanel.hidden = !stylePanel.hidden;
+});
+
+/** 展開或收合樣式面板的指定頁面，並同步左側頁籤的選取狀態。 */
+const setPageOpen = (name: string, open: boolean): void => {
+	const page = stylePanel.querySelector<HTMLElement>(`[data-page="${name}"]`);
+	const tab = stylePanel.querySelector<HTMLButtonElement>(`[data-page-tab="${name}"]`);
+	if (!page || !tab) return;
+	page.hidden = !open;
+	tab.classList.toggle('is-active', open);
+	tab.setAttribute('aria-pressed', String(open));
+};
+
+stylePanel.querySelectorAll<HTMLButtonElement>('[data-page-tab]').forEach((tab) => {
+	tab.addEventListener('click', () => {
+		const name = tab.dataset['pageTab'] ?? '';
+		const page = stylePanel.querySelector<HTMLElement>(`[data-page="${name}"]`);
+		setPageOpen(name, Boolean(page?.hidden));
+	});
+});
+
+document.getElementById('panel-collapse-btn')?.addEventListener('click', () => {
+	stylePanel.hidden = true;
 });
 
 styleCategorySelect.addEventListener('change', () => {
