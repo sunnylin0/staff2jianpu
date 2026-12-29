@@ -1506,7 +1506,9 @@ togglePanelBtn.addEventListener('click', () => {
 	stylePanel.hidden = !stylePanel.hidden;
 });
 
-/** 展開或收合樣式面板的指定頁面，並同步左側頁籤的選取狀態。 */
+const panelPages = stylePanel.querySelector<HTMLElement>('.panel-pages');
+
+/** 展開或收合樣式面板的指定頁面，並同步左側頁籤與右側容器顯示狀態。 */
 const setPageOpen = (name: string, open: boolean): void => {
 	const page = stylePanel.querySelector<HTMLElement>(`[data-page="${name}"]`);
 	const tab = stylePanel.querySelector<HTMLButtonElement>(`[data-page-tab="${name}"]`);
@@ -1514,6 +1516,11 @@ const setPageOpen = (name: string, open: boolean): void => {
 	page.hidden = !open;
 	tab.classList.toggle('is-active', open);
 	tab.setAttribute('aria-pressed', String(open));
+	const hasOpenPage = Array.from(stylePanel.querySelectorAll<HTMLElement>('[data-page]')).some(
+		(p) => !p.hidden,
+	);
+	if (panelPages) panelPages.hidden = !hasOpenPage;
+	stylePanel.classList.toggle('is-rail-only', !hasOpenPage);
 };
 
 stylePanel.querySelectorAll<HTMLButtonElement>('[data-page-tab]').forEach((tab) => {
@@ -1525,7 +1532,10 @@ stylePanel.querySelectorAll<HTMLButtonElement>('[data-page-tab]').forEach((tab) 
 });
 
 document.getElementById('panel-collapse-btn')?.addEventListener('click', () => {
-	stylePanel.hidden = true;
+	stylePanel.querySelectorAll<HTMLElement>('[data-page]').forEach((page) => {
+		const name = page.dataset['page'] ?? '';
+		if (name) setPageOpen(name, false);
+	});
 });
 
 styleCategorySelect.addEventListener('change', () => {

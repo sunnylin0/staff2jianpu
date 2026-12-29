@@ -111,7 +111,7 @@
       </div>
       <aside id="style-panel" class="side-panel">
         <nav class="panel-rail" aria-label="樣式面板頁籤">
-          <button id="panel-collapse-btn" class="panel-rail-btn is-collapse" type="button" title="收合樣式面板" aria-label="收合樣式面板">
+          <button id="panel-collapse-btn" class="panel-rail-btn is-collapse" type="button" title="收合所有分頁" aria-label="收合所有分頁">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
           </button>
           <button class="panel-rail-btn is-active" type="button" data-page-tab="layout" aria-pressed="true" title="版面" aria-label="版面">
@@ -180,19 +180,6 @@
             </div>
           </div>
         </section>
-
-        <section class="panel-section">
-          <h3>樣式範本</h3>
-          <div class="inline-pair">
-            <input id="template-name-input" type="text" placeholder="範本名稱（如 大字版）" />
-            <button id="save-template-btn" type="button">儲存</button>
-          </div>
-          <div class="inline-pair">
-            <select id="template-select"></select>
-            <button id="apply-template-btn" type="button">套用</button>
-            <button id="delete-template-btn" type="button">刪除</button>
-          </div>
-        </section>
         </div>
 
         <div class="panel-page" data-page="layout">
@@ -256,6 +243,19 @@
             </select>
           </label>
           <p class="panel-tip">提示：在小節上按右鍵可設「手動換行／手動換頁」。</p>
+        </section>
+
+        <section class="panel-section">
+          <h3>樣式範本</h3>
+          <div class="inline-pair">
+            <input id="template-name-input" type="text" placeholder="範本名稱（如 大字版）" />
+            <button id="save-template-btn" type="button">儲存</button>
+          </div>
+          <div class="inline-pair">
+            <select id="template-select"></select>
+            <button id="apply-template-btn" type="button">套用</button>
+            <button id="delete-template-btn" type="button">刪除</button>
+          </div>
         </section>
 
         </div>

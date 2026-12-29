@@ -637,8 +637,11 @@ async function main() {
 			await client.eval("document.getElementById('undo-btn').click()");
 			await changeSelect('part-select', '0');
 			const undone = await frame();
-			if (undone.rows !== 0 || undone.braces !== 0) {
-				throw new Error(`大譜表成組後無法復原：${JSON.stringify(undone)}`);
+			const part1Rows = await client.eval(
+				`document.querySelectorAll('#canvas .score-part-row[data-part-idx="1"]').length`,
+			);
+			if (undone.braces !== 0 || undone.boxed !== 0 || part1Rows !== 0) {
+				throw new Error(`大譜表成組後無法復原：${JSON.stringify({ ...undone, part1Rows })}`);
 			}
 			await changeSelect('view-mode-select', 'score');
 		} else if (mixedScore.rows > 1) {
@@ -1216,7 +1219,7 @@ async function main() {
 			);
 		}
 
-		// 4c. 樂譜區與樣式面板各自捲動，整頁不捲動
+		// 4c. 樂譜區與樣式面板各自捲動，整頁不捲動；樣式面板可切換分頁、縮成按鈕列與整個隱藏
 		const wheel = (at, deltaY, modifiers = 0) =>
 			client.send('Input.dispatchMouseEvent', {
 				type: 'mouseWheel',
@@ -1233,7 +1236,7 @@ async function main() {
 					return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 				};
 				const canvas = document.getElementById('canvas');
-				const panel = document.getElementById('style-panel');
+				const panel = document.querySelector('#style-panel .panel-pages');
 				const page = canvas.querySelector('.page-sheet').getBoundingClientRect();
 				return {
 					canvas: { ...center(canvas), top: canvas.scrollTop },
@@ -1244,11 +1247,38 @@ async function main() {
 					label: document.getElementById('zoom-reset-btn').textContent,
 				};
 			})()`);
-		await client.eval(`(() => {
-			document.getElementById('style-panel').hidden = false;
-			document.getElementById('style-panel').scrollTop = 0;
+		const panelUiErr = await client.eval(`(() => {
+			const panel = document.getElementById('style-panel');
+			const pages = panel.querySelector('.panel-pages');
+			const elementTab = panel.querySelector('[data-page-tab="element"]');
+			const layoutTab = panel.querySelector('[data-page-tab="layout"]');
+			panel.hidden = false;
+			if (!panel.querySelector('[data-page="layout"] #save-template-btn')) {
+				return '樣式範本未放在版面頁內';
+			}
+			// 全部收合應縮成 44px 按鈕列（含左框線 1px 共 45px）
+			document.getElementById('panel-collapse-btn').click();
+			const railWidth = Math.round(panel.getBoundingClientRect().width);
+			if (!pages.hidden || railWidth !== 45) {
+				return '全部收合後面板寬度應為 45px，實際：' + railWidth;
+			}
+			// 只剩按鈕列時按工具列鈕應整個隱藏
+			document.getElementById('toggle-panel-btn').click();
+			if (!panel.hidden) return '按鈕列狀態下按工具列樣式／版面未隱藏整個面板';
+			document.getElementById('toggle-panel-btn').click();
+			if (panel.hidden) return '再按工具列樣式／版面未重新顯示面板';
+			// 同時展開版面與元素兩頁以便驗證各自捲動
+			layoutTab.click();
+			elementTab.click();
+			const openWidth = Math.round(panel.getBoundingClientRect().width);
+			if (pages.hidden || openWidth !== 335) {
+				return '展開分頁後寬度未恢復 335px，實際：' + openWidth;
+			}
+			pages.scrollTop = 0;
 			document.getElementById('canvas').scrollTop = 0;
+			return '';
 		})()`);
+		if (panelUiErr) throw new Error(panelUiErr);
 		const v0 = await view();
 		await wheel(v0.canvas, 200);
 		const v1 = await waitUntil(
@@ -1270,6 +1300,10 @@ async function main() {
 		);
 		if (v1.panel.top !== 0) throw new Error('捲動樂譜區時樣式面板跟著捲動');
 		if (v2.windowTop !== 0 || v2.bodyOverflow > 0) throw new Error('整頁仍可捲動');
+		await client.eval(`(() => {
+			document.querySelector('#style-panel [data-page-tab="element"]').click();
+			document.querySelector('#style-panel .panel-pages').scrollTop = 0;
+		})()`);
 
 		// 4d. Ctrl＋滾輪縮放時游標下的位置不動；按鈕可放大與還原；放大後拖動仍準確
 		await new Promise((r) => setTimeout(r, 300));

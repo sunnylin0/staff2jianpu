@@ -189,7 +189,7 @@ button:hover {
 }
 
 .side-panel {
-	width: 334px;
+	width: auto;
 	flex-shrink: 0;
 	background: #ffffff;
 	border-left: 1px solid #d0d7de;
@@ -213,6 +213,10 @@ button:hover {
 	padding: 8px 0;
 	background: #f6f8fa;
 	border-right: 1px solid #d0d7de;
+}
+
+.side-panel.is-rail-only .panel-rail {
+	border-right: none;
 }
 
 .panel-rail-btn {
@@ -256,13 +260,17 @@ button:hover {
 
 /* 右側頁面：可同時展開多頁，垂直堆疊並可捲動 */
 .panel-pages {
-	flex: 1;
+	width: 290px;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
 	padding: 12px 14px;
 	overflow-y: auto;
+}
+
+.panel-pages[hidden] {
+	display: none;
 }
 
 .panel-page {
