@@ -1,0 +1,5239 @@
+{
+  "format": "jianpu-project",
+  "version": 1,
+  "meta": {
+    "title": "迎春花",
+    "composer": "",
+    "source": "test-4.abc",
+    "sourceApp": "ABC"
+  },
+  "global": {
+    "measures": [
+      {
+        "no": 1,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": {
+          "beat": "4",
+          "bpm": 96
+        },
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 2,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "double",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 3,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 4,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 5,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 6,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 7,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "repeatStart",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 8,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 9,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 10,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 11,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 12,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 13,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 14,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 15,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 16,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 17,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 18,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 19,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 20,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "repeatEnd",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 21,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 22,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "normal",
+        "volta": null,
+        "section": null
+      },
+      {
+        "no": 23,
+        "time": [
+          4,
+          4
+        ],
+        "key": 0,
+        "tempo": null,
+        "barLeft": "normal",
+        "barRight": "final",
+        "volta": null,
+        "section": null
+      }
+    ]
+  },
+  "parts": [
+    {
+      "id": "part-1",
+      "name": "",
+      "octaveBase": "C4",
+      "octaveShift": 0,
+      "jianpuKey": [
+        {
+          "from": 1,
+          "mode": "follow"
+        }
+      ],
+      "measures": [
+        {
+          "no": 1,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 2,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "1",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 3,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 4,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "C"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "rest",
+                  "pitches": [],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 5,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "C"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 6,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "Dm"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "rest",
+                  "pitches": [],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": [],
+          "manualBreak": true
+        },
+        {
+          "no": 7,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "正",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "人",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "人",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "月",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "人",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "人",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "裡",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "都",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "都",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "來",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "把",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "把",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "迎",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "迎",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "迎",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "春",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "春",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "春",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "花",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "花",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "花",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "兒",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "兒",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "兒",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 8,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "開......",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "愛......",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "愛......",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "2",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 9,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "迎",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "無",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "無",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "春",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "愁",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "愁",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "花",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "無",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "無",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "A7"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "開",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "慮",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "慮",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 10,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "人",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "樂",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "樂",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "人",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "自",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "自",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "愛........",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "在......",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "在......",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": [],
+          "manualBreak": true
+        },
+        {
+          "no": 11,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "1",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "Am"
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 12,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "迎",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "年",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "年",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "C"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "春",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "華",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "華",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "花",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "似",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "似",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "水",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "水",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "處",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "容",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "容",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "處",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "易",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "易",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "開",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "過",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "過",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 13,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "幸",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "切",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "切",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "C"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "啊",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "莫",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "莫",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "幸",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "再",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "再",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "福",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "延",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "延",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "2",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "來",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "挨",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "挨",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 14,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "幸",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "莫",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "莫",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "福",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "延",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "延",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "來",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "挨",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "挨",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "幸",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "莫",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "莫",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "福",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "延",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "延",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "來",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "挨",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "挨",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "rest",
+                  "pitches": [],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": [],
+          "manualBreak": true
+        },
+        {
+          "no": 15,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "大",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "時",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "時",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "F"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "地",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "光",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "光",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "放",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "不",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "不",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "光",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "等",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "等",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "2",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "彩",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "待",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "待",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "G"
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 16,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "迎",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "迎",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "迎",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "C"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "春",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "春",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "春",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "花",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "花",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "花",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "G"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "咱",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "咱",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "咱",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "們",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "們",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "們",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "大",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "大",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "大",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "C"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "夥",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "夥",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "夥",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "栽",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "栽",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "栽",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": [],
+          "manualBreak": true
+        },
+        {
+          "no": 17,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "嘿",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "嘿",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "嘿",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "嘿",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "嘿",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "嘿",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "哪",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "哪",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "哪",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "呵",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "呵",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "呵",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "呼",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "呼",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "呼",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "嘿",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "嘿",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "嘿",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 18,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "合",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "春",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "春",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "力",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "花",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "花",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "培",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "永",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "永",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "A7"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "養",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "遠",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "遠",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 19,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "勤",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "為",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "為",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Dm"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "灌",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "我",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "我",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 2,
+                      "text": "們",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "們",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "溉......",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 2,
+                      "text": "開......",
+                      "syllabic": "single",
+                      "extend": false
+                    },
+                    {
+                      "verse": 3,
+                      "text": "開......",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 20,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 3,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "1",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "Am"
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": [],
+          "manualBreak": true
+        },
+        {
+          "no": 21,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 1,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "為",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Dm"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "我",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "們",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "C",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "開....",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 22,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "哪",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "F"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "D",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "呼",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "B",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "伊",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "G"
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "16",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "8",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "呀",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 4,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "2",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [
+                    {
+                      "verse": 1,
+                      "text": "嘿～",
+                      "syllabic": "single",
+                      "extend": false
+                    }
+                  ],
+                  "grace": false,
+                  "chordName": "Am"
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        },
+        {
+          "no": 23,
+          "multiRest": null,
+          "voices": [
+            {
+              "events": [
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "E",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "Em7",
+                  "chordNameOffset": {
+                    "dx": -6.4,
+                    "dy": -2.4
+                  }
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "G",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "4",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false
+                },
+                {
+                  "type": "note",
+                  "pitches": [
+                    {
+                      "step": "A",
+                      "octave": 5,
+                      "alter": 0
+                    }
+                  ],
+                  "duration": "2",
+                  "dots": 0,
+                  "tuplet": null,
+                  "tieStart": false,
+                  "slurStart": [],
+                  "slurEnd": [],
+                  "articulations": [],
+                  "ornaments": [],
+                  "tremolo": 0,
+                  "techniques": [],
+                  "lyrics": [],
+                  "grace": false,
+                  "chordName": "Am"
+                }
+              ]
+            }
+          ],
+          "dynamics": [],
+          "texts": []
+        }
+      ],
+      "clef": "treble",
+      "lineStarts": [
+        1,
+        6,
+        10,
+        14,
+        17,
+        20
+      ],
+      "lyricRowCount": 3,
+      "measureWidths": {
+        "7": 0.783632089,
+        "8": 1.465227071,
+        "10": 1.142518112,
+        "11": 1.365231247,
+        "12": 0.734985049,
+        "13": 1.049581533,
+        "17": 0.873124367,
+        "18": 0.990336157,
+        "19": 1.241720102,
+        "20": 1.092769832,
+        "21": 0.944369752,
+        "22": 0.85601481,
+        "23": 1.277680763
+      },
+      "hiddenLyricRows": [],
+      "partRowGaps": {
+        "1": -16.888885498046875,
+        "6": -40,
+        "10": -8.800018310546875
+      }
+    }
+  ],
+  "texts": [],
+  "styles": {
+    "chord": {
+      "size": 12.5,
+      "font": "Arial, sans-serif",
+      "color": "#111111",
+      "bold": true,
+      "italic": false
+    },
+    "chordName": {
+      "size": 18,
+      "font": "Arial, sans-serif",
+      "color": "#111111",
+      "bold": true,
+      "italic": false
+    },
+    "lyric": {
+      "size": 15,
+      "font": "'Microsoft JhengHei', 'Noto Sans TC', sans-serif",
+      "color": "#111111",
+      "bold": false,
+      "italic": false
+    },
+    "lyricSize": 15,
+    "note": {
+      "size": 14,
+      "font": "Arial, sans-serif",
+      "color": "#111111",
+      "bold": true,
+      "italic": false
+    },
+    "noteSize": 14,
+    "measureNo": {
+      "size": 10,
+      "font": "'Microsoft JhengHei', 'Noto Sans TC', sans-serif",
+      "color": "#000000",
+      "bold": true,
+      "italic": false
+    },
+    "measureNoSize": 10
+  },
+  "layout": {
+    "paper": "A4",
+    "orientation": "portrait",
+    "lineBreakMode": "source",
+    "barsPerLine": 4,
+    "margins": {
+      "top": 40,
+      "bottom": 44,
+      "left": 42,
+      "right": 42
+    },
+    "lineGap": -16,
+    "lyricSpacing": 1,
+    "showHeader": true,
+    "showFooter": true,
+    "measureNoPosition": "lineStart",
+    "measureNoEnclosure": "box",
+    "measureNoOffset": {
+      "lineStart": {
+        "dx": -9.6,
+        "dy": -0.8
+      },
+      "lineEnd": {
+        "dx": 0,
+        "dy": 0
+      }
+    },
+    "lyricOffsets": {}
+  }
+}

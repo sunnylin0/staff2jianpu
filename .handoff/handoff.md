@@ -1,10 +1,10 @@
 # Handoff：五線譜分部、小節選取與格式匯出入
 
-- **更新日期**：2026-12-28
-- **分支**：目前在 `feat/score-rows-part-names`（領先 `main` 40 個提交，`main` 指向 `7d23240`）。`main` 已快轉合併了 `feat/staff-notation-beat-alignment` 的提交，但本機已沒有該分支名稱。**沒有遠端，尚未推送任何分支**。最新提交見 `git log`。
-- **未提交**：2026-12-28 更新的票檔與 `editor/src/key-label-reset.test.ts`、`editor/src/lyric-offset-persist.test.ts` 尚未提交，以 `git status` 為準。
+- **更新日期**：2026-12-29
+- **分支**：目前在 `main`，`main` 已快轉合併 `feat/score-rows-part-names`（最新提交 `4255631`）。功能分支已刪除。**沒有遠端，尚未推送任何分支**。最新提交見 `git log`。
+- **未提交**：無。2026-12-28 的票檔與測試、2026-12-29 的 spacing 防護均已提交。
 - **目前進度**：規格 0003 的 ticket 01–18、規格 0004 的 ticket 01–07 全部完成；架構檢視候選 1、2、3、5、6 完成，候選 4 只剩換行優先順序未收攏；待辦 A、D、E 已完成。調性票 01–05、歌詞行票 01–07、分譜行距票 00–03 已於 2026-12-28 依程式與測試更新狀態（見第 9 節）。
-- **下一步**：由使用者決定是否提交與推送；其餘為待辦 B 的候選 4 未完成部分、待辦 C，以及第 9 節列出的瀏覽器實測項目。
+- **下一步**：由使用者決定是否推送；其餘為待辦 B 的候選 4 未完成部分、待辦 C，以及第 9 節列出的瀏覽器實測與未處理的發現。
 
 ## 未完成項目總表
 
@@ -173,7 +173,9 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 
 待辦 D 完成時（2026-12-26）的結果：前端 639 項測試、型別、lint、建置與瀏覽器 E2E 通過；Python 21 項通過、1 項失敗（`tests/test_encore_parity.py`，即待辦 E 的 06，`main` 就有）。
 
-2026-12-28（目前分支）：前端 `vitest run` 888 項全部通過（含新增的 6 項，見第 9 節）；`tsc --noEmit`、`pnpm run lint` 通過；`tests/test_encore_parity.py` 通過。
+2026-12-29（`main`，`4255631`）：`pnpm run check` 通過，前端 899 項測試、型別、lint、格式、建置全部通過。
+
+2026-12-28：前端 `vitest run` 888 項全部通過（含新增的 6 項，見第 9 節）；`tsc --noEmit`、`pnpm run lint` 通過；`tests/test_encore_parity.py` 通過。
 
 - **pre-commit**（`.githooks/pre-commit`）只對提交的 TypeScript／Python 檔做格式、lint 與型別檢查，**不跑測試**；提交前要自己跑測試，也不要略過 hook。
 - **測試逾時**：同時跑全部測試時，`encore-pdf`、`export-mupdf`（600 dpi）等可能因負載逾時。失敗時先單獨重跑該檔案，再判斷是不是真的錯誤。
@@ -206,9 +208,9 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 - `diagnosing-bugs`：排版或 E2E 出現不易重現的問題時使用。
 - `codereview`：待辦 E 的 01–05 修完後，只需檢查 `7381d6d` 之後的變更；之前的已檢查過。
 
-## 9. 目前分支（feat/score-rows-part-names）的票與未完成項目（2026-12-28）
+## 9. 票與未完成項目（2026-12-29 合併到 `main` 後）
 
-本分支約 40 個提交，主要新功能的票檔在 `.scratch/`。以下是 2026-12-28 核對後的狀態；票檔的勾選框已依此更新。
+功能分支 `feat/score-rows-part-names` 已快轉合併到 `main` 並刪除，主要新功能的票檔在 `.scratch/`。以下是 2026-12-28 核對後的狀態，2026-12-29 補上 `jianpu.ts` 重構的結果。
 
 **票的狀態**
 
@@ -241,6 +243,24 @@ ticket 01–07 見 `.scratch/volta-lyric-and-display-fixes/issues/`。
 - `tone-key/05`：1= 位置維持存在該段的 `jianpuKey[i].offset`，票面文字已改為此做法。
 - 超出票面的五項功能保留並補票，新增 `.scratch/extra-behaviors/issues/01–05`（Enter 換行、改模式清行首、↑/↓ 切組、總譜分部名稱字級、插入沿用附點）。
 
-**先不動（待辦）**
+**`jianpu.ts` 重構（2026-12-29 完成，純搬移，baseline 逐字不變）**
 
-- `jianpu.ts` 的規模問題：`renderScorePagesSvg()` 與 `renderSystemPagesSvg()` 內新增的判斷式，違反 `CODING_STANDARDS.md` §2（應拆成小函式）。已決定暫不處理，之後可用純重構完成（`jianpu-baseline.test.ts` 要求輸出逐字相同）。
+- 票 00 五線譜與大譜表基準（`344710c`，新測試 `jianpu-staff-baseline.test.ts`）。
+- 票 01 版面計算 `jianpu-layout.ts`（`3225b9a`）；`SlotTrackerState` 依決定移入。
+- 票 02 共用繪製 `jianpu-primitives.ts`（`9b98bb8`）；`RowTop`、`createRowTop`、`finishRowTop`、`RenderOptions` 依決定移入。
+- 票 03 系統框架 `jianpu-system.ts`（`ebbd8fe`）；`DEFAULT_PAGE_TEXT_X/Y` 依決定移到版面計算，入口重新匯出。
+- 票 04 依賴方向防護測試 `jianpu-dependency-direction.test.ts`（`4883204`）。
+- 票 05 統一判斷為 `scoreView`（`ec2909c`）；`labelSize` 只作為字級。新測試 `jianpu-view-flag.test.ts`。
+- 票 06 分譜大譜表括號與左側欄位無重疊，不修正（`c87a998`）。
+
+**未處理的發現**
+
+- `jianpu-system.ts` 的註解寫「只有總譜加群組」，但程式對分譜也輸出 `score-system` 群組。需另開票並更新分譜基準。
+- 總譜分部名稱欄寬上限 72，名稱約 7 個漢字以上可能延伸到括號（依字寬估算，未在瀏覽器驗證）。需另開票。
+- `cross-voice-spacing.test.ts` 在完整執行時偶爾逾時（7.7 秒），單獨執行約 0.15 秒，判定為負載造成，不是程式邏輯問題。
+- `elements/spacing.ts` 的 `layoutBeats` 倍增搜尋加上上限 60 次（`4255631`），避免寬度為 `Infinity` 或權重全為 0 時無限迴圈；有測試。
+
+**2026-12-29 其他**
+
+- `main` 上 E2E `smoke-browser.mjs` 4c 的檢查寫死 45px／335px 寬度，樣式面板改版後容易失敗，未驗證。
+- ADR 0007（固定 `1=` 的段落五線譜調號跟隨簡譜調性）已在程式實作（`createStaffContent` 使用有效調號）。
