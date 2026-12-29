@@ -13,6 +13,9 @@ export interface SpacingScale {
 	clearEnd?: boolean;
 }
 
+/** 搜尋單位寬時最多把上限倍增的次數；2^60 遠大於任何實際的版面寬度，超過即視為無法拉伸。 */
+const MAX_UNIT_DOUBLINGS = 60;
+
 /** 文字可能跨過中間拍點的圖層，直接限制前後兩個有文字的拍點。 */
 const TEXT_LAYERS: readonly ElementLayer[] = ['lyric'];
 
@@ -290,13 +293,20 @@ export function layoutBeats(
 	let result = solve(0);
 	if (result.end < width) {
 		let high = 1;
-		while (solve(high).end < width) high *= 2;
-		for (let i = 0; i < 50; i += 1) {
-			const mid = (unit + high) / 2;
-			if (solve(mid).end <= width) unit = mid;
-			else high = mid;
+		let doublings = 0;
+		while (solve(high).end < width && doublings < MAX_UNIT_DOUBLINGS) {
+			high *= 2;
+			doublings += 1;
 		}
-		result = solve(unit);
+		// 放大到上限仍放不滿（權重為 0 或寬度不是有限值）：無法再拉伸，保持自然寬度
+		if (solve(high).end >= width) {
+			for (let i = 0; i < 50; i += 1) {
+				const mid = (unit + high) / 2;
+				if (solve(mid).end <= width) unit = mid;
+				else high = mid;
+			}
+			result = solve(unit);
+		}
 	}
 	const compression = result.end > width ? width / result.end : 1;
 	columns.forEach((column, i) => {

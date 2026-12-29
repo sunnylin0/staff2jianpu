@@ -308,3 +308,17 @@ describe('記號登記表', () => {
 		expect([place(0), place(10), place(20), place(100)]).toEqual([0, -10, 0, 0]);
 	});
 });
+
+describe('拍點寬度搜尋有上限', () => {
+	it('寬度為 Infinity 時不會無限迴圈，回傳自然寬度且座標為有限值', () => {
+		const voice = [0, 48, 96].map((onset) => new BeatElement(onset, 9.8, [part({})]));
+		expect(layoutBeats([voice], 0, Infinity, SCALE)).toBe(0);
+		for (const el of voice) expect(Number.isFinite(el.x)).toBe(true);
+	});
+
+	it('所有權重為 0 時無法拉伸，回傳自然寬度且不會無限迴圈', () => {
+		const voice = [0, 48, 96].map((onset) => new BeatElement(onset, 0, [part({})]));
+		expect(layoutBeats([voice], 0, 300, SCALE)).toBe(0);
+		for (const el of voice) expect(Number.isFinite(el.x)).toBe(true);
+	});
+});
