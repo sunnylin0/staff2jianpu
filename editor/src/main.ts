@@ -115,6 +115,8 @@ const stopPlayBtn = document.getElementById('stop-play-btn') as HTMLButtonElemen
 const playScopeSelect = document.getElementById('play-scope-select') as HTMLSelectElement;
 const playStartMeasureInput = document.getElementById('play-start-measure') as HTMLInputElement;
 const togglePanelBtn = document.getElementById('toggle-panel-btn') as HTMLButtonElement;
+const toolbarEl = document.querySelector<HTMLElement>('header.toolbar') as HTMLElement;
+const toggleToolbarBtn = document.getElementById('toggle-toolbar-btn') as HTMLButtonElement;
 const metaBadge = document.getElementById('meta-badge') as HTMLSpanElement;
 const editorMain = document.getElementById('editor-main') as HTMLElement;
 const canvas = document.getElementById('canvas') as HTMLElement;
@@ -1505,6 +1507,22 @@ saveProjectBtn.addEventListener('click', () => {
 togglePanelBtn.addEventListener('click', () => {
 	stylePanel.hidden = !stylePanel.hidden;
 });
+
+const TOOLBAR_COLLAPSED_KEY = 'staff2jianpu.toolbarCollapsed';
+
+/** 收起或展開頂部工具列，並記住選擇（小螢幕可收起以留出譜面空間）。 */
+function setToolbarCollapsed(collapsed: boolean): void {
+	toolbarEl.classList.toggle('is-collapsed', collapsed);
+	toggleToolbarBtn.textContent = collapsed ? '展開工具列' : '收起工具列';
+	toggleToolbarBtn.setAttribute('aria-expanded', String(!collapsed));
+	getStorage()?.setItem(TOOLBAR_COLLAPSED_KEY, collapsed ? '1' : '0');
+}
+
+toggleToolbarBtn.addEventListener('click', () => {
+	setToolbarCollapsed(!toolbarEl.classList.contains('is-collapsed'));
+});
+
+setToolbarCollapsed(getStorage()?.getItem(TOOLBAR_COLLAPSED_KEY) === '1');
 
 const panelPages = stylePanel.querySelector<HTMLElement>('.panel-pages');
 

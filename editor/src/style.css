@@ -28,6 +28,22 @@ body {
 	flex-shrink: 0;
 }
 
+/* 工具列收起：只留右上角的按鈕，讓出上方空間給譜面 */
+.toolbar .toolbar-toggle {
+	margin-left: auto;
+}
+
+.toolbar.is-collapsed {
+	padding: 2px 8px;
+	gap: 0;
+	flex-wrap: nowrap;
+	justify-content: flex-end;
+}
+
+.toolbar.is-collapsed > :not(.toolbar-toggle) {
+	display: none !important;
+}
+
 .brand {
 	font-size: 15px;
 	margin-right: 4px;
