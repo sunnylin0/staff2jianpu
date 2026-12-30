@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1b2a5b" />
+      <stop offset="50%" stop-color="#0d5394" />
+      <stop offset="100%" stop-color="#0092d1" />
+    </linearGradient>
+    <clipPath id="squareClip">
+      <rect x="0" y="0" width="512" height="512" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#squareClip)">
+    <!-- Full-bleed Background (no white corners) -->
+    <rect x="0" y="0" width="512" height="512" fill="url(#bgGrad)" />
+
+    <!-- Pencil (top-right diagonal) -->
+    <g transform="translate(362, 148) rotate(45)">
+      <!-- Shaft left (white) -->
+      <rect x="-18" y="-210" width="18" height="210" fill="#ffffff" />
+      <!-- Shaft right (cyan) -->
+      <rect x="0" y="-210" width="18" height="210" fill="#18c5e3" />
+      <!-- Wood tip -->
+      <polygon points="-18,0 18,0 0,44" fill="#ffffff" />
+      <!-- Lead tip -->
+      <polygon points="-6,28 6,28 0,44" fill="#18c5e3" />
+    </g>
+
+    <!-- Note 1 with high-octave dot -->
+    <circle cx="122" cy="212" r="11" fill="#ffffff" />
+    <text x="122" y="348" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="148" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+
+    <!-- Note 2 with underline -->
+    <text x="232" y="348" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="148" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+    <rect x="196" y="372" width="72" height="10" rx="5" fill="#ffffff" />
+
+    <!-- Note 3 (yellow) with underline -->
+    <text x="336" y="348" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="148" font-weight="700" fill="#f9c242" text-anchor="middle">3</text>
+    <rect x="300" y="372" width="72" height="10" rx="5" fill="#ffffff" />
+
+    <!-- Bar line -->
+    <rect x="406" y="216" width="10" height="172" rx="5" fill="#ffffff" />
+  </g>
+</svg>
