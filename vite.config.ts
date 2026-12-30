@@ -23,6 +23,7 @@ export default defineConfig({
 				short_name: '簡譜',
 				description: '五線譜與簡譜互轉的平板與電腦編輯器',
 				lang: 'zh-Hant',
+				id: './',
 				start_url: './',
 				scope: './',
 				display: 'standalone',
