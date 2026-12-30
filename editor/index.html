@@ -16,6 +16,9 @@
         <input id="path-input" class="path-input" type="text" placeholder="或輸入 .json 路徑" />
         <button id="open-path-btn" type="button">開啟</button>
         <button id="reload-btn" type="button">重新整理</button>
+        <button id="new-project-btn" type="button" hidden>新增專案</button>
+        <button id="rename-project-btn" type="button" hidden>重新命名</button>
+        <button id="delete-project-btn" type="button" hidden>刪除專案</button>
       </span>
       <select id="sample-select" title="開啟內建範例">
         <option value="">範例</option>
@@ -23,6 +26,7 @@
       <button id="import-enc-btn" type="button" title="支援 .enc / .pdf / .svg / .zip / .json / .musicxml / .mxl / .abc / .mid">開啟樂譜／專案</button>
       <input id="enc-file-input" type="file" accept=".enc,.pdf,.svg,.zip,.json,.abc,.musicxml,.xml,.mxl,.mid,.midi" hidden />
       <button id="save-project-btn" type="button">儲存專案</button>
+      <button id="export-json-btn" type="button" title="下載目前專案的 .jianpu.json 備份檔">匯出 .json</button>
       <button id="undo-btn" type="button" disabled title="復原 (Ctrl+Z)">復原</button>
       <button id="redo-btn" type="button" disabled title="重做 (Ctrl+Y)">重做</button>
       <button id="insert-text-btn" type="button" title="點擊譜面插入小節或頁面文字">插入文字</button>

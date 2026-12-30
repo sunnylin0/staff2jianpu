@@ -41,12 +41,26 @@ import {
 	type ExportScope,
 } from './score-export';
 import {
-	fetchBackendProject,
 	importScoreFile,
-	isBackendProjectsPayload,
 	type ParsedScoreImport,
+	type ProjectListItem,
 	type ScoreImportHost,
 } from './score-import';
+import { createServerProjectStore } from './project-store-server';
+import {
+	backupReminderMessage,
+	createBlankProject,
+	projectJsonFilename,
+	requestPersistence,
+	serializeProjectJson,
+	type ProjectStore,
+} from './project-store';
+import {
+	createBrowserProjectStore,
+	createIndexedDbProjectDb,
+	draftIsNewer,
+	type BrowserProjectStore,
+} from './project-store-browser';
 import { findMeasureAt, measureSelectionRects, topZoneTop, type MeasureHit } from './measure-selection';
 import {
 	decodeSelectionFromElement,
@@ -97,6 +111,10 @@ const viewModeSelect = document.getElementById('view-mode-select') as HTMLSelect
 const partSelect = document.getElementById('part-select') as HTMLSelectElement;
 const managePartsBtn = document.getElementById('manage-parts-btn') as HTMLButtonElement;
 const reloadBtn = document.getElementById('reload-btn') as HTMLButtonElement;
+const newProjectBtn = document.getElementById('new-project-btn') as HTMLButtonElement;
+const renameProjectBtn = document.getElementById('rename-project-btn') as HTMLButtonElement;
+const deleteProjectBtn = document.getElementById('delete-project-btn') as HTMLButtonElement;
+const exportJsonBtn = document.getElementById('export-json-btn') as HTMLButtonElement;
 const importEncBtn = document.getElementById('import-enc-btn') as HTMLButtonElement;
 const sampleSelect = document.getElementById('sample-select') as HTMLSelectElement;
 const encFileInput = document.getElementById('enc-file-input') as HTMLInputElement;
@@ -905,18 +923,74 @@ function syncTemplateSelect(): void {
 	}
 }
 
+/** 目前專案所在的儲存：電腦版為 `server.py`，平板版（無後台）為瀏覽器 IndexedDB。 */
+let storeKind: 'server' | 'browser' = 'server';
+const serverStore: ProjectStore = createServerProjectStore();
+const browserStore: BrowserProjectStore = createBrowserProjectStore(createIndexedDbProjectDb());
+/** 瀏覽器是否已授予持久化儲存（啟動時請求一次）。 */
+let storagePersisted = false;
+let persistRequested = false;
+/** 最近一次寫入（專案或草稿）的專案 JSON，用來判斷草稿是否需要更新。 */
+let lastWrittenJson = '';
+const LAST_EXPORT_KEY = 'staff2jianpu.lastExportAt';
+const DRAFT_INTERVAL_MS = 60_000;
+
 function applyLoadedProject(project: JianpuProject, displayLabel: string, diskPath: string): void {
 	pathInput.value = diskPath;
 	playStartMeasureInput.max = String(Math.max(1, project.global.measures.length));
 	workspace.loadProject(project, { pathLabel: displayLabel, diskPath });
+	if (storeKind === 'browser') lastWrittenJson = JSON.stringify(project);
 	syncTemplateSelect();
+}
+
+/** 依儲存種類顯示或隱藏專案控制項：伺服器版有路徑與重新整理，平板版有新增、重新命名與刪除。 */
+function applyStoreControls(): void {
+	const browser = storeKind === 'browser';
+	pathInput.hidden = browser;
+	openPathBtn.hidden = browser;
+	reloadBtn.hidden = browser;
+	newProjectBtn.hidden = !browser;
+	renameProjectBtn.hidden = !browser;
+	deleteProjectBtn.hidden = !browser;
+}
+
+/** 重建專案下拉選單並選取指定 key。 */
+function fillProjectSelect(projects: ProjectListItem[], selected: string): void {
+	projectSelect.replaceChildren();
+	for (const item of projects) {
+		const opt = document.createElement('option');
+		opt.value = item.path;
+		opt.textContent = storeKind === 'browser' ? item.title : `${item.title} (${item.path})`;
+		projectSelect.appendChild(opt);
+	}
+	projectSelect.value = selected;
+}
+
+async function fillProjectSelectFrom(selected: string): Promise<void> {
+	fillProjectSelect(await browserStore.list(), selected);
+}
+
+/** 平板版狀態列附加備份提醒（如需要）。 */
+function withBackupReminder(message: string): string {
+	const raw = getStorage()?.getItem(LAST_EXPORT_KEY);
+	const reminder = backupReminderMessage({
+		lastExportAt: raw ? Number(raw) : null,
+		now: Date.now(),
+		hasProjects: true,
+		persisted: storagePersisted,
+	});
+	return reminder ? `${message} ${reminder}` : message;
 }
 
 async function openProject(path: string): Promise<void> {
 	const token = ++loadSeq;
 	statusInfo.textContent = `載入中：${path}…`;
 	try {
-		const project = await fetchBackendProject(path);
+		if (storeKind === 'browser') {
+			await openBrowserProject(path, token);
+			return;
+		}
+		const project = await serverStore.read(path);
 		if (token !== loadSeq) return;
 		applyLoadedProject(project, path, path);
 	} catch (err) {
@@ -925,6 +999,53 @@ async function openProject(path: string): Promise<void> {
 		statusInfo.textContent = msg.startsWith('開啟失敗') ? msg : `開啟失敗：${msg}`;
 	}
 }
+
+/**
+ * 開啟平板版專案；若草稿比已保存內容新，詢問是否復原。
+ * 選擇不復原時草稿被捨棄；復原後草稿槽被清除，下一輪自動草稿會把復原的內容再寫回。
+ */
+async function openBrowserProject(key: string, token: number): Promise<void> {
+	const saved = await browserStore.readWithMeta(key);
+	const draft = await browserStore.readDraft(key);
+	if (token !== loadSeq) return;
+	const hasNewerDraft = draft !== undefined && draftIsNewer(draft.savedAt, saved.savedAt);
+	const title = saved.project.meta.title?.trim() || '未命名專案';
+	if (draft && hasNewerDraft) {
+		const restore = window.confirm(
+			'這個專案有較新的草稿，要復原草稿嗎？\n（按「取消」會捨棄草稿，改開已儲存的內容）',
+		);
+		if (token !== loadSeq) return;
+		if (restore) {
+			applyLoadedProject(draft.project, key, key);
+			await browserStore.clearDraft(key);
+			lastWrittenJson = '';
+			statusInfo.textContent = withBackupReminder(`已復原草稿：${title}。請按「儲存專案」寫入專案。`);
+			return;
+		}
+		await browserStore.clearDraft(key);
+	}
+	applyLoadedProject(saved.project, key, key);
+	statusInfo.textContent = withBackupReminder(`已開啟：${title}`);
+}
+
+/** 每 60 秒把有變動的平板專案寫入草稿槽；不覆蓋已保存的專案。 */
+async function autosaveDraft(): Promise<void> {
+	if (storeKind !== 'browser') return;
+	const st = snap();
+	if (!st.project || !st.diskPath) return;
+	const json = JSON.stringify(st.project);
+	if (json === lastWrittenJson) return;
+	try {
+		await browserStore.writeDraft(st.diskPath, st.project);
+		lastWrittenJson = json;
+	} catch {
+		// 草稿寫入失敗不打斷編輯，下一輪再試
+	}
+}
+
+window.setInterval(() => {
+	void autosaveDraft();
+}, DRAFT_INTERVAL_MS);
 
 /**
  * 統一管理確認型 `<dialog>` 的顯示、送出取值、取消／Esc 關閉與事件監聽器清理。
@@ -1125,28 +1246,49 @@ function applyStaticModeState(): void {
 	}
 }
 
-async function refreshProjectList(): Promise<void> {
-	let data: unknown;
+/**
+ * 重新讀取專案清單並開啟目標專案。先試電腦版後台；無後台時改用平板版瀏覽器儲存。
+ *
+ * @param preferredKey 優先開啟的專案 key（如剛新增的專案）；未指定時沿用目前專案
+ */
+async function refreshProjectList(preferredKey?: string): Promise<void> {
+	let projects: ProjectListItem[];
 	try {
-		const resp = await fetch('/api/projects');
-		if (!resp.ok) {
+		projects = await serverStore.list();
+		storeKind = 'server';
+	} catch {
+		try {
+			projects = await browserStore.list();
+			storeKind = 'browser';
+		} catch {
 			applyStaticModeState();
 			return;
 		}
-		data = await resp.json();
-	} catch {
-		applyStaticModeState();
-		return;
-	}
-	if (!isBackendProjectsPayload(data)) {
-		applyStaticModeState();
-		return;
 	}
 
 	backendProjectControls.hidden = false;
-	projectSelect.replaceChildren();
+	applyStoreControls();
+	if (storeKind === 'browser' && !persistRequested) {
+		persistRequested = true;
+		void requestPersistence(navigator.storage).then((ok) => {
+			storagePersisted = ok;
+		});
+	}
 
-	if (data.projects.length === 0) {
+	if (projects.length === 0) {
+		projectSelect.replaceChildren();
+		if (storeKind === 'browser') {
+			statusInfo.textContent = withBackupReminder('尚無專案：請按「新增專案」或開啟樂譜。');
+			if (!getCurrentProject()) {
+				workspace.stopPlayback();
+				syncPartControls(null);
+				metaBadge.textContent = '平板模式';
+				beatIssuesEl.replaceChildren();
+				canvas.innerHTML =
+					'<div class="empty-hint">尚無專案。<br />請按上方「新增專案」，或點擊「開啟樂譜／專案」匯入 <code>.json</code>、<code>.enc</code> 等檔案。</div>';
+			}
+			return;
+		}
 		workspace.stopPlayback();
 		syncPartControls(null);
 		metaBadge.textContent = '無可用專案檔';
@@ -1157,18 +1299,9 @@ async function refreshProjectList(): Promise<void> {
 		return;
 	}
 
-	for (const item of data.projects) {
-		const opt = document.createElement('option');
-		opt.value = item.path;
-		opt.textContent = `${item.title} (${item.path})`;
-		projectSelect.appendChild(opt);
-	}
-
-	const currentDiskPath = snap().diskPath;
-	const target = data.projects.some((p) => p.path === currentDiskPath)
-		? currentDiskPath
-		: data.projects[0]!.path;
-	projectSelect.value = target;
+	const wanted = preferredKey ?? snap().diskPath;
+	const target = projects.some((p) => p.path === wanted) ? wanted : projects[0]!.path;
+	fillProjectSelect(projects, target);
 	await openProject(target);
 }
 
@@ -1225,17 +1358,6 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
 	window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-async function readHttpErrorDetail(resp: Response): Promise<string> {
-	let detail = `HTTP ${resp.status}`;
-	try {
-		const errJson = (await resp.json()) as { error?: string };
-		if (errJson.error) detail = `${detail} - ${errJson.error}`;
-	} catch {
-		// 忽略非 JSON 錯誤回應
-	}
-	return detail;
-}
-
 async function saveCurrentProject(): Promise<void> {
 	const st = snap();
 	const currentProject = st.project;
@@ -1243,30 +1365,104 @@ async function saveCurrentProject(): Promise<void> {
 		statusInfo.textContent = '目前沒有可儲存的專案檔';
 		return;
 	}
-	const payload = JSON.stringify(currentProject, null, 2);
+	if (storeKind === 'browser') {
+		await saveBrowserProject(currentProject, st.diskPath);
+		return;
+	}
+	const payload = serializeProjectJson(currentProject);
 	if (st.diskPath) {
 		try {
-			const resp = await fetch(`/api/project?path=${encodeURIComponent(st.diskPath)}`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: payload,
-			});
-			if (!resp.ok) {
-				const detail = await readHttpErrorDetail(resp);
-				statusInfo.textContent = `儲存失敗（${detail}）：${st.diskPath}`;
-				return;
-			}
+			await serverStore.write(st.diskPath, currentProject);
 			statusInfo.textContent = `已寫回專案檔：${st.diskPath}`;
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
-			statusInfo.textContent = `儲存失敗：${msg}`;
+			statusInfo.textContent = msg.startsWith('儲存失敗') ? msg : `儲存失敗：${msg}`;
 		}
 		return;
 	}
 
-	const fname = `${currentProject.meta.title?.trim() || 'score'}.jianpu.json`;
+	const fname = projectJsonFilename(currentProject);
 	triggerBlobDownload(new Blob([payload], { type: 'application/json;charset=utf-8' }), fname);
 	statusInfo.textContent = `已下載專案檔：${fname}`;
+}
+
+/** 平板版儲存：已有識別碼則覆寫；尚未儲存過的專案則新建一筆。 */
+async function saveBrowserProject(project: JianpuProject, key: string): Promise<void> {
+	try {
+		let savedKey = key;
+		if (key) {
+			await browserStore.write(key, project);
+		} else {
+			savedKey = await browserStore.create(project);
+			workspace.setDiskPath(savedKey);
+		}
+		lastWrittenJson = JSON.stringify(project);
+		await fillProjectSelectFrom(savedKey);
+		statusInfo.textContent = withBackupReminder(`已儲存專案：${project.meta.title?.trim() || '未命名專案'}`);
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		statusInfo.textContent = msg.startsWith('儲存失敗') ? msg : `儲存失敗：${msg}`;
+	}
+}
+
+/** 平板版：新增空白專案並開啟。 */
+async function createBrowserProjectFromPrompt(): Promise<void> {
+	const title = window.prompt('新專案名稱', '未命名專案');
+	if (title === null) return;
+	try {
+		const key = await browserStore.create(createBlankProject(title));
+		await refreshProjectList(key);
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		statusInfo.textContent = `新增專案失敗：${msg}`;
+	}
+}
+
+/** 平板版：重新命名目前專案（同步更新譜面中的標題與已儲存內容）。 */
+async function renameBrowserProject(): Promise<void> {
+	const st = snap();
+	const key = st.diskPath;
+	if (!key || !st.project) {
+		statusInfo.textContent = '請先開啟要重新命名的專案';
+		return;
+	}
+	const next = window.prompt('新的專案名稱', st.project.meta.title)?.trim();
+	if (!next) return;
+	workspace.mutate(
+		(proj) => {
+			proj.meta.title = next;
+			return true;
+		},
+		{ recordHistory: false },
+	);
+	const project = getCurrentProject();
+	if (!project) return;
+	try {
+		await browserStore.write(key, project);
+		lastWrittenJson = JSON.stringify(project);
+		await fillProjectSelectFrom(key);
+		statusInfo.textContent = withBackupReminder(`已重新命名為：${next}`);
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		statusInfo.textContent = `重新命名失敗：${msg}`;
+	}
+}
+
+/** 平板版：刪除下拉選單中選取的專案；若刪的是目前專案，改開下一個。 */
+async function deleteBrowserProject(): Promise<void> {
+	const key = projectSelect.value;
+	if (!key) return;
+	const label = projectSelect.selectedOptions[0]?.textContent ?? key;
+	if (!window.confirm(`確定要刪除「${label}」？刪除後無法復原。`)) return;
+	try {
+		await browserStore.remove(key);
+		if (snap().diskPath === key) workspace.setDiskPath('');
+		await refreshProjectList(snap().diskPath || undefined);
+		statusInfo.textContent = `已刪除：${label}`;
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		statusInfo.textContent = `刪除失敗：${msg}`;
+	}
 }
 
 function syncExportOptionVisibility(): void {
@@ -1502,6 +1698,33 @@ importEncBtn.addEventListener('click', () => {
 
 saveProjectBtn.addEventListener('click', () => {
 	void saveCurrentProject();
+});
+
+exportJsonBtn.addEventListener('click', () => {
+	const project = getCurrentProject();
+	if (!project) {
+		statusInfo.textContent = '目前沒有可匯出的專案';
+		return;
+	}
+	const fname = projectJsonFilename(project);
+	triggerBlobDownload(
+		new Blob([serializeProjectJson(project)], { type: 'application/json;charset=utf-8' }),
+		fname,
+	);
+	getStorage()?.setItem(LAST_EXPORT_KEY, String(Date.now()));
+	statusInfo.textContent = `已匯出專案檔：${fname}`;
+});
+
+newProjectBtn.addEventListener('click', () => {
+	void createBrowserProjectFromPrompt();
+});
+
+renameProjectBtn.addEventListener('click', () => {
+	void renameBrowserProject();
+});
+
+deleteProjectBtn.addEventListener('click', () => {
+	void deleteBrowserProject();
 });
 
 togglePanelBtn.addEventListener('click', () => {

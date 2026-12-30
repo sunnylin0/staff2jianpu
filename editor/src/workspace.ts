@@ -93,6 +93,8 @@ export interface Workspace {
 		project: JianpuProject,
 		options?: { pathLabel?: string; diskPath?: string; keepHistory?: boolean },
 	): void;
+	/** 設定目前專案的儲存識別碼；不影響譜面內容與歷史紀錄。 */
+	setDiskPath(path: string): void;
 	setViewMode(mode: ViewMode): void;
 	setActivePart(partIdx: number): void;
 	mutate(mutator: (project: JianpuProject) => boolean, options?: MutateOptions): boolean;
@@ -491,6 +493,11 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 		refreshAfterMutation(['inlineEdit', 'contextMenu', 'dragPreview', 'status']);
 	}
 
+	/** 設定目前專案的儲存識別碼（如儲存後新建的專案）；空字串表示尚未儲存。 */
+	function setDiskPath(path: string): void {
+		state.diskPath = path;
+	}
+
 	function setViewMode(mode: ViewMode): void {
 		if (state.viewMode === mode) return;
 		playback.stop();
@@ -810,6 +817,7 @@ export function createWorkspace(host: WorkspaceHost = {}): Workspace {
 
 	return {
 		loadProject,
+		setDiskPath,
 		setViewMode,
 		setActivePart,
 		mutate,

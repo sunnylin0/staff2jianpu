@@ -26,6 +26,20 @@
 - `docs/adr/`、`docs/specs/`：架構決策紀錄與功能規格（接續／待辦狀態見 `.handoff/handoff.md`）
 - `設計規格.md`、`使用說明.md`：系統設計規格與終端使用者文件
 
+## Agent skills
+
+### Issue tracker
+
+本地 markdown：issue 與 spec 存放在 `.scratch/<feature>/`（spec 為 `spec.md`，實作票為 `issues/NN-<slug>.md`）。詳見 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+使用預設五個 triage 標籤：`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`，以 `Status:` 行記錄於 issue 檔案。詳見 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+單一脈絡（single-context）：根目錄 `GLOSSARY.md` 與 `docs/adr/`。詳見 `docs/agents/domain.md`。
+
 ## 測試譜與參考資源
 - `musicnote/`：含《繁花》五個分部（皆 347 小節）、`01.繁花梆笛_簡譜chatGPT.pdf`（版面參考），以及 `musicnote/小星星/`（同時具備 `.enc`、`.pdf`、`.musicxml`、`.mid` 多格式黃金測試集）
 - `C:\github\staff\abcjs673`：abcjs 6.7.3 原始碼（repo 外，唯讀參考，內有 `.codegraph/`），供五線譜分部與拍點對齊查閱，用法見 `docs/adr/0006-abcjs-layout-with-own-beat-positions.md`；程式只引用 `node_modules/abcjs`，不得引用此路徑
