@@ -101,7 +101,7 @@ import {
 	removeLyricRowCommand,
 	setLyricRowVisibleCommand,
 } from './lyric-rows';
-import { setupZoom } from './zoom';
+import { pinchZoom, setupZoom } from './zoom';
 import { isSameSelection, nearestWithin, shouldStartDrag, TOUCH_HIT_RADIUS_PX } from './touch-input';
 import {
 	createLongPress,
@@ -2290,8 +2290,46 @@ canvas.addEventListener('mousedown', (e) => {
 	if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 });
 
+/** 目前按在畫面上的觸控指標位置，用於判斷單指拖曳或雙指捏合。 */
+const touchPointers = new Map<number, { x: number; y: number }>();
+/** 雙指捏合開始時的兩指距離與倍率；沒有捏合時為 null。 */
+let pinchStart: { dist: number; zoom: number } | null = null;
+/** 單指拖曳進行中（觸控）；拖曳期間阻止瀏覽器捲動。 */
+let touchDragging = false;
+
+function touchGeometry(): { dist: number; x: number; y: number } {
+	const [a, b] = [...touchPointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+	return { dist: Math.hypot(b.x - a.x, b.y - a.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+/** 第二根手指按下：取消進行中的拖曳與長按，開始雙指捏合。 */
+function startPinch(): void {
+	workspace.cancelDrag();
+	longPress.cancel();
+	touchDragging = false;
+	pinchStart = { dist: touchGeometry().dist, zoom: zoomControl.getZoom() };
+}
+
+/** 觸控指標離開：捏合結束時忽略接著補送的 click，避免誤選。 */
+function releaseTouchPointer(id: number): void {
+	if (!touchPointers.delete(id)) return;
+	if (pinchStart && touchPointers.size < 2) {
+		pinchStart = null;
+		longPressClickGuardUntil = performance.now() + LONG_PRESS_CLICK_GUARD_MS;
+	}
+	if (touchPointers.size === 0) touchDragging = false;
+}
+
 canvas.addEventListener('pointerdown', (e) => {
 	lastPointerType = e.pointerType;
+	if (e.pointerType === 'touch') {
+		touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (touchPointers.size === 2) {
+			startPinch();
+			return;
+		}
+		if (touchPointers.size > 2) return;
+	}
 	const st = snap();
 	if (e.button !== 0 || !st.project || st.insertTextMode) return;
 	const target = e.target as Element | null;
@@ -2321,7 +2359,10 @@ canvas.addEventListener('pointerdown', (e) => {
 			scaleX: metrics.scaleX,
 			scaleY: metrics.scaleY,
 		});
-		if (started) e.preventDefault();
+		if (started) {
+			e.preventDefault();
+			touchDragging = e.pointerType === 'touch';
+		}
 	} else if (hit.kind === 'measureNo') {
 		const started = workspace.beginDrag({
 			target: {
@@ -2335,7 +2376,10 @@ canvas.addEventListener('pointerdown', (e) => {
 			scaleX: metrics.scaleX,
 			scaleY: metrics.scaleY,
 		});
-		if (started) e.preventDefault();
+		if (started) {
+			e.preventDefault();
+			touchDragging = e.pointerType === 'touch';
+		}
 	} else if (hit.kind === 'lyric') {
 		const started = workspace.beginDrag({
 			target: {
@@ -2352,7 +2396,10 @@ canvas.addEventListener('pointerdown', (e) => {
 			scaleX: metrics.scaleX,
 			scaleY: metrics.scaleY,
 		});
-		if (started) e.preventDefault();
+		if (started) {
+			e.preventDefault();
+			touchDragging = e.pointerType === 'touch';
+		}
 	} else if (
 		hit.kind === 'chordName' ||
 		(hit.kind === 'key' && hit.measureNo > 1) ||
@@ -2365,7 +2412,10 @@ canvas.addEventListener('pointerdown', (e) => {
 			scaleX: metrics.scaleX,
 			scaleY: metrics.scaleY,
 		});
-		if (started) e.preventDefault();
+		if (started) {
+			e.preventDefault();
+			touchDragging = e.pointerType === 'touch';
+		}
 	} else if (hit.kind === 'text' && hit.source === 'inserted') {
 		const started = workspace.beginDrag({
 			target: { kind: 'text', index: hit.index, pageW: metrics.pageW, pageH: metrics.pageH },
@@ -2374,7 +2424,10 @@ canvas.addEventListener('pointerdown', (e) => {
 			scaleX: metrics.scaleX,
 			scaleY: metrics.scaleY,
 		});
-		if (started) e.preventDefault();
+		if (started) {
+			e.preventDefault();
+			touchDragging = e.pointerType === 'touch';
+		}
 	}
 });
 
@@ -2393,18 +2446,29 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerleave', () => syncMeasureHint(null));
 
 window.addEventListener('pointermove', (e) => {
+	if (e.pointerType === 'touch' && touchPointers.has(e.pointerId)) {
+		touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		// 雙指捏合：依兩指距離縮放，並以兩指中點為固定點
+		if (pinchStart && touchPointers.size === 2) {
+			const g = touchGeometry();
+			zoomControl.zoomAt(pinchZoom(pinchStart.zoom, pinchStart.dist, g.dist), g);
+			return;
+		}
+	}
 	// 只追蹤第一根手指；第二指的移動不影響長按
 	if (e.isPrimary) longPress.move(e.clientX, e.clientY);
 	workspace.moveDrag(e.clientX, e.clientY);
 });
 
 window.addEventListener('pointercancel', (e) => {
+	releaseTouchPointer(e.pointerId);
 	if (e.isPrimary) longPress.cancel();
 	workspace.cancelDrag();
 	canvas.style.touchAction = '';
 });
 
 window.addEventListener('pointerup', (e) => {
+	releaseTouchPointer(e.pointerId);
 	if (e.isPrimary) {
 		longPress.cancel();
 		// 長按放開後瀏覽器會補送 click，在防護時間內忽略
@@ -2414,6 +2478,18 @@ window.addEventListener('pointerup', (e) => {
 	workspace.endDrag(e.clientX, e.clientY);
 	canvas.style.touchAction = '';
 });
+
+// 拖曳元素或雙指捏合時阻止瀏覽器捲動與頁面縮放；touchmove 必須非 passive 才能取消
+canvas.addEventListener(
+	'touchmove',
+	(e) => {
+		if (touchDragging || touchPointers.size >= 2) e.preventDefault();
+	},
+	{ passive: false },
+);
+// Safari 的頁面縮放手勢也阻止，讓捏合只縮放樂譜
+canvas.addEventListener('gesturestart', (e) => e.preventDefault());
+canvas.addEventListener('gesturechange', (e) => e.preventDefault());
 
 canvas.addEventListener('dblclick', (e) => {
 	const selectableEl = (e.target as Element | null)?.closest('.selectable');
@@ -2682,7 +2758,7 @@ document.body.addEventListener('drop', (e) => {
 	if (file) void importLocalScoreFile(file);
 });
 
-setupZoom({
+const zoomControl = setupZoom({
 	root: editorMain,
 	panes: [{ scroller: canvas, pageSelector: '.page-sheet' }],
 	outBtn: document.getElementById('zoom-out-btn') as HTMLButtonElement,

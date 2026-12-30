@@ -1,6 +1,24 @@
-const MIN_ZOOM = 0.25;
-const MAX_ZOOM = 4;
-const ZOOM_STEPS = [0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2, 3, 4];
+/** 樂譜縮放的下限與上限（20%～400%）。 */
+export const MIN_ZOOM = 0.2;
+export const MAX_ZOOM = 4;
+const ZOOM_STEPS = [0.2, 0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2, 3, 4];
+
+/** 把倍率限制在 MIN_ZOOM～MAX_ZOOM 之間。 */
+export function clampZoom(zoom: number): number {
+	return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+}
+
+/**
+ * 雙指捏合後的倍率：依兩指距離相對開始時的比例縮放，並限制在上下限內。
+ *
+ * @param startZoom 開始捏合時的倍率
+ * @param startDist 開始捏合時兩指的距離（像素，需大於 0）
+ * @param dist 目前兩指的距離（像素）
+ */
+export function pinchZoom(startZoom: number, startDist: number, dist: number): number {
+	if (startDist <= 0) return clampZoom(startZoom);
+	return clampZoom(startZoom * (dist / startDist));
+}
 
 /** 按放大／縮小鈕時的下一個倍率；`direction` 為 1 放大、-1 縮小。 */
 export function nextZoomStep(zoom: number, direction: 1 | -1): number {
@@ -14,7 +32,7 @@ export function nextZoomStep(zoom: number, direction: 1 | -1): number {
 /** `Ctrl`＋滾輪後的倍率：滾輪一格約 10%，觸控板的小位移則平滑縮放。 */
 export function wheelZoom(zoom: number, deltaY: number): number {
 	const delta = Math.max(-100, Math.min(100, deltaY));
-	return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * Math.exp(-delta * 0.001)));
+	return clampZoom(zoom * Math.exp(-delta * 0.001));
 }
 
 /** 找出最接近指定畫面座標的頁面，作為縮放時固定不動的基準。 */
@@ -37,6 +55,7 @@ function nearestPage(pages: Element[], x: number, y: number): Element | null {
  *
  * @param root 樂譜區，縮放倍率寫在其 CSS 變數 `--score-zoom`
  * @param panes 各自捲動的檢視區與其中頁面的選擇器
+ * @returns `zoomAt` 以指定畫面座標為固定點套用倍率（雙指捏合用），`getZoom` 讀取目前倍率
  */
 export function setupZoom(params: {
 	root: HTMLElement;
@@ -44,7 +63,7 @@ export function setupZoom(params: {
 	outBtn: HTMLButtonElement;
 	resetBtn: HTMLButtonElement;
 	inBtn: HTMLButtonElement;
-}): void {
+}): { zoomAt: (next: number, pointer: { x: number; y: number }) => void; getZoom: () => number } {
 	const { root, panes, outBtn, resetBtn, inBtn } = params;
 	let zoom = 1;
 
@@ -92,4 +111,8 @@ export function setupZoom(params: {
 		},
 		{ passive: false },
 	);
+	return {
+		zoomAt: (next, pointer) => applyZoom(clampZoom(next), pointer),
+		getZoom: () => zoom,
+	};
 }
