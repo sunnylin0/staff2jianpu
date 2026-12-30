@@ -103,6 +103,12 @@ import {
 } from './lyric-rows';
 import { setupZoom } from './zoom';
 import { isSameSelection, nearestWithin, shouldStartDrag, TOUCH_HIT_RADIUS_PX } from './touch-input';
+import {
+	createLongPress,
+	LONG_PRESS_CLICK_GUARD_MS,
+	LONG_PRESS_MS,
+	LONG_PRESS_TOLERANCE_PX,
+} from './long-press';
 import { sideMenuTargetFor } from './side-menu';
 import { setupServiceWorker } from './pwa-register';
 
@@ -2294,6 +2300,12 @@ canvas.addEventListener('pointerdown', (e) => {
 	const hit = decodeSelectionFromElement(selectableEl, st.activePartIdx);
 	const svgEl = selectableEl instanceof SVGElement ? selectableEl.ownerSVGElement : null;
 	if (!hit || !svgEl) return;
+	// 觸控長按開啟選單；移動超過容忍值即取消，讓位給拖曳與捲動
+	// 只有第一根手指觸發長按，避免第二指按下重設計時
+	if (e.pointerType === 'touch' && e.isPrimary) {
+		longPressFired = false;
+		longPress.start(e.clientX, e.clientY, () => openLongPressMenu(e));
+	}
 	// 觸控只有在元素已選取時才拖曳，否則讓瀏覽器捲動譜面（先點選、再拖曳）
 	const isSelected = st.measureSelection === null && isSameSelection(hit, st.selection);
 	if (!shouldStartDrag(e.pointerType, isSelected)) return;
@@ -2381,15 +2393,24 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerleave', () => syncMeasureHint(null));
 
 window.addEventListener('pointermove', (e) => {
+	// 只追蹤第一根手指；第二指的移動不影響長按
+	if (e.isPrimary) longPress.move(e.clientX, e.clientY);
 	workspace.moveDrag(e.clientX, e.clientY);
 });
 
-window.addEventListener('pointercancel', () => {
+window.addEventListener('pointercancel', (e) => {
+	if (e.isPrimary) longPress.cancel();
 	workspace.cancelDrag();
 	canvas.style.touchAction = '';
 });
 
 window.addEventListener('pointerup', (e) => {
+	if (e.isPrimary) {
+		longPress.cancel();
+		// 長按放開後瀏覽器會補送 click，在防護時間內忽略
+		if (longPressFired) longPressClickGuardUntil = performance.now() + LONG_PRESS_CLICK_GUARD_MS;
+		longPressFired = false;
+	}
 	workspace.endDrag(e.clientX, e.clientY);
 	canvas.style.touchAction = '';
 });
@@ -2401,6 +2422,7 @@ canvas.addEventListener('dblclick', (e) => {
 });
 
 canvas.addEventListener('click', (e) => {
+	if (isLongPressClickSuppressed()) return;
 	const st = snap();
 	if (!st.project) return;
 	const target = e.target as Element | null;
@@ -2466,11 +2488,16 @@ function nearestSelectableEl(clientX: number, clientY: number): Element | null {
 	return idx >= 0 ? (els[idx] ?? null) : null;
 }
 
-canvas.addEventListener('contextmenu', (e) => {
+/**
+ * 在譜面上以右鍵的方式開啟選單（右鍵與觸控長按共用）。
+ *
+ * @returns 是否成功開啟；沒有專案或沒有可用的目標時為 `false`
+ */
+function openCanvasMenu(e: MouseEvent): boolean {
 	const st = snap();
 	if (!st.project) {
 		workspace.closeContextMenu();
-		return;
+		return false;
 	}
 	const target = e.target as Element | null;
 	const partIdx = resolvePartIndex(target, st.activePartIdx);
@@ -2483,14 +2510,46 @@ canvas.addEventListener('contextmenu', (e) => {
 	contextClientY = e.clientY;
 	// 右鍵一律以浮動選單顯示（即使側欄展開）
 	floatingMenuRequested = true;
-	const opened = workspace.openContextMenu({
-		partIdx: group || !measure ? partIdx : measure.box.partIdx,
-		measureNo,
-		hit,
-		measure,
-	});
-	if (opened) e.preventDefault();
+	return Boolean(
+		workspace.openContextMenu({
+			partIdx: group || !measure ? partIdx : measure.box.partIdx,
+			measureNo,
+			hit,
+			measure,
+		}),
+	);
+}
+
+canvas.addEventListener('contextmenu', (e) => {
+	if (openCanvasMenu(e)) e.preventDefault();
 });
+
+/** 觸控長按（票 12）：與右鍵相同的選單；移動超過容忍值即取消，讓位給拖曳與捲動。 */
+const longPress = createLongPress({
+	tolerancePx: LONG_PRESS_TOLERANCE_PX,
+	setTimer: (fn) => window.setTimeout(fn, LONG_PRESS_MS),
+	clearTimer: (id) => window.clearTimeout(id),
+});
+
+/** 本次按壓是否已觸發長按；放開時據此設定 click 防護。 */
+let longPressFired = false;
+/** 在此時間點之前的 click 都是長按放開後補送的，忽略之。 */
+let longPressClickGuardUntil = 0;
+
+function isLongPressClickSuppressed(): boolean {
+	return performance.now() < longPressClickGuardUntil;
+}
+
+/**
+ * 長按時間到：取消按住期間可能已開始的拖曳預覽（容忍值內尚未改動內容），再開啟與右鍵相同的選單。
+ *
+ * @param e 按下時的指標事件，用來判斷目標與座標
+ */
+function openLongPressMenu(e: PointerEvent): void {
+	longPressFired = true;
+	workspace.cancelDrag();
+	openCanvasMenu(e);
+}
 
 /** 右鍵選單與右側功能選單共用的點擊處理：執行按下的動作，數量輸入框的值夾在允許範圍內。 */
 function handleContextMenuClick(e: MouseEvent, root: HTMLElement): void {
@@ -2559,6 +2618,7 @@ function syncSideMenu(st: WorkspaceSnapshot): void {
 }
 
 document.addEventListener('click', (e) => {
+	if (isLongPressClickSuppressed()) return;
 	if (!contextMenu.hidden && !contextMenu.contains(e.target as Node)) {
 		workspace.closeContextMenu();
 	}
