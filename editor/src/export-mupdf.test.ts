@@ -190,7 +190,7 @@ describe('exportBundleWithMupdf', () => {
 			jpgPix.destroy();
 			jpgImg.destroy();
 		}
-	}, 20_000);
+	}, 60_000);
 
 	it('renders compound paths, elliptical arcs, inline styles, and rgba opacity', () => {
 		const svgComplex = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">

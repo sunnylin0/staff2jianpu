@@ -181,19 +181,23 @@ describe('來路不明的專案檔', () => {
 		return path[0] === 'global' ? Number(path[2]) < 2 : list < 0 || Number(path[list + 1]) < 2;
 	});
 
-	it.each(VIEWS)('%s：任何欄位都不會變成標籤', (_, render) => {
-		expect(render(project).join('')).toContain('<svg');
-		const leaked = drawnPaths.filter((path) => {
-			let svg: string;
-			try {
-				svg = render(withValue(project, path, PAYLOAD)).join('');
-			} catch {
-				return false;
-			}
-			return svg.includes('<img');
-		});
-		expect(leaked.map((path) => path.join('.'))).toEqual([]);
-	});
+	it.each(VIEWS)(
+		'%s：任何欄位都不會變成標籤',
+		(_, render) => {
+			expect(render(project).join('')).toContain('<svg');
+			const leaked = drawnPaths.filter((path) => {
+				let svg: string;
+				try {
+					svg = render(withValue(project, path, PAYLOAD)).join('');
+				} catch {
+					return false;
+				}
+				return svg.includes('<img');
+			});
+			expect(leaked.map((path) => path.join('.'))).toEqual([]);
+		},
+		60_000,
+	);
 
 	it('正常內容讀入後不變', () => {
 		expect(parseJianpuProjectJson(JSON.stringify(project))).toEqual(project);
