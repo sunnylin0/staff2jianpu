@@ -300,19 +300,19 @@ button:hover {
 	display: none;
 }
 
-.panel-page[data-page="layout"] {
+.panel-page[data-page='layout'] {
 	order: 1;
 }
 
-.panel-page[data-page="element"] {
+.panel-page[data-page='element'] {
 	order: 2;
 }
 
-.panel-page[data-page="parts"] {
+.panel-page[data-page='parts'] {
 	order: 3;
 }
 
-.panel-page[data-page="export"] {
+.panel-page[data-page='export'] {
 	order: 4;
 }
 
@@ -443,14 +443,16 @@ button:hover {
 	min-width: 28px;
 }
 
-.context-menu input.ctx-count {
+.context-menu input.ctx-count,
+.side-menu input.ctx-count {
 	width: 3.6em;
 	margin-left: 2px;
 	padding: 1px 3px;
 	font-size: 12px;
 }
 
-.context-menu button.ctx-mini {
+.context-menu button.ctx-mini,
+.side-menu button.ctx-mini {
 	text-align: center;
 	padding: 2px 6px;
 	font-size: 11px;
@@ -458,7 +460,8 @@ button:hover {
 	background: #f6f8fa;
 }
 
-.context-menu button.ctx-mini:hover:not(:disabled) {
+.context-menu button.ctx-mini:hover:not(:disabled),
+.side-menu button.ctx-mini:hover:not(:disabled) {
 	background: #eaeef2;
 }
 
@@ -474,7 +477,8 @@ button:hover {
 	border-bottom: 1px solid #e6ebf1;
 }
 
-.context-menu button {
+.context-menu button,
+.side-menu button {
 	text-align: left;
 	border: none;
 	border-radius: 4px;
@@ -796,4 +800,54 @@ button:hover {
 .key-picker button.is-selected {
 	font-weight: 700;
 	background: #dbeafe;
+}
+
+/* 觸控版面（指標為手指時自動套用）：按鈕與點選區放大 */
+html.touch-input button,
+html.touch-input select,
+html.touch-input input[type='number'],
+html.touch-input input[type='text'] {
+	min-height: 40px;
+}
+
+html.touch-input .toolbar {
+	gap: 6px;
+}
+
+html.touch-input .context-menu button,
+html.touch-input .side-menu button {
+	min-height: 40px;
+}
+
+/* 右側功能選單：預設收起，展開時位於譜面右側；按鈕與列樣式沿用 .context-menu */
+.side-menu {
+	width: 240px;
+	flex-shrink: 0;
+	background: #ffffff;
+	border-left: 1px solid #d0d7de;
+	overflow-y: auto;
+	padding: 6px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.side-menu[hidden] {
+	display: none;
+}
+
+.side-menu-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.side-menu-entries {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+#side-menu-btn.is-active {
+	background: #dce8fa;
 }

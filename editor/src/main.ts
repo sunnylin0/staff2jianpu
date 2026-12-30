@@ -102,6 +102,8 @@ import {
 	setLyricRowVisibleCommand,
 } from './lyric-rows';
 import { setupZoom } from './zoom';
+import { isSameSelection, nearestWithin, shouldStartDrag, TOUCH_HIT_RADIUS_PX } from './touch-input';
+import { sideMenuTargetFor } from './side-menu';
 
 const backendProjectControls = document.getElementById('backend-project-controls') as HTMLElement;
 const projectSelect = document.getElementById('project-select') as HTMLSelectElement;
@@ -212,6 +214,11 @@ const deleteTemplateBtn = document.getElementById('delete-template-btn') as HTML
 const contextMenu = document.getElementById('measure-context-menu') as HTMLElement;
 const ctxMeasureTitle = document.getElementById('ctx-measure-title') as HTMLElement;
 const ctxEntries = document.getElementById('ctx-entries') as HTMLElement;
+const sideMenuBtn = document.getElementById('side-menu-btn') as HTMLButtonElement;
+const sideMenu = document.getElementById('side-menu') as HTMLElement;
+const sideMenuCloseBtn = document.getElementById('side-menu-close-btn') as HTMLButtonElement;
+const sideMenuTitle = document.getElementById('side-menu-title') as HTMLElement;
+const sideMenuEntries = document.getElementById('side-menu-entries') as HTMLElement;
 const inlineEditBox = document.getElementById('inline-edit-box') as HTMLElement;
 const inlineEditLabel = document.getElementById('inline-edit-label') as HTMLElement;
 const inlineEditInput = document.getElementById('inline-edit-input') as HTMLInputElement;
@@ -231,6 +238,24 @@ const keySegmentsEl = document.getElementById('key-segments') as HTMLElement;
 let loadSeq = 0;
 let contextClientX = 0;
 let contextClientY = 0;
+/** 右側功能選單是否展開；展開時右鍵選單仍可用，但預設改由側欄顯示。 */
+let sideMenuOpen = false;
+/** 側欄目前的選單是依哪個選取建立的，選取改變時需重建。 */
+let sideMenuKey = '';
+/** 使用者以右鍵開啟的浮動選單；側欄展開時只有右鍵才顯示浮動選單。 */
+let floatingMenuRequested = false;
+/** 最近一次指標按下的裝置類型，用來判斷點選是否來自觸控。 */
+let lastPointerType = 'mouse';
+
+/** 觸控版面：依指標裝置（coarse＝手指）自動放大點選區與按鈕，不需手動切換。 */
+const coarsePointerQuery =
+	typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
+function syncTouchLayout(): void {
+	document.documentElement.classList.toggle('touch-input', coarsePointerQuery?.matches === true);
+}
+syncTouchLayout();
+coarsePointerQuery?.addEventListener('change', syncTouchLayout);
+
 const scorePlayer = new ScorePlayer();
 let activeDragEls: Element[] = [];
 let activePlayingJianpuEls: Element[] = [];
@@ -2026,6 +2051,12 @@ function syncContextMenuDom(st: WorkspaceSnapshot): void {
 	const menu = st.contextMenu;
 	if (!menu) {
 		contextMenu.hidden = true;
+		floatingMenuRequested = false;
+		return;
+	}
+	// 側欄展開時，選單內容改由側欄顯示；只有右鍵開啟的才顯示浮動選單
+	if (sideMenuOpen && !floatingMenuRequested) {
+		contextMenu.hidden = true;
 		return;
 	}
 	ctxMeasureTitle.textContent = menu.title;
@@ -2122,6 +2153,9 @@ workspace.subscribe((st, changed) => {
 	}
 	if (changed.has('contextMenu')) {
 		syncContextMenuDom(st);
+	}
+	if (sideMenuOpen && (changed.has('contextMenu') || changed.has('selection') || changed.has('project'))) {
+		syncSideMenu(st);
 	}
 	if (changed.has('playback')) {
 		syncPlaybackDom(st);
@@ -2232,6 +2266,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 canvas.addEventListener('pointerdown', (e) => {
+	lastPointerType = e.pointerType;
 	const st = snap();
 	if (e.button !== 0 || !st.project || st.insertTextMode) return;
 	const target = e.target as Element | null;
@@ -2240,6 +2275,11 @@ canvas.addEventListener('pointerdown', (e) => {
 	const hit = decodeSelectionFromElement(selectableEl, st.activePartIdx);
 	const svgEl = selectableEl instanceof SVGElement ? selectableEl.ownerSVGElement : null;
 	if (!hit || !svgEl) return;
+	// 觸控只有在元素已選取時才拖曳，否則讓瀏覽器捲動譜面（先點選、再拖曳）
+	const isSelected = st.measureSelection === null && isSameSelection(hit, st.selection);
+	if (!shouldStartDrag(e.pointerType, isSelected)) return;
+	// 觸控拖曳時禁止瀏覽器接管為捲動，放開後在 pointerup 還原
+	if (e.pointerType === 'touch') canvas.style.touchAction = 'none';
 	const metrics = getSvgMetrics(svgEl);
 
 	if (hit.kind === 'barline') {
@@ -2327,10 +2367,12 @@ window.addEventListener('pointermove', (e) => {
 
 window.addEventListener('pointercancel', () => {
 	workspace.cancelDrag();
+	canvas.style.touchAction = '';
 });
 
 window.addEventListener('pointerup', (e) => {
 	workspace.endDrag(e.clientX, e.clientY);
+	canvas.style.touchAction = '';
 });
 
 canvas.addEventListener('dblclick', (e) => {
@@ -2387,10 +2429,23 @@ canvas.addEventListener('click', (e) => {
 		});
 		return;
 	}
-	const selectableEl = target?.closest('.selectable');
-	const hit = decodeSelectionFromElement(selectableEl ?? null, st.activePartIdx);
+	let selectableEl = target?.closest('.selectable') ?? null;
+	// 觸控點選：手指不夠精準，點到音符附近（半徑內）也視為點選最近的元素
+	if (!selectableEl && lastPointerType === 'touch') selectableEl = nearestSelectableEl(e.clientX, e.clientY);
+	const hit = decodeSelectionFromElement(selectableEl, st.activePartIdx);
 	workspace.click(hit, { shift: e.shiftKey, measure: measureHitAt(e) });
 });
+
+/** 找出觸控點附近（`TOUCH_HIT_RADIUS_PX` 內）最近的可選元素；找不到時回傳 `null`。 */
+function nearestSelectableEl(clientX: number, clientY: number): Element | null {
+	const els = Array.from(canvas.querySelectorAll('.selectable'));
+	const centers = els.map((el) => {
+		const r = el.getBoundingClientRect();
+		return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+	});
+	const idx = nearestWithin(centers, clientX, clientY, TOUCH_HIT_RADIUS_PX);
+	return idx >= 0 ? (els[idx] ?? null) : null;
+}
 
 canvas.addEventListener('contextmenu', (e) => {
 	const st = snap();
@@ -2407,6 +2462,8 @@ canvas.addEventListener('contextmenu', (e) => {
 	const measureNo = group ? parseFiniteIntAttr(group, 'data-measure-no') : (measure?.box.firstNo ?? null);
 	contextClientX = e.clientX;
 	contextClientY = e.clientY;
+	// 右鍵一律以浮動選單顯示（即使側欄展開）
+	floatingMenuRequested = true;
 	const opened = workspace.openContextMenu({
 		partIdx: group || !measure ? partIdx : measure.box.partIdx,
 		measureNo,
@@ -2416,7 +2473,8 @@ canvas.addEventListener('contextmenu', (e) => {
 	if (opened) e.preventDefault();
 });
 
-contextMenu.addEventListener('click', (e) => {
+/** 右鍵選單與右側功能選單共用的點擊處理：執行按下的動作，數量輸入框的值夾在允許範圍內。 */
+function handleContextMenuClick(e: MouseEvent, root: HTMLElement): void {
 	const id = (e.target as Element | null)?.closest('button')?.dataset['ctxItem'];
 	const items = snap().contextMenu?.entries.flatMap((entry) => {
 		if (entry.kind === 'separator') return [];
@@ -2430,10 +2488,55 @@ contextMenu.addEventListener('click', (e) => {
 	}
 	// 數量輸入框的值夾在允許範圍內；不合法時使用預設值
 	const { defaultValue, min, max } = item.countInput;
-	const input = contextMenu.querySelector<HTMLInputElement>(`input[data-ctx-count="${id}"]`);
+	const input = root.querySelector<HTMLInputElement>(`input[data-ctx-count="${id}"]`);
 	const count = Math.trunc(clampFinite(Number(input?.value), min, max, defaultValue));
 	if (item.action.type === 'measureOp') workspace.executeContextAction({ ...item.action, count });
-});
+}
+
+contextMenu.addEventListener('click', (e) => handleContextMenuClick(e, contextMenu));
+sideMenuEntries.addEventListener('click', (e) => handleContextMenuClick(e, sideMenuEntries));
+
+/** 展開或收起右側功能選單；收起時一併關閉由它開啟的選單。 */
+function setSideMenuOpen(open: boolean): void {
+	sideMenuOpen = open;
+	sideMenu.hidden = !open;
+	sideMenuBtn.setAttribute('aria-expanded', String(open));
+	sideMenuBtn.classList.toggle('is-active', open);
+	if (open) {
+		syncSideMenu(snap());
+		return;
+	}
+	sideMenuKey = '';
+	workspace.closeContextMenu();
+}
+
+sideMenuBtn.addEventListener('click', () => setSideMenuOpen(!sideMenuOpen));
+sideMenuCloseBtn.addEventListener('click', () => setSideMenuOpen(false));
+
+/**
+ * 依目前選取同步右側功能選單：選取改變時重建選單，沒有選取時提示。
+ * 選單內容與右鍵選單相同，執行的動作也相同。
+ */
+function syncSideMenu(st: WorkspaceSnapshot): void {
+	if (!sideMenuOpen) return;
+	const target = sideMenuTargetFor(st.selection);
+	if (!target) {
+		if (st.contextMenu) workspace.closeContextMenu();
+		sideMenuKey = '';
+		sideMenuTitle.textContent = '請先選取音符或元素';
+		sideMenuEntries.replaceChildren();
+		return;
+	}
+	const key = JSON.stringify(st.selection);
+	if (st.contextMenu === null || key !== sideMenuKey) {
+		sideMenuKey = key;
+		// 開啟選單會再次觸發同步，此時選單已建立，之後不會重複
+		workspace.openContextMenu(target);
+		return;
+	}
+	sideMenuTitle.textContent = st.contextMenu.title;
+	sideMenuEntries.replaceChildren(...st.contextMenu.entries.map(createContextMenuEntry));
+}
 
 document.addEventListener('click', (e) => {
 	if (!contextMenu.hidden && !contextMenu.contains(e.target as Node)) {

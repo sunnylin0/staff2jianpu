@@ -58,6 +58,7 @@
         <input id="play-start-measure" class="small-num-input" type="number" min="1" value="1" />
       </label>
       <button id="toggle-panel-btn" type="button">樣式／版面</button>
+      <button id="side-menu-btn" type="button" aria-expanded="false" aria-controls="side-menu" title="展開或收起右側功能選單（取代右鍵）">功能選單</button>
       <button id="toggle-toolbar-btn" type="button" class="toolbar-toggle" title="隱藏或顯示工具列（小螢幕可收起以留出空間）" aria-expanded="true">收起工具列</button>
       <span id="meta-badge" class="badge"></span>
     </header>
@@ -335,6 +336,14 @@
 
         </div>
         </div>
+      </aside>
+      <aside id="side-menu" class="side-menu" aria-label="功能選單" hidden>
+        <div class="side-menu-head">
+          <strong>功能選單</strong>
+          <button id="side-menu-close-btn" type="button" aria-label="收起功能選單">×</button>
+        </div>
+        <div id="side-menu-title" class="ctx-title">請先選取音符或元素</div>
+        <div id="side-menu-entries" class="side-menu-entries"></div>
       </aside>
     </div>
     <div id="key-picker" class="context-menu key-picker" hidden></div>
