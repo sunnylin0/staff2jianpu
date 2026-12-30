@@ -2346,6 +2346,11 @@ canvas.addEventListener('pointerdown', (e) => {
 	}
 	// 觸控只有在元素已選取時才拖曳，否則讓瀏覽器捲動譜面（先點選、再拖曳）
 	const isSelected = st.measureSelection === null && isSameSelection(hit, st.selection);
+	// 觸控已選取的元素（含不可拖曳的音符）一律阻止捲動，避免手指滑動時譜面跟著動
+	if (e.pointerType === 'touch' && isSelected) {
+		touchDragging = true;
+		canvas.style.touchAction = 'none';
+	}
 	if (!shouldStartDrag(e.pointerType, isSelected)) return;
 	// 觸控拖曳時禁止瀏覽器接管為捲動，放開後在 pointerup 還原
 	if (e.pointerType === 'touch') canvas.style.touchAction = 'none';
