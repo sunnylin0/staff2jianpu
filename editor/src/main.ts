@@ -2492,9 +2492,9 @@ canvas.addEventListener(
 	},
 	{ passive: false },
 );
-// Safari 的頁面縮放手勢也阻止，讓捏合只縮放樂譜
-canvas.addEventListener('gesturestart', (e) => e.preventDefault());
-canvas.addEventListener('gesturechange', (e) => e.preventDefault());
+// Safari 的頁面縮放手勢也阻止（整頁範圍），捏合只在樂譜區由指標事件縮放
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('gesturechange', (e) => e.preventDefault());
 
 canvas.addEventListener('dblclick', (e) => {
 	const selectableEl = (e.target as Element | null)?.closest('.selectable');
