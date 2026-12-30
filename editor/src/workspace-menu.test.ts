@@ -86,3 +86,47 @@ describe('右鍵選單的升降音（票 04）', () => {
 		expect(part.jianpuKey.find((s) => s.from === 2)).toEqual({ from: 2, mode: 'fixed', key: 1 });
 	});
 });
+
+describe('側欄的刪除與編輯歌詞（票 11）', () => {
+	async function sideOnNote(abc = 'X:1\nM:4/4\nL:1/4\nK:C\nCDEF | GABc |]\n') {
+		const ws = createWorkspace();
+		ws.loadProject(await abcToProject(abc));
+		const hit = { kind: 'pitch', partIdx: 0, measureNo: 1, voiceIdx: 0, eventIdx: 1, pitchIdx: 0 } as const;
+		ws.setSelection(hit);
+		return { ws, menu: ws.openContextMenu({ partIdx: 0, measureNo: 1, hit })! };
+	}
+
+	it('選取音符後「刪除」可用，執行結果與 Delete 鍵相同', async () => {
+		const byKey = await sideOnNote();
+		const byMenu = await sideOnNote();
+		expect(itemOf(byMenu.menu, 'deleteSelection').enabled).toBe(true);
+
+		byKey.ws.pressKey('Delete');
+		byMenu.ws.executeContextAction({ type: 'deleteSelection' });
+		expect(JSON.stringify(byMenu.ws.getSnapshot().project)).toBe(
+			JSON.stringify(byKey.ws.getSnapshot().project),
+		);
+		expect(JSON.stringify(byMenu.ws.getSnapshot().project)).not.toBe(
+			JSON.stringify((await sideOnNote()).ws.getSnapshot().project),
+		);
+	});
+
+	it('沒有選取時「刪除」停用', async () => {
+		const ws = createWorkspace();
+		ws.loadProject(await abcToProject('X:1\nM:4/4\nL:1/4\nK:C\nCDEF | GABc |]\n'));
+		ws.setSelection(null);
+		const menu = ws.openContextMenu({ partIdx: 0, measureNo: 2 })!;
+		expect(itemOf(menu, 'deleteSelection').enabled).toBe(false);
+	});
+
+	it('選取可唱的音符後「編輯歌詞」可用，執行結果與 L 鍵相同', async () => {
+		const byKey = await sideOnNote('X:1\nM:4/4\nL:1/4\nK:C\nCDEF | GABc |]\nw: do re mi fa re mi fa so\n');
+		const byMenu = await sideOnNote('X:1\nM:4/4\nL:1/4\nK:C\nCDEF | GABc |]\nw: do re mi fa re mi fa so\n');
+		expect(itemOf(byMenu.menu, 'openLyric').enabled).toBe(true);
+
+		byKey.ws.pressKey('l');
+		byMenu.ws.executeContextAction({ type: 'openLyric' });
+		expect(byMenu.ws.getSnapshot().inlineEdit).not.toBeNull();
+		expect(byMenu.ws.getSnapshot().inlineEdit).toEqual(byKey.ws.getSnapshot().inlineEdit);
+	});
+});

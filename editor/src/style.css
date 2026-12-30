@@ -836,6 +836,23 @@ html.touch-input .side-menu button {
 	display: none;
 }
 
+/* 直向：右側選單改為覆蓋在譜面上的抽屜，不壓縮譜面寬度（票 13） */
+@media (orientation: portrait) {
+	.workspace {
+		position: relative;
+	}
+
+	.side-menu {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 50;
+		width: min(280px, 80vw);
+		box-shadow: -4px 0 12px rgba(0, 0, 0, 0.18);
+	}
+}
+
 .side-menu-head {
 	display: flex;
 	align-items: center;
