@@ -60,6 +60,8 @@ export default defineConfig({
 		chunkSizeWarningLimit: 550,
 	},
   server: {
+    // 讓區網裝置（例如平板）可以連到開發伺服器
+    host: true,
     proxy: {
       '/api': 'http://127.0.0.1:8765',
     },
