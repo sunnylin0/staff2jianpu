@@ -4,8 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>簡譜編輯器 — staff2jianpu</title>
+    <meta name="theme-color" content="#1f4e79" />
+    <!-- iPad Safari 加入主畫面用：iOS 不讀 manifest 的圖示，需另外指定 -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="簡譜" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   </head>
   <body>
+    <div id="update-banner" class="update-banner" role="status" hidden>
+      <span>有新版本可用。</span>
+      <button id="update-apply-btn" type="button">重新整理以更新</button>
+      <button id="update-dismiss-btn" type="button" aria-label="稍後再說">稍後</button>
+    </div>
     <header class="toolbar">
       <strong class="brand">簡譜編輯器</strong>
       <span id="backend-project-controls" class="backend-controls">
@@ -16,6 +28,9 @@
         <input id="path-input" class="path-input" type="text" placeholder="或輸入 .json 路徑" />
         <button id="open-path-btn" type="button">開啟</button>
         <button id="reload-btn" type="button">重新整理</button>
+        <button id="new-project-btn" type="button" hidden>新增專案</button>
+        <button id="rename-project-btn" type="button" hidden>重新命名</button>
+        <button id="delete-project-btn" type="button" hidden>刪除專案</button>
       </span>
       <select id="sample-select" title="開啟內建範例">
         <option value="">範例</option>
@@ -23,6 +38,7 @@
       <button id="import-enc-btn" type="button" title="支援 .enc / .pdf / .svg / .zip / .json / .musicxml / .mxl / .abc / .mid">開啟樂譜／專案</button>
       <input id="enc-file-input" type="file" accept=".enc,.pdf,.svg,.zip,.json,.abc,.musicxml,.xml,.mxl,.mid,.midi" hidden />
       <button id="save-project-btn" type="button">儲存專案</button>
+      <button id="export-json-btn" type="button" title="下載目前專案的 .jianpu.json 備份檔">匯出 .json</button>
       <button id="undo-btn" type="button" disabled title="復原 (Ctrl+Z)">復原</button>
       <button id="redo-btn" type="button" disabled title="重做 (Ctrl+Y)">重做</button>
       <button id="insert-text-btn" type="button" title="點擊譜面插入小節或頁面文字">插入文字</button>
@@ -54,6 +70,7 @@
         <input id="play-start-measure" class="small-num-input" type="number" min="1" value="1" />
       </label>
       <button id="toggle-panel-btn" type="button">樣式／版面</button>
+      <button id="side-menu-btn" type="button" aria-expanded="false" aria-controls="side-menu" title="展開或收起右側功能選單（取代右鍵）">功能選單</button>
       <button id="toggle-toolbar-btn" type="button" class="toolbar-toggle" title="隱藏或顯示工具列（小螢幕可收起以留出空間）" aria-expanded="true">收起工具列</button>
       <span id="meta-badge" class="badge"></span>
     </header>
@@ -331,6 +348,14 @@
 
         </div>
         </div>
+      </aside>
+      <aside id="side-menu" class="side-menu" aria-label="功能選單" hidden>
+        <div class="side-menu-head">
+          <strong>功能選單</strong>
+          <button id="side-menu-close-btn" type="button" aria-label="收起功能選單">×</button>
+        </div>
+        <div id="side-menu-title" class="ctx-title">請先選取音符或元素</div>
+        <div id="side-menu-entries" class="side-menu-entries"></div>
       </aside>
     </div>
     <div id="key-picker" class="context-menu key-picker" hidden></div>
