@@ -4,7 +4,7 @@
 
 **Blocked by:** 03, 04, 05, 07, 12, 13, 14
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] 端到端測試涵蓋建立、編輯、儲存、草稿復原、匯出
 - [ ] iPad Safari 實機通過安裝、離線開啟、草稿提示與直橫向操作

@@ -4,7 +4,7 @@
 
 **Blocked by:** 09, 10
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] 長按元素後開啟與右鍵相同的選單（瀏覽器模擬觸控實測通過）
 - [ ] 長按時間門檻與移動容忍值依實機測試調整（目前為 500ms／10px，待平板實機調整）

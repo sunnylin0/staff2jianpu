@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 無後台時自動使用 IndexedDB 作為儲存實作
 - [x] 可建立多個專案並在清單中切換

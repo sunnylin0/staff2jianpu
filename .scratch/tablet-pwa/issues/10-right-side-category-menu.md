@@ -4,7 +4,7 @@
 
 **Blocked by:** 08
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 選單預設收起，點按鈕可展開與收起
 - [x] 選單列出原右鍵的分類功能（小節、元素、樂句等）

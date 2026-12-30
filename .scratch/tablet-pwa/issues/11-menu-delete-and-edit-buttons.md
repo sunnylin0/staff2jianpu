@@ -4,7 +4,7 @@
 
 **Blocked by:** 10
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] 選取音符後按「刪除」，效果與 Delete 鍵相同
 - [x] 選取可唱的音符後按「編輯歌詞」，效果與 L 鍵相同

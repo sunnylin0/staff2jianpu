@@ -4,7 +4,7 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] 合併到主分支後自動部署到 GitHub Pages
 - [ ] 部署後的網址可在 iPad Safari 開啟並安裝

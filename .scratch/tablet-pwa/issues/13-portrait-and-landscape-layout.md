@@ -4,7 +4,7 @@
 
 **Blocked by:** 10
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] 直向時工具列與右側選單可正常開合（瀏覽器實測通過；待平板實機確認）
 - [ ] 直向時譜面可顯示與捲動（瀏覽器實測通過；待平板實機確認）
