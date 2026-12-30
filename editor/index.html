@@ -4,8 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>簡譜編輯器 — staff2jianpu</title>
+    <meta name="theme-color" content="#1f4e79" />
+    <!-- iPad Safari 加入主畫面用：iOS 不讀 manifest 的圖示，需另外指定 -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="簡譜" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   </head>
   <body>
+    <div id="update-banner" class="update-banner" role="status" hidden>
+      <span>有新版本可用。</span>
+      <button id="update-apply-btn" type="button">重新整理以更新</button>
+      <button id="update-dismiss-btn" type="button" aria-label="稍後再說">稍後</button>
+    </div>
     <header class="toolbar">
       <strong class="brand">簡譜編輯器</strong>
       <span id="backend-project-controls" class="backend-controls">

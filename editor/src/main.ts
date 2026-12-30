@@ -104,6 +104,7 @@ import {
 import { setupZoom } from './zoom';
 import { isSameSelection, nearestWithin, shouldStartDrag, TOUCH_HIT_RADIUS_PX } from './touch-input';
 import { sideMenuTargetFor } from './side-menu';
+import { setupServiceWorker } from './pwa-register';
 
 const backendProjectControls = document.getElementById('backend-project-controls') as HTMLElement;
 const projectSelect = document.getElementById('project-select') as HTMLSelectElement;
@@ -255,6 +256,13 @@ function syncTouchLayout(): void {
 }
 syncTouchLayout();
 coarsePointerQuery?.addEventListener('change', syncTouchLayout);
+
+// PWA：註冊 Service Worker（離線快取），新版本以橫幅提示
+setupServiceWorker(
+	document.getElementById('update-banner') as HTMLElement,
+	document.getElementById('update-apply-btn') as HTMLButtonElement,
+	document.getElementById('update-dismiss-btn') as HTMLButtonElement,
+);
 
 const scorePlayer = new ScorePlayer();
 let activeDragEls: Element[] = [];

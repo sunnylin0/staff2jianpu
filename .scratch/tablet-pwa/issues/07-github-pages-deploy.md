@@ -8,4 +8,4 @@
 
 - [ ] 合併到主分支後自動部署到 GitHub Pages
 - [ ] 部署後的網址可在 iPad Safari 開啟並安裝
-- [ ] 部署版在無 `server.py` 時自動使用平板版儲存
+- [x] 部署版在無 `server.py` 時自動使用平板版儲存

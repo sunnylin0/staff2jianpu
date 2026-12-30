@@ -35,6 +35,14 @@ jobs:
           test -f dist/index.html
           test -f dist/.nojekyll
           test -f dist/fonts/Iansui-Regular.ttf
+          # PWA：離線所需的 Service Worker、manifest、圖示與 MuPDF WASM
+          test -f dist/sw.js
+          test -f dist/manifest.webmanifest
+          test -f dist/icons/icon-192.png
+          test -f dist/icons/icon-512.png
+          test -f dist/icons/icon-maskable-512.png
+          test -f dist/icons/apple-touch-icon.png
+          ls dist/assets/*.wasm > /dev/null
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
