@@ -2007,6 +2007,17 @@ function syncInlineEditDom(st: WorkspaceSnapshot): void {
 	if (edit.kind === 'lyric') inlineEditInput.setSelectionRange(0, 0);
 }
 
+/** 沒有選取時側欄顯示的停用按鈕：與選單項目的動作相同，只是固定停用（票 11）。 */
+const IDLE_SIDE_MENU_ITEMS: ContextMenuItem[] = [
+	{
+		id: 'deleteSelection',
+		label: '刪除選取元素 (Delete)',
+		enabled: false,
+		action: { type: 'deleteSelection' },
+	},
+	{ id: 'openLyric', label: '編輯歌詞 (L)', enabled: false, action: { type: 'openLyric' } },
+];
+
 function createContextMenuButton({ id, label, title, enabled }: ContextMenuItem): HTMLButtonElement {
 	const btn = document.createElement('button');
 	btn.type = 'button';
@@ -2532,7 +2543,8 @@ function syncSideMenu(st: WorkspaceSnapshot): void {
 		if (st.contextMenu) workspace.closeContextMenu();
 		sideMenuKey = '';
 		sideMenuTitle.textContent = '請先選取音符或元素';
-		sideMenuEntries.replaceChildren();
+		// 沒有選取時仍顯示「刪除」「編輯歌詞」，但停用（票 11）
+		sideMenuEntries.replaceChildren(...IDLE_SIDE_MENU_ITEMS.map(createContextMenuButton));
 		return;
 	}
 	const key = JSON.stringify(st.selection);
