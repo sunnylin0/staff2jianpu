@@ -105,7 +105,7 @@ import {
 import { setupZoom } from './zoom';
 import { bindTouchGesture } from './touch-gesture-adapter';
 import { createTouchGesture, isSameSelection, nearestWithin, TOUCH_HIT_RADIUS_PX } from './touch-gesture';
-import { sideMenuTargetFor } from './side-menu';
+import { decideSideMenuSync } from './side-menu';
 import { setupServiceWorker } from './pwa-register';
 
 const backendProjectControls = document.getElementById('backend-project-controls') as HTMLElement;
@@ -2582,25 +2582,33 @@ sideMenuCloseBtn.addEventListener('click', () => setSideMenuOpen(false));
  * 選單內容與右鍵選單相同，執行的動作也相同。
  */
 function syncSideMenu(st: WorkspaceSnapshot): void {
-	if (!sideMenuOpen) return;
-	const target = sideMenuTargetFor(st.selection);
-	if (!target) {
-		if (st.contextMenu) workspace.closeContextMenu();
-		sideMenuKey = '';
-		sideMenuTitle.textContent = '請先選取音符或元素';
-		// 沒有選取時仍顯示「刪除」「編輯歌詞」，但停用（票 11）
-		sideMenuEntries.replaceChildren(...IDLE_SIDE_MENU_ITEMS.map(createContextMenuButton));
-		return;
+	const action = decideSideMenuSync({
+		open: sideMenuOpen,
+		selection: st.selection,
+		hasContextMenu: st.contextMenu !== null,
+		lastKey: sideMenuKey,
+	});
+	switch (action.kind) {
+		case 'none':
+			return;
+		case 'idle':
+			if (action.closeMenu) workspace.closeContextMenu();
+			sideMenuKey = '';
+			sideMenuTitle.textContent = '請先選取音符或元素';
+			// 沒有選取時仍顯示「刪除」「編輯歌詞」，但停用（票 11）
+			sideMenuEntries.replaceChildren(...IDLE_SIDE_MENU_ITEMS.map(createContextMenuButton));
+			return;
+		case 'open':
+			sideMenuKey = action.key;
+			// 開啟選單會再次觸發同步，此時選單已建立，之後不會重複
+			workspace.openContextMenu(action.target);
+			return;
+		case 'refresh':
+			if (!st.contextMenu) return;
+			sideMenuTitle.textContent = st.contextMenu.title;
+			sideMenuEntries.replaceChildren(...st.contextMenu.entries.map(createContextMenuEntry));
+			return;
 	}
-	const key = JSON.stringify(st.selection);
-	if (st.contextMenu === null || key !== sideMenuKey) {
-		sideMenuKey = key;
-		// 開啟選單會再次觸發同步，此時選單已建立，之後不會重複
-		workspace.openContextMenu(target);
-		return;
-	}
-	sideMenuTitle.textContent = st.contextMenu.title;
-	sideMenuEntries.replaceChildren(...st.contextMenu.entries.map(createContextMenuEntry));
 }
 
 document.addEventListener('click', (e) => {
