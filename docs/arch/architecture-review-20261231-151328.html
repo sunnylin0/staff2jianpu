@@ -124,9 +124,11 @@
 
 <article id="c3" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
   <div class="flex flex-wrap items-center gap-2">
-    <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-xs font-semibold">Speculative</span>
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正（位置修正）</span>
     <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">local-substitutable</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-mono">提交 c432c4e</span>
   </div>
+  <p class="text-sm text-emerald-800">已完成：toggleMeasureBreak 從 styles.ts 移到 workspace-measures.ts，與唯一呼叫端同檔。修正範圍比原報告小：範本儲存本來就有 StorageLike 注入與測試，未拆出；replaceLayout 維持原位。pnpm run check 通過（90 個測試檔、982 項測試）。</p>
   <h2 class="font-serif text-2xl">styles.ts 拆出範本庫，版面寫入規則收進 seam</h2>
   <div class="font-mono text-sm text-slate-700 space-y-1">
     <div>editor/src/styles.ts　395–410（toggleMeasureBreak）、433–444（replaceLayout 保留 score* 欄位）、454–510（範本的 localStorage 持久化）</div>
@@ -202,7 +204,7 @@
 <section id="top-recommendation" class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
   <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
   <h2 class="font-serif text-2xl"><a class="underline" href="#c4">候選 4：右側功能選單的同步決策移出 main.ts</a></h2>
-  <p class="text-sm text-slate-300">候選 1、2 已修正（提交 68ba0b2、2c0779a）。下一個建議是候選 4：選單的重建與去重規則只存在 main.ts，無法不經 DOM 測試；屬 Worth exploring，且與右鍵選單動作相鄰，動工前先確認範圍。</p>
+  <p class="text-sm text-slate-300">候選 1、2、3 已修正（提交 68ba0b2、2c0779a、c432c4e）。下一個建議是候選 4：選單的重建與去重規則只存在 main.ts，無法不經 DOM 測試；屬 Worth exploring，且與右鍵選單動作相鄰，動工前先確認範圍。</p>
 </section>
 
 </main>
