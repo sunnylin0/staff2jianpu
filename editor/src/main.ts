@@ -58,9 +58,9 @@ import {
 import {
 	createBrowserProjectStore,
 	createIndexedDbProjectDb,
-	draftIsNewer,
 	type BrowserProjectStore,
 } from './project-store-browser';
+import { createDraftRecovery } from './draft-recovery';
 import { findMeasureAt, measureSelectionRects, topZoneTop, type MeasureHit } from './measure-selection';
 import {
 	decodeSelectionFromElement,
@@ -964,8 +964,8 @@ const browserStore: BrowserProjectStore = createBrowserProjectStore(createIndexe
 /** 瀏覽器是否已授予持久化儲存（啟動時請求一次）。 */
 let storagePersisted = false;
 let persistRequested = false;
-/** 最近一次寫入（專案或草稿）的專案 JSON，用來判斷草稿是否需要更新。 */
-let lastWrittenJson = '';
+/** 平板版草稿復原與自動草稿去重（見 draft-recovery.ts）。 */
+const draftRecovery = createDraftRecovery(browserStore);
 const LAST_EXPORT_KEY = 'staff2jianpu.lastExportAt';
 const DRAFT_INTERVAL_MS = 60_000;
 
@@ -973,7 +973,6 @@ function applyLoadedProject(project: JianpuProject, displayLabel: string, diskPa
 	pathInput.value = diskPath;
 	playStartMeasureInput.max = String(Math.max(1, project.global.measures.length));
 	workspace.loadProject(project, { pathLabel: displayLabel, diskPath });
-	if (storeKind === 'browser') lastWrittenJson = JSON.stringify(project);
 	syncTemplateSelect();
 }
 
@@ -1039,27 +1038,24 @@ async function openProject(path: string): Promise<void> {
  * 選擇不復原時草稿被捨棄；復原後草稿槽被清除，下一輪自動草稿會把復原的內容再寫回。
  */
 async function openBrowserProject(key: string, token: number): Promise<void> {
-	const saved = await browserStore.readWithMeta(key);
-	const draft = await browserStore.readDraft(key);
+	const plan = await draftRecovery.open(key);
 	if (token !== loadSeq) return;
-	const hasNewerDraft = draft !== undefined && draftIsNewer(draft.savedAt, saved.savedAt);
-	const title = saved.project.meta.title?.trim() || '未命名專案';
-	if (draft && hasNewerDraft) {
-		const restore = window.confirm(
-			'這個專案有較新的草稿，要復原草稿嗎？\n（按「取消」會捨棄草稿，改開已儲存的內容）',
-		);
-		if (token !== loadSeq) return;
-		if (restore) {
-			applyLoadedProject(draft.project, key, key);
-			await browserStore.clearDraft(key);
-			lastWrittenJson = '';
-			statusInfo.textContent = withBackupReminder(`已復原草稿：${title}。請按「儲存專案」寫入專案。`);
-			return;
-		}
-		await browserStore.clearDraft(key);
+	if (plan.kind === 'open') {
+		const title = plan.project.meta.title?.trim() || '未命名專案';
+		applyLoadedProject(plan.project, key, key);
+		statusInfo.textContent = withBackupReminder(`已開啟：${title}`);
+		return;
 	}
-	applyLoadedProject(saved.project, key, key);
-	statusInfo.textContent = withBackupReminder(`已開啟：${title}`);
+	const title = plan.saved.meta.title?.trim() || '未命名專案';
+	const restore = window.confirm(
+		'這個專案有較新的草稿，要復原草稿嗎？\n（按「取消」會捨棄草稿，改開已儲存的內容）',
+	);
+	if (token !== loadSeq) return;
+	const project = await draftRecovery.resolve(plan, restore ? 'restore' : 'discard');
+	applyLoadedProject(project, key, key);
+	statusInfo.textContent = withBackupReminder(
+		restore ? `已復原草稿：${title}。請按「儲存專案」寫入專案。` : `已開啟：${title}`,
+	);
 }
 
 /** 每 60 秒把有變動的平板專案寫入草稿槽；不覆蓋已保存的專案。 */
@@ -1067,14 +1063,7 @@ async function autosaveDraft(): Promise<void> {
 	if (storeKind !== 'browser') return;
 	const st = snap();
 	if (!st.project || !st.diskPath) return;
-	const json = JSON.stringify(st.project);
-	if (json === lastWrittenJson) return;
-	try {
-		await browserStore.writeDraft(st.diskPath, st.project);
-		lastWrittenJson = json;
-	} catch {
-		// 草稿寫入失敗不打斷編輯，下一輪再試
-	}
+	await draftRecovery.autosave(st.diskPath, st.project);
 }
 
 window.setInterval(() => {
@@ -1430,7 +1419,7 @@ async function saveBrowserProject(project: JianpuProject, key: string): Promise<
 			savedKey = await browserStore.create(project);
 			workspace.setDiskPath(savedKey);
 		}
-		lastWrittenJson = JSON.stringify(project);
+		draftRecovery.markSaved(project);
 		await fillProjectSelectFrom(savedKey);
 		statusInfo.textContent = withBackupReminder(`已儲存專案：${project.meta.title?.trim() || '未命名專案'}`);
 	} catch (err) {
@@ -1473,7 +1462,7 @@ async function renameBrowserProject(): Promise<void> {
 	if (!project) return;
 	try {
 		await browserStore.write(key, project);
-		lastWrittenJson = JSON.stringify(project);
+		draftRecovery.markSaved(project);
 		await fillProjectSelectFrom(key);
 		statusInfo.textContent = withBackupReminder(`已重新命名為：${next}`);
 	} catch (err) {
