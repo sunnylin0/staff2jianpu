@@ -4,7 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] 決定保留或移除，並寫入 spec 或本票的結論
-- [ ] 若移除，另開實作票
+- [x] 決定保留或移除，並寫入 spec 或本票的結論
+- [x] 若移除，另開實作票（不適用：決定保留）
+
+## Answer
+
+保留雙指縮放，範圍 20%～400%。已補進 .scratch/tablet-pwa/spec.md 的觸控輸入段。
