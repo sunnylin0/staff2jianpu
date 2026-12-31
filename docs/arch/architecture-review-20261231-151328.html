@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>Architecture review for staff2jianpu</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .seam { border-top: 2px dashed #64748b; }
+  .leak { color: #dc2626; }
+  .deep { background: linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; }
+  .mod { border: 1px solid #cbd5e1; border-radius: .5rem; padding: .5rem .75rem; background: #fff; }
+</style>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans">
+<main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+<header class="space-y-3">
+  <h1 class="font-serif text-3xl">staff2jianpu 架構檢視（第二輪）</h1>
+  <p class="text-sm text-slate-600">2026-12-31 · 分支 feature/tablet-pwa-storage · 範圍 editor/src（排除已完成與前幾輪列出的項目）</p>
+  <div class="flex flex-wrap gap-4 text-xs text-slate-600">
+    <span class="mod">實線方塊 = module</span>
+    <span>虛線 = seam</span>
+    <span class="leak">紅字 = 漏洩或重複</span>
+    <span class="deep px-2 py-0.5 rounded">深色方塊 = deep module</span>
+  </div>
+  <p class="text-xs text-slate-500">以下為探索代理人讀原始碼後的推論，尚未執行測試。已排除：觸控手勢、草稿復原、縮放錨點、換行策略、總譜與分譜版面、main.ts 匯入流程、abc-import。</p>
+</header>
+
+<section id="candidates" class="space-y-10">
+
+<article id="c1" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">in-process</span>
+    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs">ADR-0004、ADR-0005</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-mono">提交 68ba0b2</span>
+  </div>
+  <p class="text-sm text-emerald-800">已完成：新增 export-plan.ts（planExport、canEmbedFormat），score-export.ts 與 main.ts 改讀計畫，內嵌規則只在一處。新增 export-plan.test.ts（7 項）。pnpm run check 通過（89 個測試檔、979 項測試）。</p>
+  <h2 class="font-serif text-2xl">匯出範圍規則收進單一「匯出計畫」module</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/score-export.ts　48–49（內嵌判斷）、50–106（buildExportPayload 的分部集合）、114–118（exportGraphicBundle 的 needsStaff）</div>
+    <div>editor/src/main.ts　1495（exportEmbedProjectRow.hidden）、1509–1523</div>
+    <div>editor/src/embedded-project.ts　37–70（sliceProjectForParts）</div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6">
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before：同一答案由三處推導</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-2">
+        <div class="mod text-sm">score-export：分部集合（payload）</div>
+        <div class="mod text-sm">score-export：分部集合（graphic bundle，另算一次）</div>
+        <div class="mod text-sm">main.ts：內嵌列是否顯示</div>
+        <div class="leak text-xs">↳ 「只有 pdf／svg 可內嵌」寫了兩份</div>
+      </div>
+    </div>
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After：一個計畫，多個讀取者</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-3">
+        <div class="mod text-sm">main.ts：只讀取 canEmbed，套用 DOM</div>
+        <div class="seam"></div>
+        <div class="deep rounded-lg p-4 text-sm">
+          <div class="font-semibold">ExportPlan</div>
+          <div class="text-xs opacity-80 mt-1">輸入 project、scope、format → partIndices、embed、needsStaff、payload</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <dl class="grid md:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+    <dt class="font-semibold">問題</dt><dd>輸出哪些分部、哪些格式可內嵌、是否需要五線譜模組，是同一個答案，卻在三處各自推導。</dd>
+    <dt class="font-semibold">深化</dt><dd>建立 ExportPlan module，UI 只讀取 canEmbed，不再自行判斷格式。</dd>
+  </dl>
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>locality：scope 規則只剩一處，graphic bundle 與 payload 不會分歧</li>
+    <li>leverage：內嵌規則在 ADR-0004 的語意中只出現一次</li>
+    <li>測試：score-export.test.ts 與 embedded-project.test.ts 的分部與內嵌斷言改走計畫介面</li>
+  </ul>
+  <p class="text-xs text-slate-500">ADR：0004（內嵌範圍）、0005（單一匯出路徑）。本項不需推翻決策，只集中規則。</p>
+</article>
+
+<article id="c2" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">Worth exploring</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">in-process</span>
+    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs">ADR-0007</span>
+  </div>
+  <h2 class="font-serif text-2xl">「某分部某小節的有效簡譜調」由單一 module 查詢</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/theory.ts　190–198（resolveJianpuKey(part, measureNo, globalKey)）</div>
+    <div>editor/src/key-commands.ts　41–42、editor/src/main.ts　1688–1689（手動查全曲調號，以 ?? 0 補值）</div>
+    <div>editor/src/editor.ts（369、390、528、559）、jianpu-layout.ts（191）、jianpu-primitives.ts（1452）、jianpu-system.ts（717）、multi-rest.ts（116）各自傳入 gm.key</div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6">
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before：呼叫端自己找全曲調號</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-2">
+        <div class="mod text-sm">key-commands、main.ts：手動查找並補 0</div>
+        <div class="mod text-sm">editor、layout、primitives 等：傳入 gm.key</div>
+        <div class="leak text-xs">↳ fallback 規則寫了兩次，沒有單一來源</div>
+      </div>
+    </div>
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After：一個查詢入口</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-3">
+        <div class="mod text-sm">呼叫端：只給 partIdx 與 measureNo</div>
+        <div class="seam"></div>
+        <div class="deep rounded-lg p-4 text-sm">
+          <div class="font-semibold">effectiveJianpuKeyAt</div>
+          <div class="text-xs opacity-80 mt-1">內部查全曲調號與分部段落</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>locality：「某分部某小節的 1=」只有一個答案</li>
+    <li>測試：key-commands 的轉調測試不再需要外部傳入 globalKey</li>
+  </ul>
+  <p class="text-xs text-slate-500">推論：兩處 fallback 目前一致，但沒有被單一來源保證。ADR：0007 的來源函式。</p>
+</article>
+
+<article id="c3" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-xs font-semibold">Speculative</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">local-substitutable</span>
+  </div>
+  <h2 class="font-serif text-2xl">styles.ts 拆出範本庫，版面寫入規則收進 seam</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/styles.ts　395–410（toggleMeasureBreak）、433–444（replaceLayout 保留 score* 欄位）、454–510（範本的 localStorage 持久化）</div>
+    <div>editor/src/main.ts　943、1363、1927–1951（範本的 UI 流程）</div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6">
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before：版面與範本同檔</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-2">
+        <div class="mod text-sm">styles.ts：版面解析＋範本庫＋小節斷行</div>
+        <div class="leak text-xs">↳ replaceLayout 的保留規則只能經由兩條路徑到達</div>
+      </div>
+    </div>
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After：範本庫獨立</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-3">
+        <div class="mod text-sm">範本庫 module（StorageLike 注入）</div>
+        <div class="seam"></div>
+        <div class="mod text-sm">版面寫入 seam：replaceLayout、toggleMeasureBreak</div>
+      </div>
+    </div>
+  </div>
+
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>locality：版面寫入規則集中，範本庫可單獨測試</li>
+    <li>槓桿偏低：注入已存在，主要收益在區域性</li>
+  </ul>
+  <p class="text-xs text-slate-500">ADR：無直接相關。</p>
+</article>
+
+<article id="c4" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">Worth exploring</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">in-process</span>
+  </div>
+  <h2 class="font-serif text-2xl">右側功能選單的同步決策移出 main.ts</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/side-menu.ts　13–17（sideMenuTargetFor，一行映射）</div>
+    <div>editor/src/main.ts　2067、2166、2564–2604（setSideMenuOpen、syncSideMenu；模組變數 sideMenuOpen、sideMenuKey）</div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6">
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before：決策與 DOM 混在一起</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-2">
+        <div class="mod text-sm">main.ts：是否重建、何時提示閒置、重入同步</div>
+        <div class="leak text-xs">↳ 依 JSON.stringify(selection) 比對，無法在無 DOM 下測試（推論）</div>
+      </div>
+    </div>
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After：決策回傳動作</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-3">
+        <div class="mod text-sm">main.ts：依動作套用 DOM</div>
+        <div class="seam"></div>
+        <div class="deep rounded-lg p-4 text-sm">
+          <div class="font-semibold">同步決策 module</div>
+          <div class="text-xs opacity-80 mt-1">輸入選取與開關狀態 → 回傳動作指令</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>locality：同步規則集中，重入問題可用純決策測試覆蓋</li>
+    <li>範圍注意：與右鍵選單動作相鄰，若併入需先確認範圍</li>
+  </ul>
+  <p class="text-xs text-slate-500">ADR：無直接相關。side-menu.ts 本身偏淺層，刪除後不會留下複雜度，應併入決策 module 而非獨立保留。</p>
+</article>
+
+</section>
+
+<section id="top-recommendation" class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
+  <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
+  <h2 class="font-serif text-2xl"><a class="underline" href="#c2">候選 2：有效簡譜調由單一查詢入口取得</a></h2>
+  <p class="text-sm text-slate-300">候選 1 已修正（提交 68ba0b2）。下一個建議是候選 2：呼叫端各自查全曲調號並以 ?? 0 補值，fallback 規則寫了兩次；屬 Worth exploring，涉及 ADR-0007，建議先確認範圍。</p>
+</section>
+
+</main>
+</body>
+</html>
