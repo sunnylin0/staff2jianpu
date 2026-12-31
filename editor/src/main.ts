@@ -53,6 +53,7 @@ import {
 	createBlankProject,
 	projectJsonFilename,
 	requestPersistence,
+	persistenceResultMessage,
 	serializeProjectJson,
 	type ProjectStore,
 } from './project-store';
@@ -1200,7 +1201,10 @@ async function importLocalScoreFile(file: File, label = `本機匯入（${file.n
 	} catch (err) {
 		if (token !== loadSeq) return;
 		const msg = err instanceof Error ? err.message : String(err);
-		statusInfo.textContent = `匯入 ${file.name} 失敗：${msg}`;
+		const failure = `匯入 ${file.name} 失敗：${msg}`;
+		statusInfo.textContent = failure;
+		// 狀態列在平板上不易察覺，錯誤改以對話框明確顯示
+		window.alert(failure);
 	}
 }
 
@@ -1295,6 +1299,7 @@ async function refreshProjectList(preferredKey?: string): Promise<void> {
 		persistRequested = true;
 		void requestPersistence(navigator.storage).then((ok) => {
 			storagePersisted = ok;
+			statusInfo.textContent = `${statusInfo.textContent}｜${persistenceResultMessage(ok)}`;
 		});
 	}
 

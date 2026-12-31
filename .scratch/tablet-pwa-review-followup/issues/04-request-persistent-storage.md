@@ -4,7 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 啟動時呼叫持久化儲存請求
-- [ ] 結果（已持久化或未持久化）顯示給使用者
+- [x] 啟動時呼叫持久化儲存請求
+- [x] 結果（已持久化或未持久化）顯示給使用者（狀態列附加 persistenceResultMessage 的文字）
+
+## Answer
+
+新增 persistenceResultMessage（project-store.ts）並以兩項測試覆蓋；啟動時請求的結果附加到狀態列。

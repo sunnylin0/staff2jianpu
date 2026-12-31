@@ -82,6 +82,17 @@ export function backupReminderMessage(input: {
 }
 
 /**
+ * 持久化請求的結果訊息，顯示於狀態列，讓使用者知道是否需要自行備份。
+ *
+ * @param persisted 瀏覽器是否已授予持久化儲存
+ */
+export function persistenceResultMessage(persisted: boolean): string {
+	return persisted
+		? '已取得持久化儲存，資料較不易被瀏覽器清除。'
+		: '瀏覽器未授予持久化儲存，請定期按「匯出 .json」備份。';
+}
+
+/**
  * 請求瀏覽器持久化儲存，降低 IndexedDB 資料被清除的風險。
  * 不支援或拋出錯誤時回傳 `false`，App 照常運作。
  */

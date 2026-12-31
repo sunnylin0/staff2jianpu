@@ -5,6 +5,7 @@ import {
 	createBlankProject,
 	projectJsonFilename,
 	requestPersistence,
+	persistenceResultMessage,
 	serializeProjectJson,
 } from './project-store';
 import { parseJianpuProjectJson } from './score-import';
@@ -97,5 +98,15 @@ describe('requestPersistence', () => {
 				},
 			}),
 		).resolves.toBe(false);
+	});
+});
+
+describe('persistenceResultMessage', () => {
+	it('已授予持久化時說明資料不易被清除', () => {
+		expect(persistenceResultMessage(true)).toBe('已取得持久化儲存，資料較不易被瀏覽器清除。');
+	});
+
+	it('未授予持久化時提醒定期匯出備份', () => {
+		expect(persistenceResultMessage(false)).toBe('瀏覽器未授予持久化儲存，請定期按「匯出 .json」備份。');
 	});
 });

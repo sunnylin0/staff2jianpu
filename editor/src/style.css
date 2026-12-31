@@ -826,6 +826,12 @@ html.touch-input .side-menu button {
 	min-height: 40px;
 }
 
+/* 觸控點選區視覺放大：已選取的譜面元素外框加粗、外距加大，與手指點選的命中範圍（TOUCH_HIT_RADIUS_PX）相符 */
+html.touch-input .page-sheet svg .selectable.is-selected {
+	outline-width: 3px;
+	outline-offset: 8px;
+}
+
 /* 右側功能選單：預設收起，展開時位於譜面右側；按鈕與列樣式沿用 .context-menu */
 .side-menu {
 	width: 240px;
