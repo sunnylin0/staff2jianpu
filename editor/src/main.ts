@@ -1255,7 +1255,9 @@ async function importFileAsNewPart(file: File): Promise<void> {
 		}
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
-		statusInfo.textContent = `匯入新分部失敗（${file.name}）：${msg}`;
+		const failure = `匯入新分部失敗（${file.name}）：${msg}`;
+		statusInfo.textContent = failure;
+		window.alert(failure);
 	}
 }
 
