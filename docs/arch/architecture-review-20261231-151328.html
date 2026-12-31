@@ -80,10 +80,12 @@
 
 <article id="c2" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
   <div class="flex flex-wrap items-center gap-2">
-    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">Worth exploring</span>
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正</span>
     <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">in-process</span>
     <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs">ADR-0007</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-mono">提交 2c0779a</span>
   </div>
+  <p class="text-sm text-emerald-800">已完成：theory.ts 新增 effectiveJianpuKeyAt，key-commands.ts 與 main.ts 改用，移除各自的 ?? 0 查找。新增 theory.test.ts（3 項）。pnpm run check 通過（90 個測試檔、982 項測試）。實際重複只有兩處，槓桿小於原報告所述。</p>
   <h2 class="font-serif text-2xl">「某分部某小節的有效簡譜調」由單一 module 查詢</h2>
   <div class="font-mono text-sm text-slate-700 space-y-1">
     <div>editor/src/theory.ts　190–198（resolveJianpuKey(part, measureNo, globalKey)）</div>
@@ -199,8 +201,8 @@
 
 <section id="top-recommendation" class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
   <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
-  <h2 class="font-serif text-2xl"><a class="underline" href="#c2">候選 2：有效簡譜調由單一查詢入口取得</a></h2>
-  <p class="text-sm text-slate-300">候選 1 已修正（提交 68ba0b2）。下一個建議是候選 2：呼叫端各自查全曲調號並以 ?? 0 補值，fallback 規則寫了兩次；屬 Worth exploring，涉及 ADR-0007，建議先確認範圍。</p>
+  <h2 class="font-serif text-2xl"><a class="underline" href="#c4">候選 4：右側功能選單的同步決策移出 main.ts</a></h2>
+  <p class="text-sm text-slate-300">候選 1、2 已修正（提交 68ba0b2、2c0779a）。下一個建議是候選 4：選單的重建與去重規則只存在 main.ts，無法不經 DOM 測試；屬 Worth exploring，且與右鍵選單動作相鄰，動工前先確認範圍。</p>
 </section>
 
 </main>
