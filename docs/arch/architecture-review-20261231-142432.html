@@ -130,9 +130,11 @@
 
 <article id="c3" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
   <div class="flex flex-wrap items-center gap-2">
-    <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-xs font-semibold">Speculative</span>
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正</span>
     <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">local-substitutable</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-mono">提交 13a765d</span>
   </div>
+  <p class="text-sm text-emerald-800">已完成：zoom.ts 新增 nearestRectIndex、anchorPoint、anchorScrollDelta 三個數字輸入的純函式，setupZoom 移除未使用的 panes 泛化。pnpm run check 通過（88 個測試檔、973 項測試）。</p>
   <h2 class="font-serif text-2xl">縮放錨點計算抽成可測試的 seam</h2>
   <div class="font-mono text-sm text-slate-700 space-y-1">
     <div>editor/src/zoom.ts　setupZoom（60–117）、applyZoom 錨點與捲動修正（71–99）、nearestPage（39–51）</div>
@@ -171,8 +173,8 @@
 
 <section id="top-recommendation" class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
   <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
-  <h2 class="font-serif text-2xl"><a class="underline" href="#c3">候選 3：縮放錨點計算抽成可測試的純函式</a></h2>
-  <p class="text-sm text-slate-300">候選 1 與候選 2 已修正（見上方）。下一個建議是候選 3：錨點修正只在 DOM 閉包中執行，抽成純函式後可以直接測試；屬推測性（Speculative），請先確認值得做。</p>
+  <h2 class="font-serif text-2xl">本輪三個候選皆已修正</h2>
+  <p class="text-sm text-slate-300">候選 1、2、3 已完成（提交 d7c1b1d、0d7177b、13a765d）。本報告沒有待辦的候選；若要繼續，可參考 12-26 報告中尚未完成的候選 4（換行優先順序）。</p>
 </section>
 
 </main>
