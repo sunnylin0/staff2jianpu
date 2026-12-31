@@ -4,7 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] 決定：音符是否移動，並把結論寫回 spec 或票 09
-- [ ] 決定：未選取時的捲動行為是否維持不變
+- [x] 決定：音符是否移動，並把結論寫回 spec 或票 09
+- [x] 決定：未選取時的捲動行為是否維持不變
+
+## Answer
+
+選項 A：選取後的觸控拖曳，音符不移動。歌詞、標記、連結線維持可拖曳（依 spec 第 25 條）。未選取時滑動仍捲動。

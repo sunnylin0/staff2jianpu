@@ -1,6 +1,6 @@
 # 02: 修正已選取元素的觸控拖曳與捲動衝突
 
-**What to build:** 依 01 的決定，選取元素後的觸控滑動要嘛移動、要嘛捲動，不再兩者都不做。程式路徑見 touch-gesture.ts 的 shouldStartDrag 與 preventScroll。
+**What to build:** 依票 01 的決定（選項 A），選取音符後的觸控滑動應捲動，不再兩者都不做；選取歌詞、標記、連結線後拖曳仍移動該元素。程式路徑見 touch-gesture.ts 的 shouldStartDrag 與 preventScroll。
 
 **Blocked by:** 01
 
