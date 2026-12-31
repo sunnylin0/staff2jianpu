@@ -4,7 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] 三種格式在平板上各匯出一次並記錄結果
 - [ ] 失敗者修正或開新票
+
+## Answer
+
+本票需要在 Android 平板實際匯出 MusicXML、ABC、MIDI，無法由程式完成。尚未執行。

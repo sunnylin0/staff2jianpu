@@ -4,7 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] CODING_STANDARDS.md §1 與 §3 的函式名稱與現行程式一致
-- [ ] 不改變條文的規範意義
+- [x] CODING_STANDARDS.md §1 與 §3 的函式名稱與現行程式一致
+- [x] 不改變條文的規範意義
+
+## Answer
+
+§1 改為 parseFiniteNumber／clampFinite（numeric.ts）；§3 改為 escapeXmlAllChars()（或文字用的 escapeXmlText()）。條文的要求未變。

@@ -6,7 +6,7 @@ import type { EditorSelection } from './editor';
 import { restLength } from './multi-rest';
 import { renderTempoMark, tempoMarkWidth } from './elements/tempo-mark';
 import { estimateTextWidth } from './elements/text-metrics';
-import { escapeXmlAttr, wrapSelectableGroup } from './selection-codec';
+import { escapeXmlAllChars, svgText, wrapSelectableGroup } from './selection-codec';
 import {
 	DEFAULT_NOTE_SIZE,
 	resolveLayout,
@@ -98,7 +98,7 @@ export function renderPageHeader(params: {
 		const hdrY = marginTop + 14;
 		els.push(
 			wrapMetaSvg(
-				`<text x="${marginLeft}" y="${hdrY}" ${styleAttrs(st.partName)}>${escapeXmlAttr(partLabel)}</text>`,
+				svgText(`x="${marginLeft}" y="${hdrY}" ${styleAttrs(st.partName)}`, partLabel),
 				partIndexForMeta,
 				'partName',
 				selected,
@@ -106,7 +106,7 @@ export function renderPageHeader(params: {
 		);
 		els.push(
 			wrapMetaSvg(
-				`<text x="${pageWidth / 2}" y="${hdrY}" text-anchor="middle" ${styleAttrs(st.title)}>${escapeXmlAttr(titleText)}</text>`,
+				svgText(`x="${pageWidth / 2}" y="${hdrY}" text-anchor="middle" ${styleAttrs(st.title)}`, titleText),
 				partIndexForMeta,
 				'title',
 				selected,
@@ -115,7 +115,10 @@ export function renderPageHeader(params: {
 		if (hasSubtitle) {
 			els.push(
 				wrapMetaSvg(
-					`<text x="${pageWidth / 2}" y="${hdrY + subtitleExtraY}" text-anchor="middle" ${styleAttrs(st.subtitle)}>${escapeXmlAttr(project.meta.subtitle!.trim())}</text>`,
+					svgText(
+						`x="${pageWidth / 2}" y="${hdrY + subtitleExtraY}" text-anchor="middle" ${styleAttrs(st.subtitle)}`,
+						project.meta.subtitle!.trim(),
+					),
 					partIndexForMeta,
 					'subtitle',
 					selected,
@@ -125,7 +128,10 @@ export function renderPageHeader(params: {
 		if (project.meta.composer) {
 			els.push(
 				wrapMetaSvg(
-					`<text x="${pageWidth - marginRight}" y="${hdrY}" text-anchor="end" ${styleAttrs(st.composer)}>${escapeXmlAttr(project.meta.composer)}</text>`,
+					svgText(
+						`x="${pageWidth - marginRight}" y="${hdrY}" text-anchor="end" ${styleAttrs(st.composer)}`,
+						project.meta.composer,
+					),
 					partIndexForMeta,
 					'composer',
 					selected,
@@ -144,7 +150,7 @@ export function renderPageHeader(params: {
 		const compactPartItalic = st.partName.italic ? ' font-style="italic"' : '';
 		els.push(
 			wrapMetaSvg(
-				`<text x="${marginLeft}" y="${hdrY}" font-family="${escapeXmlAttr(st.title.font)}" font-size="12"${compactTitleItalic}${compactTitleBold} fill="${svgColor(st.title.color)}">${escapeXmlAttr(titleText)}  <tspan font-family="${escapeXmlAttr(st.partName.font)}" font-size="9.5"${compactPartItalic}${compactPartBold} fill="${svgColor(st.partName.color)}">${escapeXmlAttr(partLabel)}</tspan></text>`,
+				`<text x="${marginLeft}" y="${hdrY}" font-family="${escapeXmlAllChars(st.title.font)}" font-size="12"${compactTitleItalic}${compactTitleBold} fill="${svgColor(st.title.color)}">${escapeXmlAllChars(titleText)}  <tspan font-family="${escapeXmlAllChars(st.partName.font)}" font-size="9.5"${compactPartItalic}${compactPartBold} fill="${svgColor(st.partName.color)}">${escapeXmlAllChars(partLabel)}</tspan></text>`,
 				partIndexForMeta,
 				'title',
 				selected,
@@ -160,7 +166,7 @@ export function renderPageHeader(params: {
 		const infoPrefix = keyForInfo === null ? '' : `1 = ${keySignatureLabel(keyForInfo)}\u3000${curTs}`;
 		const infoY = pageNo === 1 ? marginTop + 42 + subtitleExtraY : marginTop + 30;
 		if (infoPrefix) {
-			const text = `<text x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}>${escapeXmlAttr(infoPrefix)}</text>`;
+			const text = svgText(`x="${marginLeft}" y="${infoY}" ${styleAttrs(st.info)}`, infoPrefix);
 			// 頁首的 1=X 可點選：改的是該頁第一小節起的段落調
 			if (keyForInfo !== null) {
 				const keyText = `1 = ${keySignatureLabel(keyForInfo)}`;
@@ -197,7 +203,7 @@ export function renderPageHeader(params: {
 			);
 		}
 		els.push(
-			`<text x="${pageWidth - marginRight}" y="${infoY}" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. ${escapeXmlAttr(firstMeasure.no)} – ${escapeXmlAttr(lastMeasureNo)}</text>`,
+			`<text x="${pageWidth - marginRight}" y="${infoY}" text-anchor="end" font-family="Arial, sans-serif" font-size="8.5" fill="#666">mm. ${escapeXmlAllChars(firstMeasure.no)} – ${escapeXmlAllChars(lastMeasureNo)}</text>`,
 		);
 	}
 }
@@ -239,7 +245,10 @@ export function renderPageTextsAndFooter(params: {
 		const py = (it.y ?? DEFAULT_PAGE_TEXT_Y) * pageHeight;
 		els.push(
 			wrapSelectableGroup(
-				`<text x="${px.toFixed(1)}" y="${py.toFixed(1)}" ${styleAttrs(st[insertedStyleKey(it.class)], it.size)}>${escapeXmlAttr(it.text)}</text>`,
+				svgText(
+					`x="${px.toFixed(1)}" y="${py.toFixed(1)}" ${styleAttrs(st[insertedStyleKey(it.class)], it.size)}`,
+					it.text,
+				),
 				{ kind: 'text', partIdx: partIndexForMeta, measureNo: 0, source: 'inserted', index: itIdx },
 				selected,
 				{ includePartAttr },
@@ -251,7 +260,7 @@ export function renderPageTextsAndFooter(params: {
 		const footerY = pageHeight - Math.max(10, Math.min(marginBottom - 6, 24));
 		els.push(
 			wrapMetaSvg(
-				`<text x="${marginLeft}" y="${footerY}" ${styleAttrs(st.footer)}>${escapeXmlAttr(footerLabel)}</text>`,
+				svgText(`x="${marginLeft}" y="${footerY}" ${styleAttrs(st.footer)}`, footerLabel),
 				partIndexForMeta,
 				'footerNote',
 				selected,
@@ -411,7 +420,10 @@ export function renderPartRow(params: {
 	if (scoreView && labelSize !== null && labelText) {
 		const labelY = line.staff ? (barTop + barBottom) / 2 + labelSize * 0.35 : baselineY - 1;
 		els.push(
-			`<text x="${marginLeft}" y="${labelY.toFixed(1)}" font-family="${escapeXmlAttr(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}">${escapeXmlAttr(labelText)}</text>`,
+			svgText(
+				`x="${marginLeft}" y="${labelY.toFixed(1)}" font-family="${escapeXmlAllChars(st.partName.font)}" font-size="${labelSize}" font-weight="${st.partName.bold ? '700' : '400'}" fill="${svgColor(st.partName.color)}"`,
+				labelText,
+			),
 		);
 	}
 
@@ -534,7 +546,7 @@ export function renderGrandStaffFrames(
 					? renderRepeatStartConnector(spanAt(barX + 1))
 					: '';
 				const bar = renderBarlineConnector(spanAt(barX), globalMeasure.barRight);
-				return `<g class="grand-staff-bar" data-bar-no="${escapeXmlAttr(globalMeasure.no)}">${bar}${next}</g>`;
+				return `<g class="grand-staff-bar" data-bar-no="${escapeXmlAllChars(globalMeasure.no)}">${bar}${next}</g>`;
 			});
 			const first = slots[0];
 			const startBar = first?.midLineRepeatStart
@@ -739,7 +751,9 @@ export function renderSystemPagesSvg(
 			const topGap = sysIdx === 0 && pageIdx > 0 ? 0 : sys.gapAbove;
 			sysY += topGap;
 			// 只有總譜加群組，供拖動行距時整組移動；分譜的輸出與先前相同
-			els.push(`<g class="score-system" data-first-measure="${escapeXmlAttr(String(sys.firstMeasureNo))}">`);
+			els.push(
+				`<g class="score-system" data-first-measure="${escapeXmlAllChars(String(sys.firstMeasureNo))}">`,
+			);
 			// 第一組以外、且沒有子名稱時，整組左移（見 laterSystemShift）
 			const shift = scoreView && !(pageIdx === 0 && sysIdx === 0) ? (config.laterSystemShift ?? 0) : 0;
 			if (shift !== 0) els.push(`<g transform="translate(${-shift}, 0)">`);

@@ -23,7 +23,7 @@ import { renderTempoMark, tempoMarkWidth } from './elements/tempo-mark';
 import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metrics';
 import { type MeasureLine } from './measure-widths';
 import type { MeasureBox } from './measure-selection';
-import { escapeXmlAttr, wrapSelectableGroup } from './selection-codec';
+import { escapeXmlAllChars, svgText, wrapSelectableGroup } from './selection-codec';
 import { clampFinite } from './numeric';
 import {
 	DEFAULT_ACCIDENTAL_SIZE,
@@ -68,7 +68,7 @@ export function styleAttrs(style: ElementStyle, overrideSize?: number | null): s
 			: style.size;
 	const weightAttr = style.bold ? ' font-weight="700"' : '';
 	const italicAttr = style.italic ? ' font-style="italic"' : '';
-	return `font-family="${escapeXmlAttr(style.font)}" font-size="${size}"${italicAttr}${weightAttr} fill="${svgColor(style.color)}"`;
+	return `font-family="${escapeXmlAllChars(style.font)}" font-size="${size}"${italicAttr}${weightAttr} fill="${svgColor(style.color)}"`;
 }
 
 export function stylesLineAdvance(sz: number): number {
@@ -243,7 +243,10 @@ export function renderTechniqueText(
 ): string {
 	const { size, gap } = techniqueMetrics(noteSize);
 	return wrapSelectableGroup(
-		`<text x="${centerX.toFixed(1)}" y="${(bottom - 2 * gap).toFixed(1)}" text-anchor="middle" font-family="'Microsoft JhengHei', sans-serif" font-size="${size}" fill="#333">${escapeXmlAttr(text)}</text>`,
+		svgText(
+			`x="${centerX.toFixed(1)}" y="${(bottom - 2 * gap).toFixed(1)}" text-anchor="middle" font-family="'Microsoft JhengHei', sans-serif" font-size="${size}" fill="#333"`,
+			text,
+		),
 		{
 			kind: 'technique',
 			partIdx: ctx.partIdx,
@@ -404,7 +407,10 @@ export function renderMeasureNumberSvg(params: {
 	const boxY = y - style.size * 0.85 - padY;
 
 	const hitRect = `<rect x="${boxX.toFixed(1)}" y="${boxY.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" fill="transparent" />`;
-	const textSvg = `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" ${styleAttrs(style)}>${escapeXmlAttr(label)}</text>`;
+	const textSvg = svgText(
+		`x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" ${styleAttrs(style)}`,
+		label,
+	);
 	let borderSvg = '';
 	if (enclosure === 'box') {
 		const strokeW = Math.max(0.5, style.size * 0.08).toFixed(2);
@@ -495,7 +501,10 @@ export function renderMeasureSlotHeader(
 		els.push(
 			wrapMetaSvg(
 				textHitRect(measureX0 + 2, sectionY, sectionWidth, st.section.size) +
-					`<text x="${(measureX0 + 2).toFixed(1)}" y="${sectionY.toFixed(1)}" ${styleAttrs(st.section)}>${escapeXmlAttr(slot.globalMeasure.section)}</text>`,
+					svgText(
+						`x="${(measureX0 + 2).toFixed(1)}" y="${sectionY.toFixed(1)}" ${styleAttrs(st.section)}`,
+						slot.globalMeasure.section,
+					),
 				partIndex,
 				'section',
 				selected,
@@ -521,13 +530,19 @@ export function renderMeasureSlotHeader(
 	if (slot.inlineTimeChange) {
 		const tsX = measureX0 + contentOffset;
 		els.push(
-			`<text x="${(tsX + 3.5 * noteScale).toFixed(1)}" y="${(baselineY - 5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(7.5, noteScale)}" font-weight="700" fill="#111">${escapeXmlAttr(slot.globalMeasure.time[0])}</text>`,
+			svgText(
+				`x="${(tsX + 3.5 * noteScale).toFixed(1)}" y="${(baselineY - 5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(7.5, noteScale)}" font-weight="700" fill="#111"`,
+				slot.globalMeasure.time[0],
+			),
 		);
 		els.push(
 			`<line x1="${tsX.toFixed(1)}" y1="${(baselineY - 3.5 * noteScale).toFixed(1)}" x2="${(tsX + 7 * noteScale).toFixed(1)}" y2="${(baselineY - 3.5 * noteScale).toFixed(1)}" stroke="#111" stroke-width="0.6" />`,
 		);
 		els.push(
-			`<text x="${(tsX + 3.5 * noteScale).toFixed(1)}" y="${(baselineY + 4 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(7.5, noteScale)}" font-weight="700" fill="#111">${escapeXmlAttr(slot.globalMeasure.time[1])}</text>`,
+			svgText(
+				`x="${(tsX + 3.5 * noteScale).toFixed(1)}" y="${(baselineY + 4 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(7.5, noteScale)}" font-weight="700" fill="#111"`,
+				slot.globalMeasure.time[1],
+			),
 		);
 	}
 }
@@ -660,7 +675,10 @@ export function renderVoiceUnderlinesAndTuplets(params: {
 			`<path d="M ${tx0.toFixed(1)} ${(ty - 3 * noteScale).toFixed(1)} V ${ty.toFixed(1)} H ${(midX - 5 * noteScale).toFixed(1)} M ${(midX + 5 * noteScale).toFixed(1)} ${ty.toFixed(1)} H ${tx1.toFixed(1)} V ${(ty - 3 * noteScale).toFixed(1)}" fill="none" stroke="${noteColor}" stroke-width="0.7" />`,
 		);
 		els.push(
-			`<text x="${midX.toFixed(1)}" y="${(ty + 2.5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="${scaled(8.5, noteScale)}" font-style="italic" font-weight="700" fill="${noteColor}">${escapeXmlAttr(first.tupletActual)}</text>`,
+			svgText(
+				`x="${midX.toFixed(1)}" y="${(ty + 2.5 * noteScale).toFixed(1)}" text-anchor="middle" font-family="'Times New Roman', serif" font-size="${scaled(8.5, noteScale)}" font-style="italic" font-weight="700" fill="${noteColor}"`,
+				first.tupletActual,
+			),
 		);
 		voiceBottomY = ty + 5 * noteScale;
 		tupletIdx = endIdx + 1;
@@ -862,7 +880,10 @@ export function renderMeasureVoiceRow(params: {
 				`<line x1="${barRightX.toFixed(1)}" y1="${(rowBaselineY - 9 * noteScale).toFixed(1)}" x2="${barRightX.toFixed(1)}" y2="${(rowBaselineY + noteScale).toFixed(1)}" stroke="${noteColor}" stroke-width="0.9" />`,
 			);
 			els.push(
-				`<text x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(10, noteScale)}" font-weight="700" fill="${noteColor}">${escapeXmlAttr(element.multiRest ?? '')}</text>`,
+				svgText(
+					`x="${centerX.toFixed(1)}" y="${(rowBaselineY - 10 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(10, noteScale)}" font-weight="700" fill="${noteColor}"`,
+					element.multiRest ?? '',
+				),
 			);
 		} else if (element.kind === 'grace' && element.event) {
 			if (
@@ -1120,7 +1141,10 @@ export function renderMeasureAnnotationsAndLyrics(
 			}
 			els.push(
 				wrapSelectableGroup(
-					`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.dynamics, dyn.size)}>${escapeXmlAttr(dyn.text)}</text>` +
+					svgText(
+						`x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" ${styleAttrs(st.dynamics, dyn.size)}`,
+						dyn.text,
+					) +
 						`<rect x="${(x - width / 2).toFixed(1)}" y="${(y - size * 0.9).toFixed(1)}" width="${width.toFixed(1)}" height="${(size * 1.2).toFixed(1)}" fill="transparent" />`,
 					{ kind: 'text', partIdx: partIndex, measureNo, source: 'dynamics', index: dIdx },
 					selected,
@@ -1138,7 +1162,10 @@ export function renderMeasureAnnotationsAndLyrics(
 			}
 			els.push(
 				wrapSelectableGroup(
-					`<text x="${tx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" ${styleAttrs(st.expression, txt.size)}>${escapeXmlAttr(txt.text)}</text>`,
+					svgText(
+						`x="${tx.toFixed(1)}" y="${bottomTextY.toFixed(1)}" ${styleAttrs(st.expression, txt.size)}`,
+						txt.text,
+					),
 					{ kind: 'text', partIdx: partIndex, measureNo, source: 'measureText', index: tIdx },
 					selected,
 				),
@@ -1154,7 +1181,10 @@ export function renderMeasureAnnotationsAndLyrics(
 		const iy = baselineY + (it.dy ?? -16);
 		els.push(
 			wrapSelectableGroup(
-				`<text x="${ix.toFixed(1)}" y="${iy.toFixed(1)}" ${styleAttrs(st[insertedStyleKey(it.class)], it.size)}>${escapeXmlAttr(it.text)}</text>`,
+				svgText(
+					`x="${ix.toFixed(1)}" y="${iy.toFixed(1)}" ${styleAttrs(st[insertedStyleKey(it.class)], it.size)}`,
+					it.text,
+				),
 				{ kind: 'text', partIdx: partIndex, measureNo, source: 'inserted', index: itIdx },
 				selected,
 			),
@@ -1187,7 +1217,7 @@ export function renderMeasureAnnotationsAndLyrics(
 				const hitRect = `<rect x="${hitX.toFixed(1)}" y="${(lyY - lyricSize * 0.9 - 1).toFixed(1)}" width="${lyW.toFixed(1)}" height="${lyH.toFixed(1)}" fill="transparent" />`;
 				els.push(
 					wrapSelectableGroup(
-						`${hitRect}<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="${placed.anchor}" ${styleAttrs(st.lyric)}>${escapeXmlAttr(displayText)}</text>`,
+						`${hitRect}<text x="${lx.toFixed(1)}" y="${lyY.toFixed(1)}" text-anchor="${placed.anchor}" ${styleAttrs(st.lyric)}>${escapeXmlAllChars(displayText)}</text>`,
 						{ kind: 'lyric', partIdx: partIndex, measureNo, voiceIdx: 0, eventIdx: evIdx, verse: ly.verse },
 						selected,
 					),
@@ -1217,7 +1247,7 @@ export function renderChordNames(
 		const x = left + (ev.chordNameOffset?.dx ?? 0);
 		const textY = y + (ev.chordNameOffset?.dy ?? 0);
 		// SVG 會合併連續空白，改用不換行空白保留使用者輸入的間隔
-		const text = escapeXmlAttr(label.replaceAll(' ', '\u00a0'));
+		const text = escapeXmlAllChars(label.replaceAll(' ', '\u00a0'));
 		els.push(
 			wrapSelectableGroup(
 				`<text x="${x.toFixed(1)}" y="${textY.toFixed(1)}" text-anchor="start" ${styleAttrs(st.chordName)}>${text}</text>` +
@@ -1248,7 +1278,10 @@ export function renderVolta(ctx: RenderMeasureSlotContext, topMarks: readonly To
 	);
 	els.push(
 		`<path d="M ${(measureX0 + 1).toFixed(1)} ${(y + 6 * noteScale).toFixed(1)} V ${y.toFixed(1)} H ${(measureX0 + measureWidth - 3).toFixed(1)}" fill="none" stroke="#111" stroke-width="0.7" />`,
-		`<text x="${(measureX0 + 4).toFixed(1)}" y="${(y + 8 * noteScale).toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111">${escapeXmlAttr(label)}</text>`,
+		svgText(
+			`x="${(measureX0 + 4).toFixed(1)}" y="${(y + 8 * noteScale).toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111"`,
+			label,
+		),
 	);
 	return y;
 }
@@ -1296,7 +1329,10 @@ export function renderChangeMarks(
 	};
 	const labelX = x + keyOffset.dx;
 	const labelY = keyY + keyOffset.dy;
-	const text = `<text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111">${escapeXmlAttr(label)}</text>`;
+	const text = svgText(
+		`x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" font-family="Arial, sans-serif" font-size="${size}" font-weight="700" fill="#111"`,
+		label,
+	);
 	const canDeleteSeg = measureNo > 1 && part.jianpuKey.some((s) => s.from === measureNo);
 	const hit = textHitRect(labelX, labelY, estimateTextWidth(label, size), size);
 	els.push(
@@ -1319,7 +1355,10 @@ export function renderStaffMultiRest(ctx: RenderMeasureSlotContext, count: numbe
 		`<rect x="${left.toFixed(1)}" y="${(midY - 2 * noteScale).toFixed(1)}" width="${width.toFixed(1)}" height="${scaled(4, noteScale)}" fill="#111" />` +
 		cap(left) +
 		cap(left + width) +
-		`<text x="${(left + width / 2).toFixed(1)}" y="${(barTop - 4 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(10, noteScale)}" font-weight="700" fill="#111">${escapeXmlAttr(count)}</text>`
+		svgText(
+			`x="${(left + width / 2).toFixed(1)}" y="${(barTop - 4 * noteScale).toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${scaled(10, noteScale)}" font-weight="700" fill="#111"`,
+			count,
+		)
 	);
 }
 
@@ -1483,7 +1522,7 @@ export function renderMeasureSlotBody(ctx: RenderMeasureSlotContext): void {
 		? 'fill="rgba(209, 36, 47, 0.08)" stroke="#d1242f" stroke-width="0.9" stroke-dasharray="3 2"'
 		: 'fill="transparent"';
 	els.push(
-		`<g class="measure-group${isInvalid ? ' measure-invalid' : ''}" data-measure-no="${escapeXmlAttr(measureNo)}">`,
+		`<g class="measure-group${isInvalid ? ' measure-invalid' : ''}" data-measure-no="${escapeXmlAllChars(measureNo)}">`,
 	);
 	const hitRectIdx = els.length;
 	els.push(

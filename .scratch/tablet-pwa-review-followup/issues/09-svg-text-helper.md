@@ -6,5 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] 重複的 <text> 模板改用同一函式
-- [ ] SVG 基準檔與輸出不變（測試通過即為證明）
+- [x] 重複的 <text> 模板改用同一函式（部分：單行模板 21 處改用 svgText；多行或含 tspan 的模板未改）
+- [x] SVG 基準檔與輸出不變（jianpu-baseline、jianpu-staff-baseline 測試通過）
+
+## Answer
+
+selection-codec.ts 新增 svgText(attrs, content)，與 escapeXmlAllChars 同處。剩餘約 20 處多行或含 tspan 的 <text> 模板未改，票維持 ready-for-agent 以便之後收斂。

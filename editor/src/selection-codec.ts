@@ -23,14 +23,27 @@ const META_FIELDS = new Set<MetaField>([
 	'tempo',
 ]);
 
-/** 將文字轉為安全可嵌入 XML 屬性值之跳脫字串；專案檔的數字欄位實際上可能是文字，也要經過這裡。 */
-export function escapeXmlAttr(text: string | number): string {
+/**
+ * 跳脫全部五個 XML 特殊字元（& < > " '）。同時可用於 SVG 文字內容與任何引號屬性值；
+ * 專案檔的數字欄位實際上可能是文字，也要經過這裡。與 `xml.ts` 的 `escapeXmlText`（不跳脫單引號）輸出不同，不可互換。
+ */
+export function escapeXmlAllChars(text: string | number): string {
 	return String(text)
 		.replaceAll('&', '&amp;')
 		.replaceAll('<', '&lt;')
 		.replaceAll('>', '&gt;')
 		.replaceAll('"', '&quot;')
 		.replaceAll("'", '&#39;');
+}
+
+/**
+ * 產生 SVG `<text>` 元素：`attrs` 為已組好的屬性字串（含 x、y、樣式），`content` 會經 escapeXmlAllChars 跳脫。
+ *
+ * @param attrs 屬性字串，不含 `<text` 與結尾 `>`
+ * @param content 文字內容（未跳脫）
+ */
+export function svgText(attrs: string, content: string | number): string {
+	return `<text ${attrs}>${escapeXmlAllChars(content)}</text>`;
 }
 
 function escapeCssAttr(val: string): string {
@@ -137,7 +150,7 @@ export function isSelectionActive(
 /** 將 `EditorSelection` 編碼為 SVG `<g class="selectable">` 之 `data-*` 屬性字串。 */
 function encodeSelectionAttrs(target: EditorSelection, options?: SelectionEncodeOptions): string {
 	const prefix = options?.includePartAttr ? `data-part-idx="${target.partIdx}" ` : '';
-	const measureNo = 'measureNo' in target ? escapeXmlAttr(target.measureNo ?? '') : '';
+	const measureNo = 'measureNo' in target ? escapeXmlAllChars(target.measureNo ?? '') : '';
 	switch (target.kind) {
 		case 'pitch':
 			return `${prefix}data-select-type="pitch" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-pitch-idx="${target.pitchIdx}"`;
@@ -146,18 +159,18 @@ function encodeSelectionAttrs(target: EditorSelection, options?: SelectionEncode
 		case 'technique':
 			return `${prefix}data-select-type="technique" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-index="${target.index}"`;
 		case 'articulation':
-			return `${prefix}data-select-type="articulation" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-attr="${escapeXmlAttr(target.attr)}"`;
+			return `${prefix}data-select-type="articulation" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-attr="${escapeXmlAllChars(target.attr)}"`;
 		case 'tie':
 		case 'chordName':
 			return `${prefix}data-select-type="${target.kind}" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}"`;
 		case 'slur':
-			return `${prefix}data-select-type="slur" data-slur-id="${escapeXmlAttr(target.slurId)}"`;
+			return `${prefix}data-select-type="slur" data-slur-id="${escapeXmlAllChars(target.slurId)}"`;
 		case 'barline':
 			return `${prefix}data-select-type="barline" data-measure-no="${measureNo}" data-barline-side="${target.side}"`;
 		case 'measureNo':
 			return `${prefix}data-select-type="measureNo" data-measure-no="${measureNo}"`;
 		case 'lyric':
-			return `${prefix}data-select-type="lyric" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-verse="${escapeXmlAttr(target.verse)}"`;
+			return `${prefix}data-select-type="lyric" data-measure-no="${measureNo}" data-voice-idx="${target.voiceIdx}" data-event-idx="${target.eventIdx}" data-verse="${escapeXmlAllChars(target.verse)}"`;
 		case 'meta': {
 			const mAttr = target.measureNo !== undefined ? ` data-measure-no="${measureNo}"` : '';
 			return `${prefix}data-select-type="meta" data-meta-field="${target.field}"${mAttr}`;

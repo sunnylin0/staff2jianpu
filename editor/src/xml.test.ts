@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escapeXmlAttr } from './selection-codec';
+import { escapeXmlAllChars } from './selection-codec';
 import {
 	childText,
 	decodeXmlBytes,
@@ -45,7 +45,7 @@ describe('XML 跳脫的兩種行為', () => {
 		expect(escapeXmlText("Don't")).toBe("Don't");
 	});
 
-	it('escapeXmlAttr 會跳脫單引號為 &#39;，供 selection 屬性使用', () => {
-		expect(escapeXmlAttr("Don't")).toBe('Don&#39;t');
+	it('escapeXmlAllChars 會跳脫單引號為 &#39;，供 selection 屬性使用', () => {
+		expect(escapeXmlAllChars("Don't")).toBe('Don&#39;t');
 	});
 });

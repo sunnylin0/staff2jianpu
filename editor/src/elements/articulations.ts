@@ -1,5 +1,5 @@
 /** 演奏與裝飾記號：尺寸只在這裡定義，繪製、總高度與占寬都由此取得。 */
-import { escapeXmlAttr } from '../selection-codec';
+import { escapeXmlAllChars } from '../selection-codec';
 import { DEFAULT_NOTE_SIZE, svgColor } from '../styles';
 import type { ElementStyle, NoteEvent } from '../types';
 
@@ -57,7 +57,7 @@ const px = (value: number): string => value.toFixed(1);
 function createPen(centerX: number, style: ElementStyle) {
 	const sc = markScale(style);
 	const color = svgColor(style.color);
-	const font = `font-family="${escapeXmlAttr(style.font)}"`;
+	const font = `font-family="${escapeXmlAllChars(style.font)}"`;
 	const italic = style.italic ? ' font-style="italic"' : '';
 	const bold = style.bold ? ' font-weight="700"' : '';
 	const strokeWidth = (width: number): number => Number((width * sc).toFixed(2));
