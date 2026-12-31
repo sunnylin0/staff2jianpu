@@ -2670,7 +2670,8 @@ document.body.addEventListener('drop', (e) => {
 
 const zoomControl = setupZoom({
 	root: editorMain,
-	panes: [{ scroller: canvas, pageSelector: '.page-sheet' }],
+	scroller: canvas,
+	pageSelector: '.page-sheet',
 	outBtn: document.getElementById('zoom-out-btn') as HTMLButtonElement,
 	resetBtn: document.getElementById('zoom-reset-btn') as HTMLButtonElement,
 	inBtn: document.getElementById('zoom-in-btn') as HTMLButtonElement,
