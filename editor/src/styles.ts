@@ -4,7 +4,6 @@ import type {
 	MeasureNoEnclosure,
 	MeasureNoPosition,
 	Offset2D,
-	Part,
 	ProjectLayout,
 	StyleCategoryKey,
 	StyleTemplate,
@@ -390,23 +389,6 @@ export function resolveLayout(raw?: Partial<ProjectLayout>): ResolvedLayout {
 		},
 		lyricOffsets: resolveLyricOffsets(raw?.lyricOffsets),
 	};
-}
-
-export function toggleMeasureBreak(
-	part: Part,
-	measureNo: number,
-	kind: 'sysBreak' | 'pageBreak',
-	enabled: boolean,
-): boolean {
-	const pm = part.measures.find((m) => m.no === measureNo);
-	if (!pm) return false;
-	if (kind === 'sysBreak') {
-		// 僅異動使用者手動斷行標記，保留原譜 sysBreak 以便切回「依原譜」模式
-		pm.manualBreak = enabled;
-	} else {
-		pm.pageBreak = enabled;
-	}
-	return true;
 }
 
 export function createStyleTemplate(

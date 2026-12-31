@@ -13,8 +13,8 @@ import {
 	resolveStyles,
 	saveStyleTemplateToStorage,
 	setCategoryStyle,
-	toggleMeasureBreak,
 } from './styles';
+import { toggleMeasureBreak } from './workspace-measures';
 import type { JianpuProject, NoteEvent, PartMeasure } from './types';
 
 function makeQuarterNote(step: 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B' = 'C'): NoteEvent {

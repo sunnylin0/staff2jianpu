@@ -11,9 +11,31 @@ import {
 } from './measure-clipboard';
 import type { MeasureSelection } from './measure-selection';
 import { reflowClip } from './note-reflow';
-import { resolveLayout, toggleMeasureBreak } from './styles';
+import { resolveLayout } from './styles';
 import type { JianpuProject, Part } from './types';
 import { widthScope, type WorkspaceCore } from './workspace-core';
+
+/**
+ * 切換小節的手動斷行（`sysBreak`）或換頁（`pageBreak`）標記。
+ * 只異動使用者標記，保留原譜的 sysBreak，方便切回「依原譜」模式。
+ *
+ * @returns 找不到該小節時為 `false`
+ */
+export function toggleMeasureBreak(
+	part: Part,
+	measureNo: number,
+	kind: 'sysBreak' | 'pageBreak',
+	enabled: boolean,
+): boolean {
+	const pm = part.measures.find((m) => m.no === measureNo);
+	if (!pm) return false;
+	if (kind === 'sysBreak') {
+		pm.manualBreak = enabled;
+	} else {
+		pm.pageBreak = enabled;
+	}
+	return true;
+}
 
 export type MeasureContentOp = 'copy' | 'cut' | 'paste' | 'pasteNotes' | 'clear';
 
