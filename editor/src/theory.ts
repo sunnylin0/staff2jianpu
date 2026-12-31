@@ -1,3 +1,4 @@
+import { findMeasureIn } from './measure-lookup';
 import type {
 	CanonicalPitch,
 	Clef,
@@ -217,7 +218,7 @@ export function effectiveJianpuKeyAt(
 	globalMeasures: readonly GlobalMeasure[],
 	measureNo: number,
 ): number {
-	const globalKey = globalMeasures.find((gm) => gm.no === measureNo)?.key ?? 0;
+	const globalKey = findMeasureIn(globalMeasures, measureNo)?.key ?? 0;
 	return resolveJianpuKey(part, measureNo, globalKey);
 }
 

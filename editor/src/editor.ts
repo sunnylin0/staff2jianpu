@@ -1,3 +1,4 @@
+import { findGlobalMeasure, findMeasureIn, indexOfMeasureIn } from './measure-lookup';
 import { normalizeChordName } from './chord-name';
 import { measureBeats } from './jianpu';
 import { partViewColumns, partViewIndices } from './grand-staff';
@@ -158,8 +159,8 @@ function getMeasureContext(
 	measureNo: number,
 ): { part: Part; gm: GlobalMeasure; pm: PartMeasure } | null {
 	const part = project.parts[partIdx];
-	const gm = project.global.measures.find((m) => m.no === measureNo);
-	const pm = part?.measures.find((m) => m.no === measureNo);
+	const gm = findGlobalMeasure(project, measureNo);
+	const pm = findMeasureIn(part?.measures ?? [], measureNo);
 	if (!part || !gm || !pm) return null;
 	return { part, gm, pm };
 }
@@ -293,7 +294,7 @@ export function moveNoteSelection(
 	if (!part) return null;
 
 	if (shiftExtend) {
-		const pm = part.measures.find((m) => m.no === sel.measureNo);
+		const pm = findMeasureIn(part.measures, sel.measureNo);
 		const events = pm?.voices[sel.voiceIdx]?.events;
 		if (!events || events.length === 0) return sel;
 		const curRange = sel.range && sel.range.length > 0 ? [...sel.range] : [sel.eventIdx];
@@ -309,7 +310,7 @@ export function moveNoteSelection(
 		return { ...sel, eventIdx: nextIdx, pitchIdx: 0, wholeEvent: false, range, anchorIdx: anchor };
 	}
 
-	const mIdx = part.measures.findIndex((m) => m.no === sel.measureNo);
+	const mIdx = indexOfMeasureIn(part.measures, sel.measureNo);
 	if (mIdx < 0) return null;
 	const rests = restSpans(part.measures);
 	/** 展開的休止不論存成幾個休止符，畫面上都只有一個。 */
@@ -786,7 +787,7 @@ export function deleteSelectionCommand(project: JianpuProject, sel: EditorSelect
 
 	if (sel.kind === 'meta') {
 		if (sel.field === 'section' || sel.field === 'tempo') {
-			const gm = project.global.measures.find((m) => m.no === (sel.measureNo ?? 1));
+			const gm = findGlobalMeasure(project, sel.measureNo ?? 1);
 			if (!gm) return false;
 			if (sel.field === 'section') {
 				if (!gm.section) return false;
@@ -943,7 +944,7 @@ export function nextLyricNoteCursor(
 ): Extract<EditorSelection, { kind: 'pitch' }> | null {
 	const part = project.parts[sel.partIdx];
 	if (!part) return null;
-	const mIdx = part.measures.findIndex((m) => m.no === sel.measureNo);
+	const mIdx = indexOfMeasureIn(part.measures, sel.measureNo);
 	if (mIdx < 0) return null;
 
 	const curEvents = part.measures[mIdx]!.voices[sel.voiceIdx]?.events ?? [];
@@ -1276,7 +1277,7 @@ export function setMeasureSkeletonCommand(
 	measureNo: number,
 	patch: MeasureSkeletonPatch,
 ): boolean {
-	const gm = project.global.measures.find((m) => m.no === measureNo);
+	const gm = findGlobalMeasure(project, measureNo);
 	if (!gm) return false;
 	let changed = false;
 	const following = project.global.measures.slice(project.global.measures.indexOf(gm));
@@ -1367,7 +1368,7 @@ export function setTextContentCommand(
 			else delete project.meta.footerNote;
 			return true;
 		}
-		const gm = project.global.measures.find((m) => m.no === (sel.measureNo ?? 1));
+		const gm = findGlobalMeasure(project, sel.measureNo ?? 1);
 		if (!gm) return false;
 		if (sel.field === 'section') {
 			const nextVal = trimmed || null;

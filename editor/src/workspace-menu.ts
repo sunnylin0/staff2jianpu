@@ -1,4 +1,5 @@
 /** 右鍵選單：開啟時判斷各項目能否使用，並執行選到的動作；項目宣告在 `workspace-menu-items.ts`。 */
+import { findGlobalMeasure, findMeasureIn } from './measure-lookup';
 import {
 	addChordToneCommand,
 	deleteSelectionCommand,
@@ -254,7 +255,7 @@ export function createMenuControl(
 		core.cancelInlineEdit();
 		const { project } = state;
 		const part = project?.parts[partIdx];
-		const pm = measureNo !== null && measureNo > 0 && part?.measures.find((m) => m.no === measureNo);
+		const pm = measureNo !== null && measureNo > 0 && findMeasureIn(part?.measures ?? [], measureNo);
 		const isPageText = hit?.kind === 'text' && hit.source === 'inserted' && hit.measureNo === 0;
 		if (!project || !part || (!pm && !isPageText)) {
 			close();
@@ -312,7 +313,7 @@ export function createMenuControl(
 	}
 
 	function editSkeleton(measureNo: number, field: SkeletonField, value?: string): boolean {
-		const gm = state.project?.global.measures.find((m) => m.no === measureNo);
+		const gm = state.project ? findGlobalMeasure(state.project, measureNo) : undefined;
 		if (!gm) return false;
 		const { prompt, current, parse } = SKELETON_FIELDS[field];
 		const raw = value ?? ask(prompt, current(gm));

@@ -46,17 +46,18 @@
 
 <article id="c2" class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
   <div class="flex flex-wrap items-center gap-2">
-    <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-xs font-semibold">Strong</span>
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正</span>
     <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">shared code</span>
   </div>
+  <p class="text-sm text-emerald-800">已完成：新增 measure-lookup.ts，收納全曲小節與分部小節的查找（findGlobalMeasure、findPartMeasure 與 index 版本），約 15 處內聯 find/findIndex 改用共用入口；workspace-core.ts 保留 findPartMeasure 的 re-export。pnpm run check 通過（90 個測試檔、989 項測試）。</p>
   <h2 class="font-serif text-2xl">小節號查找散落約 20 處，已有等價 helper 卻沒被共用</h2>
   <div class="font-mono text-sm text-slate-700 space-y-1">
     <div>editor/src/editor.ts:155　getMeasureContext（內聯查找）</div>
     <div>editor/src/editor.ts:296、312、789、946、1279、1370；workspace-measures.ts:30、180、192；workspace-menu.ts:257、315；workspace.ts:179；skeleton-edit.ts:53、112、137、150；measure-widths.ts:121；measure-clipboard.ts:170</div>
   </div>
-  <p class="text-sm text-slate-700">探索代理人指出 workspace-core.ts 有 findPartMeasure，但我用 grep 查無此 export，該部分不成立。實際重複的是 <span class="font-mono">.find((m) =&gt; m.no === measureNo)</span> 與 <span class="font-mono">(sel.measureNo ?? 1)</span> 預設值的寫法。</p>
+  <p class="text-sm text-slate-700">探索代理人指出 workspace-core.ts 有 findPartMeasure，此說法成立（它是 export const，先前 grep 漏掉了）。實際重複的是 <span class="font-mono">.find((m) =&gt; m.no === measureNo)</span> 與 <span class="font-mono">(sel.measureNo ?? 1)</span> 預設值的寫法。</p>
   <ul class="text-sm list-disc pl-5 space-y-1">
-    <li>建議：在單一 module 提供 findGlobalMeasure 與 findPartMeasure（含 index 版本）。</li>
+    <li>建議：在單一 module（measure-lookup.ts）提供 findGlobalMeasure 與 findPartMeasure（含 index 版本）。</li>
     <li>locality：小節號身分規則（例如日後允許重複編號）只需在一處修改。</li>
   </ul>
 </article>
@@ -103,7 +104,7 @@
     <div>editor/src/selection-codec.ts:47 parseFiniteIntAttr（薄包裝）、editor/src/main.ts:1332 parseFiniteInput（薄包裝）</div>
     <div>editor/src/zoom.ts:21 clampZoom（同為 min/max 鉗制，無有限性檢查）</div>
   </div>
-  <p class="text-sm text-slate-700">探索代理人提到 elements/staff-arcs.ts:184 的 clamp，但我用 grep 查無此定義，該部分不成立。</p>
+  <p class="text-sm text-slate-700">探索代理人提到 elements/staff-arcs.ts:184 的 clamp，此說法成立（它是 const 宣告，先前 grep 漏掉了）。</p>
   <ul class="text-sm list-disc pl-5 space-y-1">
     <li>建議：移到小型 numeric module，移除兩個薄包裝。</li>
     <li>效益中等（每處僅一行），但能讓 styles.ts 專注於樣式正規化。</li>
@@ -114,8 +115,8 @@
 
 <section class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
   <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
-  <h2 class="font-serif text-2xl"><a class="underline" href="#c2">候選 2：小節號查找散落約 20 處</a></h2>
-  <p class="text-sm text-slate-300">候選 1 已修正。下一個建議是候選 2：小節號查找有重複寫法，呼叫點多，locality 收益最大；屬 Strong，動工前先確認 findPartMeasure 是否真的存在，因為探索代理人的這個說法已被 grep 否定。</p>
+  <h2 class="font-serif text-2xl"><a class="underline" href="#c3">候選 3：小節、歌詞、文字、小節號的 move／nudge／reset 命令結構重複</a></h2>
+  <p class="text-sm text-slate-300">候選 1、2 已修正。下一個建議是候選 3；屬 Worth exploring（推論），動工前先確認各處寫法的確切差異。</p>
 </section>
 
 </main>

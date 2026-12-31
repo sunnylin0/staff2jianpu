@@ -7,7 +7,7 @@ import type { CrowdedLine } from './jianpu';
 import type { MeasureBox, MeasureSelection } from './measure-selection';
 import type { MeasureLine } from './measure-widths';
 import type { PlayerState } from './playback';
-import type { DurationValue, JianpuProject, LyricPlacementOverride, NoteEvent, PartMeasure } from './types';
+import type { DurationValue, JianpuProject, LyricPlacementOverride, NoteEvent } from './types';
 import type { DragPreview } from './workspace-drag';
 import type { ContextMenuModel } from './workspace-menu-items';
 
@@ -116,11 +116,8 @@ export const isGrandStaffView = ({ viewMode, project, activePartIdx }: Workspace
 export const rowPrefix = (state: WorkspaceState, partIdx: number): string =>
 	state.viewMode === 'score' || isGrandStaffView(state) ? `.score-part-row[data-part-idx="${partIdx}"] ` : '';
 
-/** 選取所在的分部小節；小節已不存在時為 `undefined`。 */
-export const findPartMeasure = (
-	proj: JianpuProject,
-	{ partIdx, measureNo }: { partIdx: number; measureNo: number },
-): PartMeasure | undefined => proj.parts[partIdx]?.measures.find(({ no }) => no === measureNo);
+export { findPartMeasure } from './measure-lookup';
+import { findPartMeasure } from './measure-lookup';
 
 function firstVoiceEvent(proj: JianpuProject, sel: EventSelection): NoteEvent | null {
 	if (sel.voiceIdx !== 0) return null;

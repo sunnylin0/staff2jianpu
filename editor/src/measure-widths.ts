@@ -1,4 +1,5 @@
 /** 小節寬度倍率：套用到一行、拖動小節線的範圍限制、倍率換算與存檔格式。 */
+import { indexOfMeasureIn } from './measure-lookup';
 import { distributeWidths } from './elements/spacing';
 
 /** 以小節號為鍵的寬度倍率；沒有列出的小節視為 1。 */
@@ -118,7 +119,7 @@ export function findInnerBarline(
 	{ measureNo, side }: { measureNo: number; side: 'left' | 'right' },
 ): InnerBarline | null {
 	for (const line of lines) {
-		const index = line.findIndex((m) => m.no === measureNo);
+		const index = indexOfMeasureIn(line, measureNo);
 		if (index < 0) continue;
 		const last = line.length - 1;
 		if (side === 'right' && index === last) return { line, left: index, end: true };

@@ -1,4 +1,5 @@
 /** 拖動小節線、小節號、歌詞、記號與插入的文字：預覽位移，放開後才寫入樂譜。 */
+import { findMeasureIn } from './measure-lookup';
 import {
 	moveAnchoredTextCommand,
 	moveBarlineCommand,
@@ -156,7 +157,7 @@ export function createDragControl(core: WorkspaceCore): DragControl {
 				return at(
 					target.mode === 'base'
 						? ly.measureNoOffset[ly.measureNoPosition === 'lineEnd' ? 'lineEnd' : 'lineStart']
-						: part.measures.find((m) => m.no === target.measureNo)?.measureNoOffset,
+						: findMeasureIn(part.measures, target.measureNo)?.measureNoOffset,
 				);
 			}
 			case 'lyric': {

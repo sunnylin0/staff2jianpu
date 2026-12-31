@@ -1,4 +1,5 @@
 /** 小節內容的複製、清空與貼上；拍號、小節線、換行與小節寬度不屬於內容。規則見規格 0004 第 4、5 節。 */
+import { findGlobalMeasureIndex } from './measure-lookup';
 import { extendLineStarts } from './line-starts';
 import { restSpans, splitRestsAround } from './multi-rest';
 import { fillRestSpans } from './skeleton-align';
@@ -166,8 +167,7 @@ function renewIds(measures: readonly MeasureContent[], part: Part): void {
 	}
 }
 
-const indexOfMeasure = (project: JianpuProject, no: number): number =>
-	project.global.measures.findIndex((m) => m.no === no);
+const indexOfMeasure = (project: JianpuProject, no: number): number => findGlobalMeasureIndex(project, no);
 
 /** 複製範圍內各分部的小節內容。 */
 export function copyMeasures(project: JianpuProject, { partIdxs, fromNo, toNo }: MeasureRange): MeasureClip {

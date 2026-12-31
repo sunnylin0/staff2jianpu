@@ -1,4 +1,5 @@
 /** 以小節為單位的操作：複製、剪下、貼上、清空，以及設定換行與換頁。 */
+import { findMeasureIn } from './measure-lookup';
 import { hasAdjustedLines, setLineStartsCommand } from './editor';
 import { partViewIndices } from './grand-staff';
 import { moveLineStarts, toggleLineStart } from './line-starts';
@@ -27,7 +28,7 @@ export function toggleMeasureBreak(
 	kind: 'sysBreak' | 'pageBreak',
 	enabled: boolean,
 ): boolean {
-	const pm = part.measures.find((m) => m.no === measureNo);
+	const pm = findMeasureIn(part.measures, measureNo);
 	if (!pm) return false;
 	if (kind === 'sysBreak') {
 		pm.manualBreak = enabled;
@@ -189,7 +190,7 @@ export function createMeasureActions(core: WorkspaceCore): MeasureActions {
 	function togglePageBreak(partIdx: number, measureNo: number): boolean {
 		return mutate((proj) => {
 			const part = proj.parts[partIdx];
-			const measure = part?.measures.find((m) => m.no === measureNo);
+			const measure = findMeasureIn(part?.measures ?? [], measureNo);
 			if (!part || !measure) return false;
 			return toggleMeasureBreak(part, measureNo, 'pageBreak', !measure.pageBreak);
 		});

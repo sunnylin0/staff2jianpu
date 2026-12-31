@@ -1,4 +1,5 @@
 /** 全曲小節骨架的增刪：所有分部同步，並重編以小節號記錄的資料。 */
+import { findGlobalMeasureIndex, indexOfMeasureIn } from './measure-lookup';
 import { partViewColumns, partViewIndices } from './grand-staff';
 import { renumberLayoutData } from './measure-layout-scope';
 import { isMultiRest, restLength, restSpans } from './multi-rest';
@@ -108,8 +109,7 @@ export function insertMeasuresAfterCommand(
 }
 
 export function insertMeasureCommand(project: JianpuProject, afterMeasureNo: number): boolean {
-	const afterIdx =
-		afterMeasureNo <= 0 ? -1 : project.global.measures.findIndex((m) => m.no === afterMeasureNo);
+	const afterIdx = afterMeasureNo <= 0 ? -1 : findGlobalMeasureIndex(project, afterMeasureNo);
 	if (afterMeasureNo > 0 && afterIdx < 0) return false;
 	const insertIdx = afterIdx + 1;
 	const refGm = project.global.measures[Math.max(0, afterIdx)] ?? project.global.measures[0];
@@ -134,7 +134,7 @@ export function insertMeasureCommand(project: JianpuProject, afterMeasureNo: num
  */
 export function deleteMeasureCommand(project: JianpuProject, measureNo: number): boolean {
 	if (project.global.measures.length <= 1) return false;
-	const mIdx = project.global.measures.findIndex((m) => m.no === measureNo);
+	const mIdx = findGlobalMeasureIndex(project, measureNo);
 	if (mIdx < 0) return false;
 	passRestWidthsOn(project, measureNo);
 	const { measures } = project.global;
@@ -147,7 +147,7 @@ export function deleteMeasureCommand(project: JianpuProject, measureNo: number):
 	}
 
 	for (const part of project.parts) {
-		const pIdx = part.measures.findIndex((pm) => pm.no === measureNo);
+		const pIdx = indexOfMeasureIn(part.measures, measureNo);
 		const rmIdx = pIdx >= 0 ? pIdx : mIdx < part.measures.length ? mIdx : -1;
 		if (rmIdx < 0) continue;
 

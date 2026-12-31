@@ -2,6 +2,7 @@
  * 編輯器核心：保存樂譜、選取與檢視等狀態，並負責復原、選取與文字編輯。
  * 拖動、小節操作、右鍵選單、快捷鍵與播放各在 `workspace-*.ts`，都經由 `WorkspaceCore` 改變狀態。
  */
+import { findGlobalMeasure } from './measure-lookup';
 import { formatLyricDisplayText } from './elements/text-metrics';
 import {
 	EditorHistory,
@@ -176,7 +177,7 @@ function getMetaOrTextLabelAndValue(
 	sel: EditorSelection,
 ): { label: string; value: string } | null {
 	if (sel.kind === 'meta') {
-		const gm = proj.global.measures.find((m) => m.no === (sel.measureNo ?? 1));
+		const gm = findGlobalMeasure(proj, sel.measureNo ?? 1);
 		const part = proj.parts[sel.partIdx];
 		switch (sel.field) {
 			case 'title':
