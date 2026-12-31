@@ -163,3 +163,7 @@ _Avoid_: 隱藏備份、圖面辨識資料
 內含 **內嵌專案資料** 的本專案 PDF 或 SVG（含外框化 SVG 與打包 `.zip`），既可作為印刷／檢視圖檔，亦可重新匯入編輯器進行完整編修或 **分部** 合併；有別於不含此資料的純視覺外部圖檔。
 _Avoid_: 原始檔
 
+
+**觸控手勢（TouchGesture）**:
+單一 **deep module** `touch-gesture.ts`，負責觸控指標的狀態：雙指捏合、單指按壓的長按與鎖定捲動、放開後補送 click 的防護，以及譜面的 `touch-action`。與 DOM 無關，每次指標事件回傳意圖（例如捏合倍率、是否阻止捲動）；DOM 繫接由 `touch-gesture-adapter.ts` 負責。
+_Avoid_: 手勢服務、指標管理器

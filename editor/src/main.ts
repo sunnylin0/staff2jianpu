@@ -101,14 +101,9 @@ import {
 	removeLyricRowCommand,
 	setLyricRowVisibleCommand,
 } from './lyric-rows';
-import { pinchZoom, setupZoom } from './zoom';
-import { isSameSelection, nearestWithin, shouldStartDrag, TOUCH_HIT_RADIUS_PX } from './touch-input';
-import {
-	createLongPress,
-	LONG_PRESS_CLICK_GUARD_MS,
-	LONG_PRESS_MS,
-	LONG_PRESS_TOLERANCE_PX,
-} from './long-press';
+import { setupZoom } from './zoom';
+import { bindTouchGesture } from './touch-gesture-adapter';
+import { createTouchGesture, isSameSelection, nearestWithin, TOUCH_HIT_RADIUS_PX } from './touch-gesture';
 import { sideMenuTargetFor } from './side-menu';
 import { setupServiceWorker } from './pwa-register';
 
@@ -2290,46 +2285,19 @@ canvas.addEventListener('mousedown', (e) => {
 	if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 });
 
-/** 目前按在畫面上的觸控指標位置，用於判斷單指拖曳或雙指捏合。 */
-const touchPointers = new Map<number, { x: number; y: number }>();
-/** 雙指捏合開始時的兩指距離與倍率；沒有捏合時為 null。 */
-let pinchStart: { dist: number; zoom: number } | null = null;
-/** 單指拖曳進行中（觸控）；拖曳期間阻止瀏覽器捲動。 */
-let touchDragging = false;
-
-function touchGeometry(): { dist: number; x: number; y: number } {
-	const [a, b] = [...touchPointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
-	return { dist: Math.hypot(b.x - a.x, b.y - a.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-}
-
-/** 第二根手指按下：取消進行中的拖曳與長按，開始雙指捏合。 */
-function startPinch(): void {
-	workspace.cancelDrag();
-	longPress.cancel();
-	touchDragging = false;
-	pinchStart = { dist: touchGeometry().dist, zoom: zoomControl.getZoom() };
-}
-
-/** 觸控指標離開：捏合結束時忽略接著補送的 click，避免誤選。 */
-function releaseTouchPointer(id: number): void {
-	if (!touchPointers.delete(id)) return;
-	if (pinchStart && touchPointers.size < 2) {
-		pinchStart = null;
-		longPressClickGuardUntil = performance.now() + LONG_PRESS_CLICK_GUARD_MS;
-	}
-	if (touchPointers.size === 0) touchDragging = false;
-}
+/** 觸控手勢狀態機（指標追蹤、捏合、長按、click 防護）；DOM 繫接見 touch-gesture-adapter.ts。 */
+const gesture = createTouchGesture({
+	setTimer: (fn, ms) => window.setTimeout(fn, ms),
+	clearTimer: (id) => window.clearTimeout(id),
+	now: () => performance.now(),
+});
 
 canvas.addEventListener('pointerdown', (e) => {
 	lastPointerType = e.pointerType;
-	if (e.pointerType === 'touch') {
-		touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-		if (touchPointers.size === 2) {
-			startPinch();
-			return;
-		}
-		if (touchPointers.size > 2) return;
-	}
+});
+
+/** 指標按在譜面上（非捏合）時的命中與拖曳判斷。 */
+function handleTargetPress(e: PointerEvent): void {
 	const st = snap();
 	if (e.button !== 0 || !st.project || st.insertTextMode) return;
 	const target = e.target as Element | null;
@@ -2338,22 +2306,17 @@ canvas.addEventListener('pointerdown', (e) => {
 	const hit = decodeSelectionFromElement(selectableEl, st.activePartIdx);
 	const svgEl = selectableEl instanceof SVGElement ? selectableEl.ownerSVGElement : null;
 	if (!hit || !svgEl) return;
-	// 觸控長按開啟選單；移動超過容忍值即取消，讓位給拖曳與捲動
-	// 只有第一根手指觸發長按，避免第二指按下重設計時
-	if (e.pointerType === 'touch' && e.isPrimary) {
-		longPressFired = false;
-		longPress.start(e.clientX, e.clientY, () => openLongPressMenu(e));
-	}
-	// 觸控只有在元素已選取時才拖曳，否則讓瀏覽器捲動譜面（先點選、再拖曳）
-	const isSelected = st.measureSelection === null && isSameSelection(hit, st.selection);
-	// 觸控已選取的元素（含不可拖曳的音符）一律阻止捲動，避免手指滑動時譜面跟著動
-	if (e.pointerType === 'touch' && isSelected) {
-		touchDragging = true;
-		canvas.style.touchAction = 'none';
-	}
-	if (!shouldStartDrag(e.pointerType, isSelected)) return;
-	// 觸控拖曳時禁止瀏覽器接管為捲動，放開後在 pointerup 還原
-	if (e.pointerType === 'touch') canvas.style.touchAction = 'none';
+	// 觸控按壓：啟動長按、已選取的元素鎖定捲動，並決定是否允許拖曳（觸控只有已選取時才拖曳）
+	const selected = st.measureSelection === null && isSameSelection(hit, st.selection);
+	const { allowDrag } = gesture.press({
+		pointerType: e.pointerType,
+		isPrimary: e.isPrimary,
+		x: e.clientX,
+		y: e.clientY,
+		selected,
+		onLongPress: () => openLongPressMenu(e),
+	});
+	if (!allowDrag) return;
 	const metrics = getSvgMetrics(svgEl);
 
 	if (hit.kind === 'barline') {
@@ -2366,7 +2329,7 @@ canvas.addEventListener('pointerdown', (e) => {
 		});
 		if (started) {
 			e.preventDefault();
-			touchDragging = e.pointerType === 'touch';
+			gesture.dragStarted(e.pointerType);
 		}
 	} else if (hit.kind === 'measureNo') {
 		const started = workspace.beginDrag({
@@ -2383,7 +2346,7 @@ canvas.addEventListener('pointerdown', (e) => {
 		});
 		if (started) {
 			e.preventDefault();
-			touchDragging = e.pointerType === 'touch';
+			gesture.dragStarted(e.pointerType);
 		}
 	} else if (hit.kind === 'lyric') {
 		const started = workspace.beginDrag({
@@ -2403,7 +2366,7 @@ canvas.addEventListener('pointerdown', (e) => {
 		});
 		if (started) {
 			e.preventDefault();
-			touchDragging = e.pointerType === 'touch';
+			gesture.dragStarted(e.pointerType);
 		}
 	} else if (
 		hit.kind === 'chordName' ||
@@ -2419,7 +2382,7 @@ canvas.addEventListener('pointerdown', (e) => {
 		});
 		if (started) {
 			e.preventDefault();
-			touchDragging = e.pointerType === 'touch';
+			gesture.dragStarted(e.pointerType);
 		}
 	} else if (hit.kind === 'text' && hit.source === 'inserted') {
 		const started = workspace.beginDrag({
@@ -2431,9 +2394,20 @@ canvas.addEventListener('pointerdown', (e) => {
 		});
 		if (started) {
 			e.preventDefault();
-			touchDragging = e.pointerType === 'touch';
+			gesture.dragStarted(e.pointerType);
 		}
 	}
+}
+
+bindTouchGesture({
+	canvas,
+	gesture,
+	getZoom: () => zoomControl.getZoom(),
+	zoomAt: (zoom, x, y) => zoomControl.zoomAt(zoom, { x, y }),
+	cancelDrag: () => workspace.cancelDrag(),
+	moveDrag: (x, y) => workspace.moveDrag(x, y),
+	endDrag: (x, y) => workspace.endDrag(x, y),
+	onTargetPress: handleTargetPress,
 });
 
 // 只有行中的小節線能拖動，移到上面時才顯示左右箭頭
@@ -2449,52 +2423,6 @@ canvas.addEventListener('pointermove', (e) => {
 	syncMeasureHint(onElement || e.buttons !== 0 || snap().insertTextMode ? null : measureHitAt(e));
 });
 canvas.addEventListener('pointerleave', () => syncMeasureHint(null));
-
-window.addEventListener('pointermove', (e) => {
-	if (e.pointerType === 'touch' && touchPointers.has(e.pointerId)) {
-		touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-		// 雙指捏合：依兩指距離縮放，並以兩指中點為固定點
-		if (pinchStart && touchPointers.size === 2) {
-			const g = touchGeometry();
-			zoomControl.zoomAt(pinchZoom(pinchStart.zoom, pinchStart.dist, g.dist), g);
-			return;
-		}
-	}
-	// 只追蹤第一根手指；第二指的移動不影響長按
-	if (e.isPrimary) longPress.move(e.clientX, e.clientY);
-	workspace.moveDrag(e.clientX, e.clientY);
-});
-
-window.addEventListener('pointercancel', (e) => {
-	releaseTouchPointer(e.pointerId);
-	if (e.isPrimary) longPress.cancel();
-	workspace.cancelDrag();
-	canvas.style.touchAction = '';
-});
-
-window.addEventListener('pointerup', (e) => {
-	releaseTouchPointer(e.pointerId);
-	if (e.isPrimary) {
-		longPress.cancel();
-		// 長按放開後瀏覽器會補送 click，在防護時間內忽略
-		if (longPressFired) longPressClickGuardUntil = performance.now() + LONG_PRESS_CLICK_GUARD_MS;
-		longPressFired = false;
-	}
-	workspace.endDrag(e.clientX, e.clientY);
-	canvas.style.touchAction = '';
-});
-
-// 拖曳元素或雙指捏合時阻止瀏覽器捲動與頁面縮放；touchmove 必須非 passive 才能取消
-canvas.addEventListener(
-	'touchmove',
-	(e) => {
-		if (touchDragging || touchPointers.size >= 2) e.preventDefault();
-	},
-	{ passive: false },
-);
-// Safari 的頁面縮放手勢也阻止（整頁範圍），捏合只在樂譜區由指標事件縮放
-document.addEventListener('gesturestart', (e) => e.preventDefault());
-document.addEventListener('gesturechange', (e) => e.preventDefault());
 
 canvas.addEventListener('dblclick', (e) => {
 	const selectableEl = (e.target as Element | null)?.closest('.selectable');
@@ -2605,20 +2533,9 @@ canvas.addEventListener('contextmenu', (e) => {
 	if (openCanvasMenu(e)) e.preventDefault();
 });
 
-/** 觸控長按（票 12）：與右鍵相同的選單；移動超過容忍值即取消，讓位給拖曳與捲動。 */
-const longPress = createLongPress({
-	tolerancePx: LONG_PRESS_TOLERANCE_PX,
-	setTimer: (fn) => window.setTimeout(fn, LONG_PRESS_MS),
-	clearTimer: (id) => window.clearTimeout(id),
-});
-
-/** 本次按壓是否已觸發長按；放開時據此設定 click 防護。 */
-let longPressFired = false;
-/** 在此時間點之前的 click 都是長按放開後補送的，忽略之。 */
-let longPressClickGuardUntil = 0;
-
+/** 手勢結束後的 click 是否應忽略（長按或捏合放開後的補送 click）。 */
 function isLongPressClickSuppressed(): boolean {
-	return performance.now() < longPressClickGuardUntil;
+	return gesture.isClickSuppressed();
 }
 
 /**
@@ -2627,7 +2544,6 @@ function isLongPressClickSuppressed(): boolean {
  * @param e 按下時的指標事件，用來判斷目標與座標
  */
 function openLongPressMenu(e: PointerEvent): void {
-	longPressFired = true;
 	workspace.cancelDrag();
 	openCanvasMenu(e);
 }
