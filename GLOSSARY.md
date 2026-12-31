@@ -165,7 +165,7 @@ _Avoid_: 原始檔
 
 
 **觸控手勢（TouchGesture）**:
-單一 **deep module** `touch-gesture.ts`，負責觸控指標的狀態：雙指捏合、單指按壓的長按與鎖定捲動、放開後補送 click 的防護，以及譜面的 `touch-action`。與 DOM 無關，每次指標事件回傳意圖（例如捏合倍率、是否阻止捲動）；DOM 繫接由 `touch-gesture-adapter.ts` 負責。
+單一 **deep module** `touch-gesture.ts`，負責觸控指標的狀態：雙指捏合、單指按壓的長按，以及拖曳實際開始後鎖定捲動、放開後補送 click 的防護，以及譜面的 `touch-action`。與 DOM 無關，每次指標事件回傳意圖（例如捏合倍率、是否阻止捲動）；DOM 繫接由 `touch-gesture-adapter.ts` 負責。
 _Avoid_: 手勢服務、指標管理器
 
 

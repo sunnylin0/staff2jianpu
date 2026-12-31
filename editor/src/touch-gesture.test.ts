@@ -223,9 +223,9 @@ describe('createTouchGesture（假指標事件）', () => {
 	});
 });
 
-describe('選取後的觸控滑動（票 02，依票 01 選項 A）', () => {
-	it('選取音符後按下但未開始拖曳：不鎖定捲動，滑動會捲動譜面', () => {
-		const { gesture } = makeGesture();
+describe('選取後的觸控滑動（音符不移動）', () => {
+	/** 按下已選取的單指觸控，不開始拖曳。 */
+	const pressSelectedTouch = (gesture: ReturnType<typeof makeGesture>['gesture']) => {
 		gesture.down({ ...touch(1, 0, 0), zoom: 1 });
 		gesture.press({
 			pointerType: 'touch',
@@ -235,21 +235,18 @@ describe('選取後的觸控滑動（票 02，依票 01 選項 A）', () => {
 			selected: true,
 			onLongPress: vi.fn(),
 		});
+	};
+
+	it('選取音符後按下但未開始拖曳：不鎖定捲動，滑動會捲動譜面', () => {
+		const { gesture } = makeGesture();
+		pressSelectedTouch(gesture);
 		expect(gesture.preventScroll()).toBe(false);
 		expect(gesture.touchAction()).toBe('');
 	});
 
 	it('拖曳實際開始（例如歌詞）後才鎖定捲動', () => {
 		const { gesture } = makeGesture();
-		gesture.down({ ...touch(1, 0, 0), zoom: 1 });
-		gesture.press({
-			pointerType: 'touch',
-			isPrimary: true,
-			x: 0,
-			y: 0,
-			selected: true,
-			onLongPress: vi.fn(),
-		});
+		pressSelectedTouch(gesture);
 		gesture.dragStarted('touch');
 		expect(gesture.preventScroll()).toBe(true);
 		expect(gesture.touchAction()).toBe('none');
