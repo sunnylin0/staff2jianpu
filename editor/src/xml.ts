@@ -34,7 +34,7 @@ const NAMED_ENTITIES: Record<string, string> = {
 };
 
 /** 跳脫 XML 文字或雙引號屬性中的特殊字元。 */
-export function escapeXml(value: string): string {
+export function escapeXmlText(value: string): string {
 	return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>架構檢查：共用程式碼與可合併函式（2026-12-31）</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans">
+<main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+<header class="space-y-3">
+  <h1 class="font-serif text-3xl">架構檢查：共用程式碼與可合併函式</h1>
+  <p class="text-sm text-slate-600">2026-12-31 · 分支 feature/tablet-pwa-storage · 範圍 editor/src</p>
+  <p class="text-xs text-slate-500">以下為唯讀探索的結果，未執行測試。標註「推論」者是依函式簽名或片段判斷，尚未逐一讀完。已排除：觸控手勢、草稿復原、縮放錨點、匯出計畫、有效調、斷行搬移、側欄同步、換行策略、總譜與分譜版面、main.ts 匯入流程、abc-import、範本儲存、右鍵選單動作執行。</p>
+</header>
+
+<section class="space-y-10">
+
+<article id="c1" class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">shared code</span>
+  </div>
+  <p class="text-sm text-emerald-800">已完成：xml.ts 的 escapeXml 改名為 escapeXmlText（行為不變），移除三個檔案的 escapeXmlAttr alias。新增 2 項測試固定兩種跳脫行為；SVG 基準檔與 MusicXML 輸出未變。pnpm run check 通過（90 個測試檔、989 項測試）。</p>
+  <h2 class="font-serif text-2xl">XML 跳脫有兩個同名實作，靠 alias 掩蓋差異</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/xml.ts:37　escapeXml（跳脫 4 字元，不含 '）</div>
+    <div>editor/src/selection-codec.ts:27　escapeXmlAttr（跳脫 5 字元，含 ' → &amp;#39;）</div>
+    <div>editor/src/elements/articulations.ts:2、editor/src/jianpu-primitives.ts:26　以 escapeXmlAttr as escapeXml 匯入</div>
+  </div>
+  <div class="grid md:grid-cols-2 gap-6 text-sm">
+    <div class="rounded-lg border border-slate-200 p-4">
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before</p>
+      <p>同一個名稱 escapeXml 在兩個檔案代表不同行為；讀者無法從名稱判斷是否跳脫單引號。</p>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4">
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After</p>
+      <p>只保留 xml.ts 的 escapeXml，加入 ' 跳脫；selection-codec.ts 改為匯入它，移除 alias。</p>
+    </div>
+  </div>
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>locality：XML 跳脫規則只有一份</li>
+    <li>風險：SVG 字串快照若依賴 &amp;#39; 字面會變動（推論，未驗證）</li>
+  </ul>
+</article>
+
+<article id="c2" class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-xs font-semibold">Strong</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">shared code</span>
+  </div>
+  <h2 class="font-serif text-2xl">小節號查找散落約 20 處，已有等價 helper 卻沒被共用</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/editor.ts:155　getMeasureContext（內聯查找）</div>
+    <div>editor/src/editor.ts:296、312、789、946、1279、1370；workspace-measures.ts:30、180、192；workspace-menu.ts:257、315；workspace.ts:179；skeleton-edit.ts:53、112、137、150；measure-widths.ts:121；measure-clipboard.ts:170</div>
+  </div>
+  <p class="text-sm text-slate-700">探索代理人指出 workspace-core.ts 有 findPartMeasure，但我用 grep 查無此 export，該部分不成立。實際重複的是 <span class="font-mono">.find((m) =&gt; m.no === measureNo)</span> 與 <span class="font-mono">(sel.measureNo ?? 1)</span> 預設值的寫法。</p>
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>建議：在單一 module 提供 findGlobalMeasure 與 findPartMeasure（含 index 版本）。</li>
+    <li>locality：小節號身分規則（例如日後允許重複編號）只需在一處修改。</li>
+  </ul>
+</article>
+
+<article id="c3" class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">Worth exploring</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">推論</span>
+  </div>
+  <h2 class="font-serif text-2xl">小節、歌詞、文字、小節號的 move／nudge／reset 命令結構重複</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/editor.ts：moveMeasureNumberAnchorCommand（1509）、moveMeasureNumberBaseOffsetCommand（1530）、nudgeMeasureNumberCommand（1555）、resetMeasureNumberOffsetCommand（1582）、resetAllMeasureNumberOffsetsCommand（1591）、moveLyricAnchorCommand（1605）、nudgeLyricCommand（1668）、resetLyricOffsetCommand（1688）、resetAllLyricOffsetsCommand（1693）、moveAnchoredTextCommand（1465）、moveMarkCommand（1160）、nudgeMarkCommand（1170）</div>
+  </div>
+  <p class="text-sm text-slate-700">每組都做「鉗制 offset → 寫入或清除欄位」，normalizeOffset2D（1502）是共用核心，但只有部分命令使用。</p>
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>建議：抽出以欄位 accessor 為參數的 applyOffsetCommand 與 resetOffsetCommand，各命令只提供讀寫位置。</li>
+    <li>locality：鉗制與清除規則只需一處；各命令可縮短。</li>
+  </ul>
+</article>
+
+<article id="c4" class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">Worth exploring</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">推論</span>
+  </div>
+  <h2 class="font-serif text-2xl">依 selection kind 的 if 鏈重複同樣的分派</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/editor.ts：deleteSelectionCommand（773–930，約 13 個 sel.kind 分支）、getMarkOffset（1115–1153）、setTextContentCommand（1334–1430）；editor.ts 共 18 處 sel.kind ===</div>
+  </div>
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>建議：以表格分派（Record 依 kind 對應 handler），或把各 kind 的讀寫刪除放在對應 module。</li>
+    <li>注意：deleteSelectionCommand 的 pitch 分支（902 行起）較複雜，需保留細節（推論，未逐一閱讀）。</li>
+  </ul>
+</article>
+
+<article id="c5" class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-xs font-semibold">Speculative</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">shared code</span>
+  </div>
+  <h2 class="font-serif text-2xl">數值解析與鉗制函式分散在數處，解析 helper 放在樣式模組</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/styles.ts:30 parseFiniteNumber、styles.ts:49 parseFiniteInt、styles.ts:54 clampFinite</div>
+    <div>editor/src/selection-codec.ts:47 parseFiniteIntAttr（薄包裝）、editor/src/main.ts:1332 parseFiniteInput（薄包裝）</div>
+    <div>editor/src/zoom.ts:21 clampZoom（同為 min/max 鉗制，無有限性檢查）</div>
+  </div>
+  <p class="text-sm text-slate-700">探索代理人提到 elements/staff-arcs.ts:184 的 clamp，但我用 grep 查無此定義，該部分不成立。</p>
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>建議：移到小型 numeric module，移除兩個薄包裝。</li>
+    <li>效益中等（每處僅一行），但能讓 styles.ts 專注於樣式正規化。</li>
+  </ul>
+</article>
+
+</section>
+
+<section class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
+  <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
+  <h2 class="font-serif text-2xl"><a class="underline" href="#c2">候選 2：小節號查找散落約 20 處</a></h2>
+  <p class="text-sm text-slate-300">候選 1 已修正。下一個建議是候選 2：小節號查找有重複寫法，呼叫點多，locality 收益最大；屬 Strong，動工前先確認 findPartMeasure 是否真的存在，因為探索代理人的這個說法已被 grep 否定。</p>
+</section>
+
+</main>
+</body>
+</html>

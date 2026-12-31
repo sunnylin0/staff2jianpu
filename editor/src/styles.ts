@@ -8,7 +8,7 @@ import type {
 	StyleCategoryKey,
 	StyleTemplate,
 } from './types';
-import { escapeXml } from './xml';
+import { escapeXmlText } from './xml';
 import { TEXT_SLOT_STYLE_KEYS } from './text-slots';
 
 export interface StyleCategoryDef {
@@ -493,5 +493,5 @@ export function deleteStyleTemplateFromStorage(
 
 export function svgColor(color: string): string {
 	const safe = sanitizeColor(color);
-	return escapeXml(safe.toLowerCase() === '#111111' ? '#111' : safe);
+	return escapeXmlText(safe.toLowerCase() === '#111111' ? '#111' : safe);
 }

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { escapeXmlAttr } from './selection-codec';
 import {
 	childText,
 	decodeXmlBytes,
 	decodeXmlEntities,
-	escapeXml,
+	escapeXmlText,
 	findChild,
 	findChildren,
 	parseXml,
@@ -33,8 +34,18 @@ describe('xml core module', () => {
 	});
 
 	it('escapes and decodes XML entities predictably', () => {
-		expect(escapeXml(`A & <"B">`)).toBe('A &amp; &lt;&quot;B&quot;&gt;');
+		expect(escapeXmlText(`A & <"B">`)).toBe('A &amp; &lt;&quot;B&quot;&gt;');
 		expect(decodeXmlEntities('x&#x21;&unknown;')).toBe('x!&unknown;');
 		expect(decodeXmlEntities('x&#x01;&#x21;&unknown;', 'strictText')).toBe('x!');
+	});
+});
+
+describe('XML 跳脫的兩種行為', () => {
+	it('escapeXmlText 不跳脫單引號，輸出位元與舊版相同', () => {
+		expect(escapeXmlText("Don't")).toBe("Don't");
+	});
+
+	it('escapeXmlAttr 會跳脫單引號為 &#39;，供 selection 屬性使用', () => {
+		expect(escapeXmlAttr("Don't")).toBe('Don&#39;t');
 	});
 });

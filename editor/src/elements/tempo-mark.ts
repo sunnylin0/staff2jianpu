@@ -1,7 +1,7 @@
 /** 速度標示：拍子單位的音符、等號與每分鐘拍數。 */
 import { parseTempoBeat } from '../theory';
 import type { GlobalMeasure } from '../types';
-import { escapeXml } from '../xml';
+import { escapeXmlText } from '../xml';
 import { estimateTextWidth } from './text-metrics';
 
 type Tempo = NonNullable<GlobalMeasure['tempo']>;
@@ -56,7 +56,7 @@ export function renderTempoMark(
 ): string {
 	const { base, char, rest } = tempoParts(tempo);
 	const text = (left: number, content: string): string =>
-		`<text x="${left.toFixed(1)}" y="${Number(y.toFixed(1))}" ${textAttrs}>${escapeXml(content)}</text>`;
+		`<text x="${left.toFixed(1)}" y="${Number(y.toFixed(1))}" ${textAttrs}>${escapeXmlText(content)}</text>`;
 	if (char) return text(x, char + rest);
 	return `<g class="tempo-note" data-beat="${base}">${noteGlyph(base, x, y, size, color)}</g>${text(x + GLYPH_WIDTH * size, rest)}`;
 }

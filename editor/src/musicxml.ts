@@ -22,7 +22,15 @@ import {
 	resolveClef,
 	wholeFractionToDuration,
 } from './theory';
-import { childText, decodeXmlBytes, escapeXml, findChild, findChildren, parseXml, type XmlNode } from './xml';
+import {
+	childText,
+	decodeXmlBytes,
+	escapeXmlText,
+	findChild,
+	findChildren,
+	parseXml,
+	type XmlNode,
+} from './xml';
 import type {
 	BarLineLeft,
 	BarLineRight,
@@ -881,7 +889,7 @@ function emitHarmonyXml(segment: string, offset: number): string[] {
 		return [
 			'<harmony>',
 			'  <root><root-step text="">C</root-step></root>',
-			`  <kind text="${escapeXml(chordName)}${gap}">${chordName === 'N.C.' ? 'none' : 'other'}</kind>`,
+			`  <kind text="${escapeXmlText(chordName)}${gap}">${chordName === 'N.C.' ? 'none' : 'other'}</kind>`,
 			...offsetLines,
 			'</harmony>',
 		];
@@ -891,7 +899,7 @@ function emitHarmonyXml(segment: string, offset: number): string[] {
 	const lines = [
 		'<harmony>',
 		`  <root><root-step>${root}</root-step>${alterTag('root-alter', rootAlter)}</root>`,
-		`  <kind text="${escapeXml(suffix)}${gap}">${suffixToMusicXmlKind(suffix)}</kind>`,
+		`  <kind text="${escapeXmlText(suffix)}${gap}">${suffixToMusicXmlKind(suffix)}</kind>`,
 	];
 	if (bass) {
 		lines.push(`  <bass><bass-step>${bass.step}</bass-step>${alterTag('bass-alter', bass.alter)}</bass>`);
@@ -944,7 +952,7 @@ function endingXml(type: 'start' | 'stop' | 'discontinue', volta: string): strin
 	const attributes = `type="${type}" number="${number}"`;
 	return number || type !== 'start'
 		? `<ending ${attributes}/>`
-		: `<ending ${attributes}>${escapeXml(volta)}</ending>`;
+		: `<ending ${attributes}>${escapeXmlText(volta)}</ending>`;
 }
 
 /** MusicXML 允許的圓滑線編號。 */
@@ -1113,7 +1121,7 @@ function emitPitchNotesXml(
 					lines.push('    <extend/>');
 				} else {
 					lines.push(`    <syllabic>${ly.syllabic}</syllabic>`);
-					lines.push(`    <text>${escapeXml(ly.text)}</text>`);
+					lines.push(`    <text>${escapeXmlText(ly.text)}</text>`);
 				}
 				lines.push('  </lyric>');
 			}
@@ -1147,14 +1155,14 @@ export function projectToMusicXml(project: JianpuProject): string {
 		'<?xml version="1.0" encoding="UTF-8"?>',
 		'<score-partwise version="3.1">',
 		'  <work>',
-		`    <work-title>${escapeXml(project.meta.title || 'Untitled')}</work-title>`,
+		`    <work-title>${escapeXmlText(project.meta.title || 'Untitled')}</work-title>`,
 		'  </work>',
 	];
 
 	if (project.meta.composer) {
 		lines.push(
 			'  <identification>',
-			`    <creator type="composer">${escapeXml(project.meta.composer)}</creator>`,
+			`    <creator type="composer">${escapeXmlText(project.meta.composer)}</creator>`,
 			'    <encoding><software>staff2jianpu</software></encoding>',
 			'  </identification>',
 		);
@@ -1164,9 +1172,9 @@ export function projectToMusicXml(project: JianpuProject): string {
 	project.parts.forEach((part, idx) => {
 		const id = `P${idx + 1}`;
 		lines.push(`    <score-part id="${id}">`);
-		lines.push(`      <part-name>${escapeXml(part.name || `Part ${idx + 1}`)}</part-name>`);
+		lines.push(`      <part-name>${escapeXmlText(part.name || `Part ${idx + 1}`)}</part-name>`);
 		const subName = part.subName?.trim();
-		if (subName) lines.push(`      <part-abbreviation>${escapeXml(subName)}</part-abbreviation>`);
+		if (subName) lines.push(`      <part-abbreviation>${escapeXmlText(subName)}</part-abbreviation>`);
 		lines.push('    </score-part>');
 	});
 	lines.push('  </part-list>');

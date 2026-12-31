@@ -1,4 +1,4 @@
-import { escapeXml } from '../xml';
+import { escapeXmlText } from '../xml';
 import { estimateTextWidth } from './text-metrics';
 
 type SvgAttrs = Record<string, string | number | undefined>;
@@ -21,8 +21,8 @@ class PaperNode {
 
 	/** 輸出為 SVG 字串；屬性值與文字一律跳脫。 */
 	toSvg(): string {
-		const attrs = [...this.attrs].map(([k, v]) => ` ${k}="${escapeXml(v)}"`).join('');
-		const inner = escapeXml(this.textContent) + this.children.map((c) => c.toSvg()).join('');
+		const attrs = [...this.attrs].map(([k, v]) => ` ${k}="${escapeXmlText(v)}"`).join('');
+		const inner = escapeXmlText(this.textContent) + this.children.map((c) => c.toSvg()).join('');
 		return `<${this.tag}${attrs}>${inner}</${this.tag}>`;
 	}
 }
