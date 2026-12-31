@@ -12,6 +12,15 @@ export default tseslint.config(
 			'@typescript-eslint/consistent-type-imports': 'error',
 			'@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
 			eqeqeq: ['error', 'always', { null: 'ignore' }],
+			// 區網 HTTP 連線沒有 crypto.randomUUID；唯一允許的呼叫在 project-store-browser.ts 的 randomKey 內並已檢查存在性
+			'no-restricted-properties': [
+				'error',
+				{
+					object: 'crypto',
+					property: 'randomUUID',
+					message: '請改用 project-store-browser.ts 的 randomKey()，區網 HTTP 下 randomUUID 不存在。',
+				},
+			],
 			'no-restricted-syntax': [
 				'error',
 				{

@@ -63,6 +63,16 @@ export function draftIsNewer(draftSavedAt: number, projectSavedAt: number): bool
 }
 
 /**
+ * 產生專案 key。`crypto.randomUUID` 只在安全連線（HTTPS 或 localhost）存在，
+ * 區網 HTTP 連線（例如平板連到電腦的 IP）沒有它，因此需要後備方案。
+ */
+function randomKey(): string {
+	// eslint-disable-next-line no-restricted-properties -- 已先檢查存在性，這是全專案唯一允許的呼叫
+	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+	return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/**
  * 建立平板版專案儲存實作。
  *
  * @param db 底層資料表操作
@@ -73,7 +83,7 @@ export function createBrowserProjectStore(
 	options: BrowserProjectStoreOptions = {},
 ): BrowserProjectStore {
 	const now = options.now ?? (() => Date.now());
-	const newKey = options.newKey ?? (() => crypto.randomUUID());
+	const newKey = options.newKey ?? randomKey;
 
 	async function readWithMeta(key: string): Promise<StoredProject> {
 		const record = await db.getProject(key);

@@ -11,8 +11,8 @@ body {
 	margin: 0;
 	height: 100vh;
 	overflow: hidden;
-	/* 停用瀏覽器整頁的雙指縮放；樂譜區的捏合由 main.ts 的指標事件處理 */
-	touch-action: manipulation;
+	/* 停用瀏覽器整頁的雙指縮放（pan-x pan-y 只允許平移）；樂譜區的捏合由 main.ts 的指標事件處理 */
+	touch-action: pan-x pan-y;
 	display: flex;
 	flex-direction: column;
 	background: #e9ecf1;

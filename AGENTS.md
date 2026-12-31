@@ -21,6 +21,7 @@
 - `staff2jianpu/render.py`：僅供舊版 `轉簡譜.py` CLI 排版（見 ADR-0001、ADR-0005）
 - `server.py`、`開啟簡譜編輯器.bat`：本機 HTTP 伺服器，提供 `dist/` 靜態網頁與磁碟 `.json` 讀寫 API（`/api/projects`、`/api/project`）；無後台時前端自動切入純靜態模式
 - `editor/`：前端 TypeScript / Vite 簡譜編輯器（內含 MuPDF WASM 輸出與 Encore PDF 解析、`.enc`/MusicXML/ABC/MIDI/自產圖檔雙向轉換、總譜檢視；`editor/src/svg-xml.ts` 為共用無 DOM XML 解析器；`editor/scripts/inspect-layout.ts` 可跑 `pnpm run inspect:svg`）
+- 觸控與縮放：改動前需一併檢視 `editor/src/main.ts` 的 `touchPointers`／`startPinch`／`touchmove` 區段、`editor/src/zoom.ts`，以及 `editor/src/style.css` 的 `body { touch-action }`；實機驗收見 `.scratch/tablet-pwa/issues/15-integration-and-device-acceptance.md`
 - `CODING_STANDARDS.md`：程式碼品質與領域排版不變量（執行 `/code-review` 時讀取）
 - `GLOSSARY.md`：領域詞彙，命名與文件用詞以此為準
 - `docs/adr/`、`docs/specs/`：架構決策紀錄與功能規格（接續／待辦狀態見 `.handoff/handoff.md`）

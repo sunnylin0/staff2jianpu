@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlankProject } from './project-store';
 import { createBrowserProjectStore, createMemoryProjectDb, draftIsNewer } from './project-store-browser';
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
 
 /** 每次呼叫時間遞增的假時鐘，讓 savedAt 可預期排序。 */
 function makeStore() {
@@ -15,6 +19,15 @@ function makeStore() {
 }
 
 describe('createBrowserProjectStore', () => {
+	it('區網 HTTP（沒有 crypto.randomUUID）時仍能建立專案並產生不同的 key', async () => {
+		vi.stubGlobal('crypto', {});
+		const store = createBrowserProjectStore(createMemoryProjectDb(), { now: () => 1000 });
+		const a = await store.create(createBlankProject('甲'));
+		const b = await store.create(createBlankProject('乙'));
+		expect(a).not.toBe(b);
+		expect((await store.read(a)).meta.title).toBe('甲');
+	});
+
 	it('create 回傳新 key，list 依保存時間由新到舊排序並以標題顯示', async () => {
 		const { store } = makeStore();
 		const a = await store.create(createBlankProject('甲曲'));

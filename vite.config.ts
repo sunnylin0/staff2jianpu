@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { createLogger, defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -65,5 +66,9 @@ export default defineConfig({
     proxy: {
       '/api': 'http://127.0.0.1:8765',
     },
+  },
+  test: {
+    // 讓測試能以 ?raw 讀到 style.css 的實際內容（vitest 預設會把 CSS 清成空字串）
+    css: { include: [/style\.css(\?.*)?$/] },
   },
 });
