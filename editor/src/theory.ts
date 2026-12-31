@@ -1,4 +1,12 @@
-import type { CanonicalPitch, Clef, DurationValue, JianpuKeySegment, NoteEvent, Part } from './types';
+import type {
+	CanonicalPitch,
+	Clef,
+	DurationValue,
+	GlobalMeasure,
+	JianpuKeySegment,
+	NoteEvent,
+	Part,
+} from './types';
 
 export const STEPS: ReadonlyArray<CanonicalPitch['step']> = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 export const STEP_SEMITONES: Record<CanonicalPitch['step'], number> = {
@@ -195,6 +203,22 @@ export function resolveJianpuKey(part: Part, measureNo: number, globalKey: numbe
 	}
 	if (!active || active.mode === 'follow') return globalKey;
 	return active.key ?? 0;
+}
+
+/**
+ * 查詢分部在指定小節的有效簡譜調；小節的全曲調號由 `globalMeasures` 查得，找不到時視為 0。
+ *
+ * @param part 分部
+ * @param globalMeasures 全曲小節列表（`project.global.measures`）
+ * @param measureNo 小節號
+ */
+export function effectiveJianpuKeyAt(
+	part: Part,
+	globalMeasures: readonly GlobalMeasure[],
+	measureNo: number,
+): number {
+	const globalKey = globalMeasures.find((gm) => gm.no === measureNo)?.key ?? 0;
+	return resolveJianpuKey(part, measureNo, globalKey);
 }
 
 export function getSortedJianpuKeySegments(part: Part): JianpuKeySegment[] {

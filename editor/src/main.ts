@@ -89,7 +89,7 @@ import {
 } from './styles';
 import { KEY_MODE_CHOICES, KEY_PICKER_CHOICES } from './key-menu';
 import { setKeyLabelCommand } from './key-commands';
-import { resolveJianpuKey } from './theory';
+import { effectiveJianpuKeyAt } from './theory';
 import type { Clef, ElementStyle, JianpuKeySegment, JianpuProject, Part, StyleCategoryKey } from './types';
 import { createWorkspace, type InlineStepMode, type WorkspaceSnapshot } from './workspace';
 import type { ContextMenuEntry, ContextMenuItem, CountInput } from './workspace-menu-items';
@@ -1686,8 +1686,7 @@ canvas.addEventListener('click', (e) => {
 	// 標示目前生效的調（該段的 1=）
 	const project = getCurrentProject();
 	const part = project?.parts[hit.partIdx];
-	const globalKey = project?.global.measures.find((gm) => gm.no === hit.measureNo)?.key ?? 0;
-	const current = part ? resolveJianpuKey(part, hit.measureNo, globalKey) : null;
+	const current = part && project ? effectiveJianpuKeyAt(part, project.global.measures, hit.measureNo) : null;
 	keyPicker.querySelectorAll('button').forEach((btn) => {
 		btn.classList.toggle('is-selected', Number(btn.dataset['key']) === current);
 	});

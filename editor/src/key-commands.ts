@@ -1,6 +1,6 @@
 import {
+	effectiveJianpuKeyAt,
 	getSortedJianpuKeySegments,
-	resolveJianpuKey,
 	setPartJianpuKeySegment,
 	transposePitch,
 } from './theory';
@@ -38,8 +38,7 @@ export function transposePartSegmentCommand(
 	const nextFrom = getSortedJianpuKeySegments(part).find((seg) => seg.from > fromMeasure)?.from ?? Infinity;
 	for (const measure of part.measures) {
 		if (measure.no < fromMeasure || measure.no >= nextFrom) continue;
-		const globalKey = project.global.measures.find((gm) => gm.no === measure.no)?.key ?? 0;
-		const key = resolveJianpuKey(part, measure.no, globalKey);
+		const key = effectiveJianpuKeyAt(part, project.global.measures, measure.no);
 		for (const voice of measure.voices) {
 			for (const event of voice.events) {
 				event.pitches = event.pitches.map((p) => transposePitch(p, semitones, key));
