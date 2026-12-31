@@ -81,10 +81,12 @@
 
 <article id="c2" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
   <div class="flex flex-wrap items-center gap-2">
-    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">Worth exploring</span>
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正</span>
     <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">ports &amp; adapters</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-mono">提交 0d7177b</span>
   </div>
-  <h2 class="font-serif text-2xl">平板儲存模式與草稿生命週期收進 ProjectSession</h2>
+  <p class="text-sm text-emerald-800">已完成：新增 draft-recovery.ts（DraftRecovery 模組），main.ts 移除 lastWrittenJson 與直接存取草稿的程式。pnpm run check 通過（88 個測試檔、969 項測試）。</p>
+  <h2 class="font-serif text-2xl">平板儲存模式與草稿生命週期收進 DraftRecovery</h2>
   <div class="font-mono text-sm text-slate-700 space-y-1">
     <div>editor/src/main.ts　storeKind、lastWrittenJson、openProject、openBrowserProject、autosaveDraft（約 966–1087）</div>
     <div>editor/src/main.ts　儲存模式偵測與持久化請求（約 1297–1319）</div>
@@ -169,8 +171,8 @@
 
 <section id="top-recommendation" class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
   <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
-  <h2 class="font-serif text-2xl"><a class="underline" href="#c2">候選 2：平板儲存模式與草稿生命週期（ProjectSession）</a></h2>
-  <p class="text-sm text-slate-300">候選 1 已修正（見上方）。下一個建議是候選 2：storeKind 分支與草稿規則目前由 main.ts 拼裝，集中後可以用純決策測試覆蓋草稿復原與捨棄，不影響 ADR。</p>
+  <h2 class="font-serif text-2xl"><a class="underline" href="#c3">候選 3：縮放錨點計算抽成可測試的純函式</a></h2>
+  <p class="text-sm text-slate-300">候選 1 與候選 2 已修正（見上方）。下一個建議是候選 3：錨點修正只在 DOM 閉包中執行，抽成純函式後可以直接測試；屬推測性（Speculative），請先確認值得做。</p>
 </section>
 
 </main>
