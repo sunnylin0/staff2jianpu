@@ -167,3 +167,8 @@ _Avoid_: 原始檔
 **觸控手勢（TouchGesture）**:
 單一 **deep module** `touch-gesture.ts`，負責觸控指標的狀態：雙指捏合、單指按壓的長按與鎖定捲動、放開後補送 click 的防護，以及譜面的 `touch-action`。與 DOM 無關，每次指標事件回傳意圖（例如捏合倍率、是否阻止捲動）；DOM 繫接由 `touch-gesture-adapter.ts` 負責。
 _Avoid_: 手勢服務、指標管理器
+
+
+**匯出計畫（ExportPlan）**:
+純規劃模組 `export-plan.ts`，依匯出範圍決定要輸出的分部視圖、是否需要載入五線譜模組，以及格式能否內嵌專案（`canEmbedFormat`）。不做渲染；渲染與內嵌在 `score-export.ts` 完成。
+_Avoid_: 匯出設定、匯出策略

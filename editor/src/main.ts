@@ -40,6 +40,7 @@ import {
 	type ExportFormat,
 	type ExportScope,
 } from './score-export';
+import { canEmbedFormat } from './export-plan';
 import {
 	importScoreFile,
 	type ParsedScoreImport,
@@ -1492,7 +1493,7 @@ function syncExportOptionVisibility(): void {
 	const fmt = exportFormatSelect.value as ExportFormat;
 	exportDpiRow.hidden = fmt !== 'png' && fmt !== 'jpg';
 	exportSvgOutlineRow.hidden = fmt !== 'svg';
-	exportEmbedProjectRow.hidden = fmt !== 'pdf' && fmt !== 'svg';
+	exportEmbedProjectRow.hidden = !canEmbedFormat(fmt);
 }
 
 async function exportCurrentScore(): Promise<void> {

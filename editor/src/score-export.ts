@@ -1,8 +1,9 @@
 import { sliceProjectForParts } from './embedded-project';
-import { partViewIndices, partViewName } from './grand-staff';
+import { partViewName } from './grand-staff';
 import { renderPartPagesSvg, renderScorePagesSvg } from './jianpu';
 import { runMupdfExport, type BrowserExportResult } from './mupdf-worker-client';
-import { loadStaffBuilder, partViewHasStaff, scoreHasStaff } from './staff-loader';
+import { planExport, type ExportPlan } from './export-plan';
+import { loadStaffBuilder } from './staff-loader';
 import type { JianpuProject } from './types';
 
 export type ExportFormat = 'pdf' | 'png' | 'jpg' | 'svg';
@@ -38,23 +39,19 @@ export interface ExchangeExportResult {
 	formatLabel: string;
 }
 
-/** 依輸出選項為目前分部、全部分部或合併總譜產生無選取外框、無拍數紅底之乾淨印刷 SVG 頁面；含五線譜分部時須先載入繪圖模組。 */
-export function buildExportPayload(
+/** 依匯出計畫產生列印 SVG 的請求內容；計畫本身只規劃，渲染與內嵌在此完成。 */
+function payloadFromPlan(
 	project: JianpuProject,
-	currentPartIdx: number,
+	plan: ExportPlan,
 	options: ExportOptions,
 ): ExportRequestPayload {
 	const archiveName = project.meta.title?.trim() || 'jianpu_export';
-	const shouldEmbed =
-		options.embedProject !== false && (options.format === 'pdf' || options.format === 'svg');
-	if (options.scope === 'score') {
+	const shouldEmbed = options.embedProject !== false && plan.canEmbed(options.format);
+	if (plan.kind === 'score') {
 		const svgs = renderScorePagesSvg(project);
-		const scorePartIndices = project.parts
-			.map((part, idx) => (part.showInScore !== false ? idx : -1))
-			.filter((idx) => idx >= 0);
 		const projectJson =
 			shouldEmbed && svgs.length > 0
-				? JSON.stringify(sliceProjectForParts(project, scorePartIndices))
+				? JSON.stringify(sliceProjectForParts(project, plan.partIndices))
 				: undefined;
 		const items: ExportRequestItem[] =
 			svgs.length > 0
@@ -75,17 +72,7 @@ export function buildExportPayload(
 		};
 	}
 
-	// 大譜表的兩個分部輸出成同一份分譜
-	const views =
-		options.scope === 'all'
-			? project.parts
-					.map((_, idx) => partViewIndices(project, idx))
-					.filter((indices, idx) => indices[0] === idx)
-			: project.parts[currentPartIdx]
-				? [partViewIndices(project, currentPartIdx)]
-				: [];
-
-	const items: ExportRequestItem[] = views.map((indices) => {
+	const items: ExportRequestItem[] = plan.views.map((indices) => {
 		const idx = indices[0]!;
 		const svgs = renderPartPagesSvg(project, idx);
 		const projectJson = shouldEmbed ? JSON.stringify(sliceProjectForParts(project, indices)) : undefined;
@@ -105,19 +92,24 @@ export function buildExportPayload(
 	};
 }
 
+/** 依輸出選項為目前分部、全部分部或合併總譜產生無選取外框、無拍數紅底之乾淨印刷 SVG 頁面；含五線譜分部時須先載入繪圖模組。 */
+export function buildExportPayload(
+	project: JianpuProject,
+	currentPartIdx: number,
+	options: ExportOptions,
+): ExportRequestPayload {
+	return payloadFromPlan(project, planExport(project, currentPartIdx, options), options);
+}
+
 /** 建立乾淨印刷 SVG 並透過共用 MuPDF WASM Worker 輸出 PDF／PNG／JPG／SVG（或 `.zip`）。 */
 export async function exportGraphicBundle(
 	project: JianpuProject,
 	currentPartIdx: number,
 	options: ExportOptions,
 ): Promise<BrowserExportResult> {
-	const partIndices = options.scope === 'all' ? project.parts.map((_, idx) => idx) : [currentPartIdx];
-	const needsStaff =
-		options.scope === 'score'
-			? scoreHasStaff(project)
-			: partIndices.some((idx) => partViewHasStaff(project, idx));
-	if (needsStaff) await loadStaffBuilder();
-	const payload = buildExportPayload(project, currentPartIdx, options);
+	const plan = planExport(project, currentPartIdx, options);
+	if (plan.needsStaff) await loadStaffBuilder();
+	const payload = payloadFromPlan(project, plan, options);
 	if (payload.items.length === 0) {
 		throw new Error('目前沒有可輸出的分部頁面');
 	}
