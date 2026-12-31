@@ -162,9 +162,11 @@
 
 <article id="c4" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
   <div class="flex flex-wrap items-center gap-2">
-    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">Worth exploring</span>
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正</span>
     <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">in-process</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-mono">提交 141f89c</span>
   </div>
+  <p class="text-sm text-emerald-800">已完成：side-menu.ts 新增 decideSideMenuSync，main.ts 的 syncSideMenu 只依動作套用 DOM。新增 5 項測試。動作執行與浮動選單規則未動，與 12-25 的右鍵選單候選不重疊。pnpm run check 通過（90 個測試檔、987 項測試）。</p>
   <h2 class="font-serif text-2xl">右側功能選單的同步決策移出 main.ts</h2>
   <div class="font-mono text-sm text-slate-700 space-y-1">
     <div>editor/src/side-menu.ts　13–17（sideMenuTargetFor，一行映射）</div>
@@ -203,8 +205,8 @@
 
 <section id="top-recommendation" class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
   <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
-  <h2 class="font-serif text-2xl"><a class="underline" href="#c4">候選 4：右側功能選單的同步決策移出 main.ts</a></h2>
-  <p class="text-sm text-slate-300">候選 1、2、3 已修正（提交 68ba0b2、2c0779a、c432c4e）。下一個建議是候選 4：選單的重建與去重規則只存在 main.ts，無法不經 DOM 測試；屬 Worth exploring，且與右鍵選單動作相鄰，動工前先確認範圍。</p>
+  <h2 class="font-serif text-2xl">本輪四個候選皆已修正</h2>
+  <p class="text-sm text-slate-300">候選 1、2、3、4 已完成（提交 68ba0b2、2c0779a、c432c4e、141f89c）。本報告沒有待辦的候選；若要繼續，可參考 12-26 報告中尚未完成的候選。</p>
 </section>
 
 </main>
