@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>Architecture review for staff2jianpu</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .seam { border-top: 2px dashed #64748b; }
+  .leak { color: #dc2626; }
+  .deep { background: linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; }
+  .mod { border: 1px solid #cbd5e1; border-radius: .5rem; padding: .5rem .75rem; background: #fff; }
+</style>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans">
+<main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+<header class="space-y-3">
+  <h1 class="font-serif text-3xl">staff2jianpu 架構檢視</h1>
+  <p class="text-sm text-slate-600">2026-12-31 · 分支 feature/tablet-pwa-storage · 範圍 editor/src（觸控、儲存、縮放）</p>
+  <div class="flex flex-wrap gap-4 text-xs text-slate-600">
+    <span class="mod">實線方塊 = module</span>
+    <span>虛線 = seam</span>
+    <span class="leak">紅字 = 漏洩</span>
+    <span class="deep px-2 py-0.5 rounded">深色方塊 = deep module</span>
+  </div>
+  <p class="text-xs text-slate-500">以下為探索代理人讀原始碼後的推論，尚未執行測試或實機重現。</p>
+</header>
+
+<section id="candidates" class="space-y-10">
+
+<article id="c1" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">in-process</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-mono">提交 d7c1b1d</span>
+  </div>
+  <h2 class="font-serif text-2xl">把觸控手勢狀態收進 TouchGesture module</h2>
+  <p class="text-sm text-emerald-800">已完成：新增 touch-gesture.ts（deep module）與 touch-gesture-adapter.ts（DOM 繫接），main.ts 的觸控狀態已移除，touch-input.ts 併入模組。pnpm run check 通過。</p>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/main.ts　lastPointerType、touchPointers、pinchStart、touchDragging、startPinch（約 2294–2320）</div>
+    <div>editor/src/main.ts　pointerdown（2323）、pointermove／pointerup／pointercancel（約 2453–2485）、touchmove（2488）、click（約 2556）</div>
+    <div>editor/src/long-press.ts、editor/src/touch-input.ts、editor/src/zoom.ts（純函式）</div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6">
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before：狀態由五處分別改寫</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-2">
+        <div class="mod text-sm">pointerdown</div>
+        <div class="mod text-sm">pointermove</div>
+        <div class="mod text-sm">pointerup</div>
+        <div class="mod text-sm">pointercancel</div>
+        <div class="mod text-sm">click 備援</div>
+        <div class="leak text-xs">↳ click 防護在 releaseTouchPointer 與 pointerup 以不同條件設定</div>
+      </div>
+    </div>
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After：一個 deep module 持有狀態</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-3">
+        <div class="mod text-sm">main.ts：只轉送指標事件、套用回傳的意圖</div>
+        <div class="seam"></div>
+        <div class="deep rounded-lg p-4 text-sm">
+          <div class="font-semibold">TouchGesture</div>
+          <div class="text-xs opacity-80 mt-1">指標表 · 捏合起點 · 拖曳與長按旗標 · click 防護</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <dl class="grid md:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+    <dt class="font-semibold">問題</dt><dd>一組相關的手勢狀態分散在五個事件處理函式裡，click 防護規則有兩個寫入點。</dd>
+    <dt class="font-semibold">深化</dt><dd>新增 TouchGesture module，只接收指標事件，回傳開始拖曳、捏合 zoomAt、開長按選單或選取等意圖。</dd>
+  </dl>
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>locality：click 防護與「捏合中斷長按」規則只在一處</li>
+    <li>leverage：main.ts 不再理解指標狀態</li>
+    <li>測試：注入假指標事件，新增「雙指放開後不選取」「長按放開後忽略補送的 click」</li>
+  </ul>
+  <p class="text-xs text-slate-500">ADR：不影響 0001–0007。</p>
+</article>
+
+<article id="c2" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">Worth exploring</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">ports &amp; adapters</span>
+  </div>
+  <h2 class="font-serif text-2xl">平板儲存模式與草稿生命週期收進 ProjectSession</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/main.ts　storeKind、lastWrittenJson、openProject、openBrowserProject、autosaveDraft（約 966–1087）</div>
+    <div>editor/src/main.ts　儲存模式偵測與持久化請求（約 1297–1319）</div>
+    <div>editor/src/project-store.ts（58–95）、editor/src/project-store-browser.ts（55–63、117–125）</div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6">
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before：storeKind 分支約 10 次</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-2">
+        <div class="mod text-sm">main.ts：草稿較新判斷、復原、捨棄</div>
+        <div class="mod text-sm">main.ts：自動草稿去重（lastWrittenJson 在三處重設）</div>
+        <div class="mod text-sm">project-store.ts：兩個只被 main.ts 用的函式</div>
+        <div class="mod text-sm">ProjectStore（seam）</div>
+      </div>
+    </div>
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After：session 回傳計畫</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-3">
+        <div class="mod text-sm">main.ts：confirm 與套用結果</div>
+        <div class="seam"></div>
+        <div class="deep rounded-lg p-4 text-sm">
+          <div class="font-semibold">ProjectSession</div>
+          <div class="text-xs opacity-80 mt-1">開啟計畫（直接開啟／詢問復原）· 自動草稿去重</div>
+        </div>
+        <div class="mod text-sm">ProjectStore（seam，兩種 adapter）</div>
+      </div>
+    </div>
+  </div>
+
+  <dl class="grid md:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+    <dt class="font-semibold">問題</dt><dd>草稿與儲存模式的規則由 main.ts 拼裝，lastWrittenJson 的重設分散。</dd>
+    <dt class="font-semibold">深化</dt><dd>以既有 ProjectStore 為 seam，建立 ProjectSession，回傳開啟計畫，並內建自動草稿去重。</dd>
+  </dl>
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>locality：草稿規則集中於一處，重設只在 module 內</li>
+    <li>測試：新增「草稿較新時選復原或捨棄」的決策測試，不需 window.confirm</li>
+  </ul>
+  <p class="text-xs text-slate-500">與候選 3（匯入流程）不重複。ADR：無直接衝突。</p>
+</article>
+
+<article id="c3" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-xs font-semibold">Speculative</span>
+    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">local-substitutable</span>
+  </div>
+  <h2 class="font-serif text-2xl">縮放錨點計算抽成可測試的 seam</h2>
+  <div class="font-mono text-sm text-slate-700 space-y-1">
+    <div>editor/src/zoom.ts　setupZoom（60–117）、applyZoom 錨點與捲動修正（71–99）、nearestPage（39–51）</div>
+    <div>editor/src/zoom.test.ts 只測純函式；editor/src/main.ts（約 2766）為唯一呼叫者</div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6">
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before：錨點只在 DOM 閉包中</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-2">
+        <div class="mod text-sm">setupZoom（閉包）：矩形 + scrollLeft/scrollTop</div>
+        <div class="leak text-xs">↳ 錯誤所在的呼叫方式沒有測試</div>
+      </div>
+    </div>
+    <div>
+      <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After：錨點 delta 為純函式</p>
+      <div class="rounded-lg border border-slate-200 p-4 space-y-3">
+        <div class="mod text-sm">setupZoom：取得矩形、套用捲動</div>
+        <div class="seam"></div>
+        <div class="deep rounded-lg p-4 text-sm">
+          <div class="font-semibold">anchorScrollDelta</div>
+          <div class="text-xs opacity-80 mt-1">輸入前後矩形與指標座標 → 捲動增量</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <ul class="text-sm list-disc pl-5 space-y-1">
+    <li>locality：按鈕、Ctrl＋滾輪、捏合共用 zoomAt，錨點規則只一處</li>
+    <li>刪除 panes 泛化：目前只有一個元素，沒有使用者</li>
+  </ul>
+  <p class="text-xs text-slate-500">注意：pinchZoom 是薄的算術 helper，可併入候選 1。</p>
+</article>
+
+</section>
+
+<section id="top-recommendation" class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
+  <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
+  <h2 class="font-serif text-2xl"><a class="underline" href="#c2">候選 2：平板儲存模式與草稿生命週期（ProjectSession）</a></h2>
+  <p class="text-sm text-slate-300">候選 1 已修正（見上方）。下一個建議是候選 2：storeKind 分支與草稿規則目前由 main.ts 拼裝，集中後可以用純決策測試覆蓋草稿復原與捨棄，不影響 ADR。</p>
+</section>
+
+</main>
+</body>
+</html>
