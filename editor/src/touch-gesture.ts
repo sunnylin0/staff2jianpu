@@ -80,8 +80,8 @@ export interface TouchGesture {
 	/** 指標按下：追蹤觸控指標；第二指按下即開始捏合，第三指以上忽略。 */
 	down(p: TouchPointerInfo & { zoom: number }): { proceed: boolean; pinchStarted: boolean };
 	/**
-	 * 按在可選元素上（已通過命中檢查）後呼叫：單指觸控時啟動長按，已選取的元素鎖定捲動，
-	 * 並回傳是否允許拖曳。
+	 * 按在可選元素上（已通過命中檢查）後呼叫：單指觸控時啟動長按，並回傳是否允許拖曳。
+	 * 按下本身不鎖定捲動；只有拖曳實際開始（見 dragStarted）才鎖定，未移動的選取音符仍可捲動。
 	 */
 	press(p: {
 		pointerType: string;
@@ -122,7 +122,7 @@ export function createTouchGesture(opts: TouchGestureOptions): TouchGesture {
 	const pointers = new Map<number, { x: number; y: number }>();
 	/** 雙指捏合開始時的兩指距離與倍率；沒有捏合時為 null。 */
 	let pinch: { dist: number; zoom: number } | null = null;
-	/** 按壓期間阻止瀏覽器捲動（已選取的元素或拖曳中）。 */
+	/** 拖曳實際開始後阻止瀏覽器捲動。 */
 	let dragging = false;
 	/** 譜面的 touch-action 是否設為 none（與 `dragging` 的生命週期略有不同：放開任一指標即解除）。 */
 	let locked = false;
@@ -171,7 +171,6 @@ export function createTouchGesture(opts: TouchGestureOptions): TouchGesture {
 					p.onLongPress();
 				});
 			}
-			if (p.pointerType === 'touch' && p.selected) lock();
 			return { allowDrag: shouldStartDrag(p.pointerType, p.selected) };
 		},
 		dragStarted(pointerType) {
