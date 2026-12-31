@@ -1161,10 +1161,7 @@ export function readMarkOffset(project: JianpuProject, sel: EditorSelection): Of
 export function moveMarkCommand(project: JianpuProject, sel: EditorSelection, pos: Offset2D): boolean {
 	const mark = getMarkOffset(project, sel);
 	if (!mark) return false;
-	const next = normalizeOffset2D(pos);
-	if (next?.dx === mark.offset?.dx && next?.dy === mark.offset?.dy) return false;
-	mark.write(next);
-	return true;
+	return writeOffset(mark.offset, pos, mark.write);
 }
 
 /** 依相對步距微調和弦名稱或力度的位置。 */
@@ -1506,6 +1503,23 @@ function normalizeOffset2D(pos: Offset2D): Offset2D | null {
 	return dx === 0 && dy === 0 ? null : { dx, dy };
 }
 
+/** 偏移向量的共用寫入規則：夾限與四捨五入後，全為 0 時交給 `write(null)` 清除，與舊值相同時不變；回傳是否有變動。 */
+function writeOffset(
+	prev: Offset2D | undefined,
+	pos: Offset2D,
+	write: (next: Offset2D | null) => void,
+): boolean {
+	const next = normalizeOffset2D(pos);
+	if (!next) {
+		if (!prev) return false;
+		write(null);
+		return true;
+	}
+	if (prev && prev.dx === next.dx && prev.dy === next.dy) return false;
+	write(next);
+	return true;
+}
+
 /** 調整指定分部與小節的小節號錨點偏移（數值皆為 0 時清除欄位）。 */
 export function moveMeasureNumberAnchorCommand(
 	project: JianpuProject,
@@ -1515,16 +1529,10 @@ export function moveMeasureNumberAnchorCommand(
 ): boolean {
 	const ctx = getMeasureContext(project, partIdx, measureNo);
 	if (!ctx) return false;
-	const next = normalizeOffset2D(pos);
-	const prev = ctx.pm.measureNoOffset;
-	if (!next) {
-		if (!prev) return false;
-		delete ctx.pm.measureNoOffset;
-		return true;
-	}
-	if (prev && prev.dx === next.dx && prev.dy === next.dy) return false;
-	ctx.pm.measureNoOffset = next;
-	return true;
+	return writeOffset(ctx.pm.measureNoOffset, pos, (next) => {
+		if (next) ctx.pm.measureNoOffset = next;
+		else delete ctx.pm.measureNoOffset;
+	});
 }
 
 /** 調整目前小節號顯示模式（行首或行尾）的全曲小節號基準向量，不更動個別小節錨點。 */
@@ -1532,24 +1540,18 @@ export function moveMeasureNumberBaseOffsetCommand(project: JianpuProject, pos: 
 	const ly = resolveLayout(project.layout);
 	if (ly.measureNoPosition === 'none') return false;
 	const modeKey = ly.measureNoPosition;
-	const next = normalizeOffset2D(pos);
-	const prev = project.layout.measureNoOffset?.[modeKey];
-	if (!next) {
-		if (!prev) return false;
+	return writeOffset(project.layout.measureNoOffset?.[modeKey], pos, (next) => {
+		if (next) {
+			project.layout.measureNoOffset = { ...project.layout.measureNoOffset, [modeKey]: next };
+			return;
+		}
 		if (project.layout.measureNoOffset) {
 			delete project.layout.measureNoOffset[modeKey];
 			if (!project.layout.measureNoOffset.lineStart && !project.layout.measureNoOffset.lineEnd) {
 				delete project.layout.measureNoOffset;
 			}
 		}
-		return true;
-	}
-	if (prev && prev.dx === next.dx && prev.dy === next.dy) return false;
-	project.layout.measureNoOffset = {
-		...project.layout.measureNoOffset,
-		[modeKey]: next,
-	};
-	return true;
+	});
 }
 
 /** 依相對步距微調單一小節號錨點或目前模式的小節號基準向量。 */
@@ -1608,16 +1610,10 @@ export function moveLyricAnchorCommand(project: JianpuProject, sel: EditorSelect
 	const ctx = getTargetEvent(project, sel);
 	const ly = ctx?.ev.lyrics.find((item) => item.verse === sel.verse);
 	if (!ly) return false;
-	const next = normalizeOffset2D(pos);
-	const prev = ly.offset;
-	if (!next) {
-		if (!prev) return false;
-		delete ly.offset;
-		return true;
-	}
-	if (prev && prev.dx === next.dx && prev.dy === next.dy) return false;
-	ly.offset = next;
-	return true;
+	return writeOffset(ly.offset, pos, (next) => {
+		if (next) ly.offset = next;
+		else delete ly.offset;
+	});
 }
 
 /** 設定單一歌詞的手動對齊或占寬；傳入 `auto` 清除手動覆蓋，回到自動規則。 */
@@ -1645,24 +1641,16 @@ export function setLyricPlacementCommand(
 export function moveLyricVerseOffsetCommand(project: JianpuProject, verse: number, pos: Offset2D): boolean {
 	if (!Number.isInteger(verse) || verse < 1) return false;
 	const key = String(verse);
-	const next = normalizeOffset2D(pos);
-	const prev = project.layout.lyricOffsets?.[key];
-	if (!next) {
-		if (!prev) return false;
+	return writeOffset(project.layout.lyricOffsets?.[key], pos, (next) => {
+		if (next) {
+			project.layout.lyricOffsets = { ...project.layout.lyricOffsets, [key]: next };
+			return;
+		}
 		if (project.layout.lyricOffsets) {
 			delete project.layout.lyricOffsets[key];
-			if (Object.keys(project.layout.lyricOffsets).length === 0) {
-				delete project.layout.lyricOffsets;
-			}
+			if (Object.keys(project.layout.lyricOffsets).length === 0) delete project.layout.lyricOffsets;
 		}
-		return true;
-	}
-	if (prev && prev.dx === next.dx && prev.dy === next.dy) return false;
-	project.layout.lyricOffsets = {
-		...project.layout.lyricOffsets,
-		[key]: next,
-	};
-	return true;
+	});
 }
 
 /** 依相對步距微調單顆歌詞錨點或整段（verse）歌詞基礎向量。 */

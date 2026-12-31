@@ -1089,3 +1089,32 @@ describe('空小節佔位 0 時值與附點編輯', () => {
 		});
 	});
 });
+
+describe('偏移向量的共用寫入規則', () => {
+	it('夾限到 ±400 並四捨五入到小數一位', () => {
+		const proj = makeEditProject();
+		expect(moveMeasureNumberAnchorCommand(proj, 0, 1, { dx: 500.04, dy: -999 })).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.measureNoOffset).toEqual({ dx: 400, dy: -400 });
+	});
+
+	it('與舊值相同（經四捨五入後）時不變', () => {
+		const proj = makeEditProject();
+		expect(moveMeasureNumberAnchorCommand(proj, 0, 1, { dx: 1.2, dy: 3 })).toBe(true);
+		expect(moveMeasureNumberAnchorCommand(proj, 0, 1, { dx: 1.23, dy: 3.04 })).toBe(false);
+	});
+
+	it('全為 0 時清除欄位；本來就沒有欄位時回傳 false', () => {
+		const proj = makeEditProject();
+		expect(moveMeasureNumberAnchorCommand(proj, 0, 1, { dx: 0, dy: 0 })).toBe(false);
+		expect(moveMeasureNumberAnchorCommand(proj, 0, 1, { dx: 2, dy: 2 })).toBe(true);
+		expect(moveMeasureNumberAnchorCommand(proj, 0, 1, { dx: 0, dy: 0 })).toBe(true);
+		expect(proj.parts[0]!.measures[0]!.measureNoOffset).toBeUndefined();
+	});
+
+	it('清除最後一段歌詞偏移時，整個 lyricOffsets 欄位一併移除', () => {
+		const proj = makeEditProject();
+		expect(moveLyricVerseOffsetCommand(proj, 1, { dx: 2, dy: 2 })).toBe(true);
+		expect(moveLyricVerseOffsetCommand(proj, 1, { dx: 0, dy: 0 })).toBe(true);
+		expect(proj.layout.lyricOffsets).toBeUndefined();
+	});
+});

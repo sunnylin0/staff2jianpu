@@ -64,9 +64,10 @@
 
 <article id="c3" class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
   <div class="flex flex-wrap items-center gap-2">
-    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">Worth exploring</span>
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正</span>
     <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">推論</span>
   </div>
+  <p class="text-sm text-emerald-800">已完成：editor.ts 新增共用的 writeOffset 寫入規則，小節號錨點、小節號基準、歌詞錨點、歌詞段落與和弦／力度記號的 move 命令改用它；nudge、reset 與文字錨點維持原樣，對外命令名稱不變。新增 4 項測試固定共用規則。pnpm run check 通過（90 個測試檔、993 項測試）。</p>
   <h2 class="font-serif text-2xl">小節、歌詞、文字、小節號的 move／nudge／reset 命令結構重複</h2>
   <div class="font-mono text-sm text-slate-700 space-y-1">
     <div>editor/src/editor.ts：moveMeasureNumberAnchorCommand（1509）、moveMeasureNumberBaseOffsetCommand（1530）、nudgeMeasureNumberCommand（1555）、resetMeasureNumberOffsetCommand（1582）、resetAllMeasureNumberOffsetsCommand（1591）、moveLyricAnchorCommand（1605）、nudgeLyricCommand（1668）、resetLyricOffsetCommand（1688）、resetAllLyricOffsetsCommand（1693）、moveAnchoredTextCommand（1465）、moveMarkCommand（1160）、nudgeMarkCommand（1170）</div>
@@ -115,8 +116,8 @@
 
 <section class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
   <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
-  <h2 class="font-serif text-2xl"><a class="underline" href="#c3">候選 3：小節、歌詞、文字、小節號的 move／nudge／reset 命令結構重複</a></h2>
-  <p class="text-sm text-slate-300">候選 1、2 已修正。下一個建議是候選 3；屬 Worth exploring（推論），動工前先確認各處寫法的確切差異。</p>
+  <h2 class="font-serif text-2xl"><a class="underline" href="#c4">候選 4：依 selection kind 的 if 鏈重複同樣的分派</a></h2>
+  <p class="text-sm text-slate-300">候選 1、2、3 已修正。下一個建議是候選 4；屬 Worth exploring（推論），動工前先確認各處分派的確切差異。</p>
 </section>
 
 </main>
