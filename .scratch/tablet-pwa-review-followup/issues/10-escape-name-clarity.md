@@ -4,11 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** resolved
+**Status:** ready-for-human
 
-- [x] 每個呼叫點的函式名稱與它插入的位置（屬性或文字）相符
+- [ ] 每個呼叫點的函式名稱與它插入的位置（屬性或文字）相符
 - [x] 輸出位元不變（baseline 測試通過）
+
 
 ## Answer
 
-escapeXmlAttr 改名為 escapeXmlAllChars。它跳脫全部五個特殊字元，文字內容與引號屬性都可用，因此名稱不再暗示只能用於屬性。escapeXmlText（xml.ts）不跳脫單引號，原本就只用於文字或雙引號屬性，維持不變。
+改名 escapeXmlAttr → escapeXmlAllChars，輸出不變（baseline 測試通過）。尚未完全達成：文字內容的呼叫點改用中性名稱 escapeXmlAllChars，名稱不再表明插入位置，與票的「名稱與位置相符」字面不同；這是為了保持輸出位元不變而選擇的方案。若要名稱完全對應位置，需要拆成兩個函式，並接受部分 MusicXML 或 SVG 輸出改變，須由你決定。票標為 ready-for-human。
