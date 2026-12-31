@@ -1,5 +1,5 @@
 import type { EditorSelection } from './editor';
-import { parseFiniteInt } from './styles';
+import { parseFiniteInt } from './numeric';
 import type { MetaField } from './types';
 
 export interface SelectionEncodeOptions {

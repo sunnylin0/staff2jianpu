@@ -81,24 +81,26 @@
 
 <article id="c4" class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
   <div class="flex flex-wrap items-center gap-2">
-    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-semibold">Worth exploring</span>
+    <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-xs font-semibold">暫不處理（查證後降級）</span>
     <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">推論</span>
   </div>
+  <p class="text-sm text-slate-700">查證結果：原報告高估此候選。真正的長 if 鏈只有 deleteSelectionCommand（約 13 個分支）；getMarkOffset 與 setTextContentCommand 只有 2–3 個分支，且各處做的事不同（刪除、讀寫偏移、設定文字），不是同一個分派被複製。editor.ts 內約 14 處 <span class="font-mono">if (sel.kind !== &#39;pitch&#39;) return false;</span> 是各操作自己的前提，不是分派，不納入。決定：暫不處理。</p>
   <h2 class="font-serif text-2xl">依 selection kind 的 if 鏈重複同樣的分派</h2>
   <div class="font-mono text-sm text-slate-700 space-y-1">
     <div>editor/src/editor.ts：deleteSelectionCommand（773–930，約 13 個 sel.kind 分支）、getMarkOffset（1115–1153）、setTextContentCommand（1334–1430）；editor.ts 共 18 處 sel.kind ===</div>
   </div>
   <ul class="text-sm list-disc pl-5 space-y-1">
-    <li>建議：以表格分派（Record 依 kind 對應 handler），或把各 kind 的讀寫刪除放在對應 module。</li>
-    <li>注意：deleteSelectionCommand 的 pitch 分支（902 行起）較複雜，需保留細節（推論，未逐一閱讀）。</li>
+    <li>原建議（暫不採用）：以表格分派（Record 依 kind 對應 handler），或把各 kind 的讀寫刪除放在對應 module。改為表格只會把一個函式拆成 13 個散落的 handler，locality 下降，目前沒有明顯收益。</li>
+    <li>未逐一閱讀 deleteSelectionCommand 的 pitch 分支（902 行起）；若日後重提此候選，需先讀完。</li>
   </ul>
 </article>
 
 <article id="c5" class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
   <div class="flex flex-wrap items-center gap-2">
-    <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-xs font-semibold">Speculative</span>
+    <span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">已修正</span>
     <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">shared code</span>
   </div>
+  <p class="text-sm text-emerald-800">已完成：parseFiniteNumber、parseFiniteInt、clampFinite 搬到 numeric.ts，styles.ts 只保留樣式相關程式，約 12 處匯入已更新。更正：原報告「移除兩個薄包裝」不成立，parseFiniteIntAttr 有 20 處呼叫（移除會讓 getAttribute 散落），因此保留；parseFiniteInput 也保留。clampZoom 與 staff-arcs 的私有 clamp 語意不同，不納入。pnpm run check 通過（90 個測試檔、993 項測試）。</p>
   <h2 class="font-serif text-2xl">數值解析與鉗制函式分散在數處，解析 helper 放在樣式模組</h2>
   <div class="font-mono text-sm text-slate-700 space-y-1">
     <div>editor/src/styles.ts:30 parseFiniteNumber、styles.ts:49 parseFiniteInt、styles.ts:54 clampFinite</div>
@@ -116,8 +118,8 @@
 
 <section class="bg-slate-900 text-slate-50 rounded-xl p-8 space-y-3">
   <p class="text-xs uppercase tracking-wider text-slate-400">Top recommendation</p>
-  <h2 class="font-serif text-2xl"><a class="underline" href="#c4">候選 4：依 selection kind 的 if 鏈重複同樣的分派</a></h2>
-  <p class="text-sm text-slate-300">候選 1、2、3 已修正。下一個建議是候選 4；屬 Worth exploring（推論），動工前先確認各處分派的確切差異。</p>
+  <h2 class="font-serif text-2xl">目前沒有待辦的候選</h2>
+  <p class="text-sm text-slate-300">候選 1、2、3、5 已修正；候選 4 查證後暫不處理（原報告高估）。報告中的候選已全部有結論。</p>
 </section>
 
 </main>

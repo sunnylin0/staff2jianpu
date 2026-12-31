@@ -7,7 +7,7 @@
  *
  * 重新換行後仍保留；數值夾在允許範圍內，設回 0 時移除設定。
  */
-import { clampFinite } from './styles';
+import { clampFinite } from './numeric';
 import type { JianpuProject, Part } from './types';
 
 /** 允許的範圍（單位與版面的行距相同，pt）。 */

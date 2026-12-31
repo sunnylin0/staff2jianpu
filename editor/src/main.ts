@@ -70,17 +70,16 @@ import {
 	selectionToDomSelectors,
 	syncSelectionHighlight,
 } from './selection-codec';
+import { clampFinite, parseFiniteNumber } from './numeric';
 import {
 	isSizeOnlyCategory,
 	STYLE_CATEGORIES,
 	applyStyleTemplate,
-	clampFinite,
 	createStyleTemplate,
 	deleteStyleTemplateFromStorage,
 	listStyleTemplates,
 	normalizeMeasureNoEnclosure,
 	normalizeMeasureNoPosition,
-	parseFiniteNumber,
 	replaceLayout,
 	resolveLayout,
 	resolveStyles,

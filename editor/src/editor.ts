@@ -15,7 +15,8 @@ import { isMultiRest, restLength, restSpans, splitRestsAround } from './multi-re
 import { removeSlurs } from './slur-ids';
 import { createNoteEvent, createRestEvent } from './project-builder';
 import { refillRests } from './skeleton-align';
-import { clampFinite, resolveLayout } from './styles';
+import { clampFinite } from './numeric';
+import { resolveLayout } from './styles';
 import {
 	measureQuarterBeats,
 	STEPS,

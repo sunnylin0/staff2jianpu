@@ -24,13 +24,13 @@ import { estimateTextWidth, formatLyricDisplayText } from './elements/text-metri
 import { type MeasureLine } from './measure-widths';
 import type { MeasureBox } from './measure-selection';
 import { escapeXmlAttr, wrapSelectableGroup } from './selection-codec';
+import { clampFinite } from './numeric';
 import {
 	DEFAULT_ACCIDENTAL_SIZE,
 	DEFAULT_NOTE_SIZE,
 	type ResolvedLayout,
 	type ResolvedStyles,
 	svgColor,
-	clampFinite,
 } from './styles';
 
 import { eventDurationTicks, keyAlter, pitchToJianpu, resolveJianpuKey } from './theory';

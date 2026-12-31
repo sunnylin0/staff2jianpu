@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { renderPartPagesSvg } from './jianpu';
+import { clampFinite, parseFiniteInt, parseFiniteNumber } from './numeric';
 import {
 	STYLE_CATEGORIES,
 	applyStyleTemplate,
-	clampFinite,
 	createStyleTemplate,
 	deleteStyleTemplateFromStorage,
 	listStyleTemplates,
-	parseFiniteInt,
-	parseFiniteNumber,
 	resolveLayout,
 	resolveStyles,
 	saveStyleTemplateToStorage,

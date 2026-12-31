@@ -6,7 +6,7 @@ import {
 	type PlaybackTimeline,
 	type PlayerState,
 } from './playback';
-import { clampFinite } from './styles';
+import { clampFinite } from './numeric';
 import { rowPrefix, type WorkspaceCore } from './workspace-core';
 
 export interface PlaybackHost {
