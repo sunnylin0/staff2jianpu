@@ -136,7 +136,8 @@ export async function exportExchangeScore(
 		const { projectToFullAbc } = await import('./abc');
 		const abcText = projectToFullAbc(project, { jianpuDirective: Boolean(options?.abcJianpuDirective) });
 		return {
-			blob: new Blob([abcText], { type: 'text/plain;charset=utf-8' }),
+			// 不用 text/plain：Android Chrome 會依此類型為未知副檔名的檔案補上 .txt
+			blob: new Blob([abcText], { type: 'text/vnd.abc;charset=utf-8' }),
 			filename: `${baseName}.abc`,
 			formatLabel: 'ABC',
 		};

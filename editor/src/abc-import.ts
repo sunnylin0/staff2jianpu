@@ -255,6 +255,24 @@ function refineHyphenatedLyrics(parts: Part[]): void {
 	}
 }
 
+/** ABC 的力度裝飾（`!p!` 等），與 abc.ts 匯出的集合一致。 */
+const ABC_DYNAMIC_DECORATIONS = new Set([
+	'pppp',
+	'ppp',
+	'pp',
+	'p',
+	'mp',
+	'mf',
+	'f',
+	'ff',
+	'fff',
+	'ffff',
+	'fp',
+	'sf',
+	'sfz',
+	'sffz',
+]);
+
 interface MeasureAccum {
 	events: NoteEvent[];
 	/** `Z`、`X` 休止的小節數；為 1 時 `events` 是時值待定的整小節休止。 */
@@ -265,6 +283,8 @@ interface MeasureAccum {
 	barLeft: BarLineLeft;
 	barRight: BarLineRight;
 	volta: string | null;
+	/** 力度；`at` 為該聲部的音符索引（僅第一聲部會寫入譜面）。 */
+	dynamics: Array<{ at: number; text: string }>;
 }
 
 /** 將單獨占一小節的 `Z`、`X` 或全休止符換成符合該小節拍號的休止，保留倚音、和弦名稱與記號。 */
@@ -327,6 +347,7 @@ function parseVoiceTimeline(
 		barLeft: nextBarLeft,
 		barRight: 'normal',
 		volta: pendingVolta,
+		dynamics: [],
 	});
 
 	let current = makeFreshMeasure();
@@ -455,6 +476,13 @@ function parseVoiceTimeline(
 			? [...new Set(el.decoration.filter((d) => supportedDecs.has(d)))]
 			: [];
 
+		// 力度記在其後音符的索引上，與匯出時的 `at` 對應
+		if (Array.isArray(el.decoration)) {
+			for (const d of el.decoration) {
+				if (ABC_DYNAMIC_DECORATIONS.has(d)) current.dynamics.push({ at: current.events.length, text: d });
+			}
+		}
+
 		current.events.push(
 			createNoteEvent({
 				type: isRest || pitches.length === 0 ? 'rest' : 'note',
@@ -516,7 +544,10 @@ function mergeVoices(voices: MeasureAccum[][], globalMeasures: GlobalMeasure[]):
 		let idx = 0;
 		for (const m of voice) {
 			const span = restLength(m);
-			if (span === 1) setVoice(idx, vIdx, fitWholeMeasureRest(m, globalMeasures[idx]!));
+			if (span === 1) {
+				setVoice(idx, vIdx, fitWholeMeasureRest(m, globalMeasures[idx]!));
+				if (vIdx === 0) measures[idx]!.dynamics = m.dynamics.map(({ at, text }) => ({ at, text }));
+			}
 			for (let i = idx; span > 1 && i < idx + span; i++) {
 				setVoice(i, vIdx, fullMeasureRests(globalMeasures[i]!));
 				rests.set(i, i === idx);

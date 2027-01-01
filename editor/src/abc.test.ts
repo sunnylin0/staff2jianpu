@@ -1211,3 +1211,106 @@ describe('分部子名稱 sname 的邊界', () => {
 		expect(project.parts[0]!.subName).toBeUndefined();
 	});
 });
+
+describe('ABC 匯出力度標記', () => {
+	it('力度寫在對應音符前；無對應音符者寫在小節開頭；不在白名單的力度略過', () => {
+		const gm: GlobalMeasure = {
+			no: 1,
+			time: [4, 4],
+			key: 0,
+			tempo: { beat: '4', bpm: 80 },
+			barLeft: 'normal',
+			barRight: 'final',
+			volta: null,
+			section: null,
+		};
+		const pm: PartMeasure = {
+			no: 1,
+			multiRest: null,
+			voices: [
+				{
+					events: [
+						evNote('C', 4, 0, '4'),
+						evNote('D', 4, 0, '4'),
+						evNote('E', 4, 0, '4'),
+						evNote('F', 4, 0, '4'),
+					],
+				},
+			],
+			dynamics: [
+				{ at: 0, text: 'p' },
+				{ at: 2, text: 'ff' },
+				{ at: 9, text: 'mp' },
+				{ at: 1, text: 'xyz' },
+			],
+			texts: [],
+		};
+		const abc = projectToFullAbc(makeProject([gm], [pm]));
+		expect(abc).toMatch(/!p!!mp!C2/);
+		expect(abc).toMatch(/!ff!E2/);
+		expect(abc).not.toContain('xyz');
+	});
+
+	it('數小節休止的力度寫在休止前', () => {
+		const gmOf = (no: number): GlobalMeasure => ({
+			no,
+			time: [4, 4],
+			key: 0,
+			tempo: no === 1 ? { beat: '4', bpm: 80 } : null,
+			barLeft: 'normal',
+			barRight: no === 3 ? 'final' : 'normal',
+			volta: null,
+			section: null,
+		});
+		const pm: PartMeasure = {
+			no: 1,
+			multiRest: 3,
+			voices: [{ events: [] }],
+			dynamics: [{ at: 0, text: 'f' }],
+			texts: [],
+		};
+		const abc = projectToFullAbc(makeProject([gmOf(1), gmOf(2), gmOf(3)], [pm]));
+		expect(abc).toContain('!f!Z3');
+	});
+});
+
+describe('ABC 力度往返匯入', () => {
+	it('匯出的力度匯入後仍在對應的音符前', async () => {
+		const gm: GlobalMeasure = {
+			no: 1,
+			time: [4, 4],
+			key: 0,
+			tempo: { beat: '4', bpm: 80 },
+			barLeft: 'normal',
+			barRight: 'final',
+			volta: null,
+			section: null,
+		};
+		const pm: PartMeasure = {
+			no: 1,
+			multiRest: null,
+			voices: [
+				{
+					events: [
+						evNote('C', 4, 0, '4'),
+						evNote('D', 4, 0, '4'),
+						evNote('E', 4, 0, '4'),
+						evNote('F', 4, 0, '4'),
+					],
+				},
+			],
+			dynamics: [
+				{ at: 0, text: 'p' },
+				{ at: 2, text: 'ff' },
+			],
+			texts: [],
+		};
+		const abc = projectToFullAbc(makeProject([gm], [pm]));
+		const project = await abcToProject(abc);
+		const dyn = project.parts[0]!.measures[0]!.dynamics.map(({ at, text }) => ({ at, text }));
+		expect(dyn).toEqual([
+			{ at: 0, text: 'p' },
+			{ at: 2, text: 'ff' },
+		]);
+	});
+});

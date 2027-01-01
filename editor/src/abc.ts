@@ -293,6 +293,45 @@ function collectNonRestLyrics(
 	lyricColumns.push(colMap);
 }
 
+/** ABC 可輸出的力度標記（對應 ABC 的 `!p!` 等裝飾語法）；與 MusicXML 的力度集合一致。 */
+const ABC_DYNAMICS = new Set([
+	'pppp',
+	'ppp',
+	'pp',
+	'p',
+	'mp',
+	'mf',
+	'f',
+	'ff',
+	'fff',
+	'ffff',
+	'fp',
+	'sf',
+	'sfz',
+	'sffz',
+]);
+
+/**
+ * 取出 `[from, to)` 範圍內要寫出的力度；`from` 為 0 時，沒有對應音符者（如數小節休止）一併寫在小節開頭。
+ *
+ * @param dynamics 小節的力度（`at` 為第一聲部音符索引）
+ * @param eventCount 第一聲部音符數
+ */
+function dynamicMarks(
+	dynamics: PartMeasure['dynamics'],
+	from: number,
+	to: number,
+	eventCount: number,
+): string {
+	return dynamics
+		.filter(({ at, text }) => {
+			if (!ABC_DYNAMICS.has(text.trim())) return false;
+			return (at >= from && at < to) || (from === 0 && at >= eventCount);
+		})
+		.map(({ text }) => `!${text.trim()}!`)
+		.join('');
+}
+
 function emitMeasureEvents(
 	events: NoteEvent[],
 	gm: GlobalMeasure,
@@ -300,10 +339,11 @@ function emitMeasureEvents(
 	activeKey: number,
 	lyricColumns: Array<Map<number, string>>,
 	versesInChunk: Set<number>,
+	dynamics: PartMeasure['dynamics'],
 ): string {
 	if (events.length === 0) {
 		const barLen = ratioToAbcLength(gm.time[0] * 8, gm.time[1]) || '1';
-		return `${voiceIdx === 0 ? 'z' : 'x'}${barLen}`;
+		return `${dynamicMarks(dynamics, 0, 0, 0)}${voiceIdx === 0 ? 'z' : 'x'}${barLen}`;
 	}
 
 	const keyAlters = keyAlter(activeKey);
@@ -315,6 +355,7 @@ function emitMeasureEvents(
 	while (idx < events.length) {
 		const ev = events[idx]!;
 		if (ev.grace) {
+			const graceStart = idx;
 			let graceBody = '';
 			while (idx < events.length && events[idx]!.grace) {
 				const { pitches } = events[idx]!;
@@ -322,7 +363,7 @@ function emitMeasureEvents(
 				graceBody += pitches.length > 1 ? `[${notes}]` : notes;
 				idx += 1;
 			}
-			out += `{${graceBody}} `;
+			out += `${dynamicMarks(dynamics, graceStart, idx, events.length)}{${graceBody}} `;
 			continue;
 		}
 
@@ -333,6 +374,7 @@ function emitMeasureEvents(
 		prefix += formatChordNamePrefix(ev);
 		if (ev.type === 'rest') prefix += formatRestAnnotation(ev);
 
+		out += dynamicMarks(dynamics, idx, idx + 1, events.length);
 		out += prefix;
 		out += formatEventToken(ev, measureAlters, keyAlters);
 
@@ -399,8 +441,10 @@ function renderVoiceChunk(
 			lineStr += ' ';
 		}
 
+		// 力度只由第一聲部輸出，與 MusicXML 一致
+		const measureDynamics = voiceIdx === 0 ? pm.dynamics : [];
 		if (isMultiRest(pm)) {
-			lineStr += `Z${restLength(pm)}`;
+			lineStr += `${dynamicMarks(measureDynamics, 0, 0, 0)}Z${restLength(pm)}`;
 		} else {
 			lineStr += emitMeasureEvents(
 				pm.voices[voiceIdx]?.events ?? [],
@@ -409,6 +453,7 @@ function renderVoiceChunk(
 				vState.activeKey,
 				lyricColumns,
 				versesInChunk,
+				measureDynamics,
 			);
 		}
 
