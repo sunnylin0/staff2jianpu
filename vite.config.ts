@@ -1,6 +1,10 @@
 /// <reference types="vitest/config" />
 import { createLogger, defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import pkg from './package.json' with { type: 'json' };
+
+// 版本號唯一來源為 package.json 的 version，index.html 的 %APP_VERSION% 於建置時代入
+const appVersion = pkg.version;
 
 // 未啟動 server.py 時，/api 代理的 ECONNREFUSED 不必每次請求都印出；前端會自動切換為純靜態模式
 const logger = createLogger();
@@ -15,6 +19,11 @@ export default defineConfig({
 	base: './',
 	customLogger: logger,
 	plugins: [
+		// 將 index.html 的 %APP_VERSION% 換成 package.json 的版本號
+		{
+			name: 'app-version-html',
+			transformIndexHtml: (html: string) => html.replaceAll('%APP_VERSION%', appVersion),
+		},
 		// PWA：manifest、圖示與離線預快取（含 MuPDF WASM 與 Iansui 字型）。更新採提示模式，由使用者決定何時重新整理
 		VitePWA({
 			registerType: 'prompt',
