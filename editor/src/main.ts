@@ -1071,6 +1071,11 @@ window.setInterval(() => {
 	void autosaveDraft();
 }, DRAFT_INTERVAL_MS);
 
+// 切到其他 App（頁面隱藏）時立即寫入草稿，避免平板被回收後最多 60 秒的編輯遺失
+document.addEventListener('visibilitychange', () => {
+	if (document.visibilityState === 'hidden') void autosaveDraft();
+});
+
 /**
  * 統一管理確認型 `<dialog>` 的顯示、送出取值、取消／Esc 關閉與事件監聽器清理。
  *
@@ -1189,12 +1194,43 @@ async function promptSkeletonDiffDialog(filename: string, report: SkeletonDiffRe
 	return confirmed === true;
 }
 
+/**
+ * 平板版匯入：自動存成新專案並開啟；若已有同名專案，先詢問是否仍要匯入。
+ * 回傳是否已匯入（取消或已過期則為 false）。
+ */
+async function importAsBrowserProject(
+	project: JianpuProject,
+	label: string,
+	token: number,
+): Promise<boolean> {
+	const title = project.meta.title?.trim() || '未命名專案';
+	const existing = await browserStore.list();
+	if (token !== loadSeq) return false;
+	if (existing.some((item) => item.title.trim() === title)) {
+		const proceed = window.confirm(`已有同名專案「${title}」。\n仍要匯入並另存為新專案嗎？`);
+		if (!proceed || token !== loadSeq) {
+			statusInfo.textContent = `已取消匯入：${title}`;
+			return false;
+		}
+	}
+	const key = await browserStore.create(project);
+	draftRecovery.markSaved(project);
+	applyLoadedProject(project, label, key);
+	await fillProjectSelectFrom(key);
+	statusInfo.textContent = withBackupReminder(`已匯入並儲存：${title}`);
+	return true;
+}
+
 async function importLocalScoreFile(file: File, label = `本機匯入（${file.name}）`): Promise<void> {
 	const token = ++loadSeq;
 	try {
 		const parsed = await parseScoreFileToProject(file);
 		if (!parsed || token !== loadSeq) return;
-		applyLoadedProject(parsed.project, label, '');
+		if (storeKind === 'browser') {
+			if (!(await importAsBrowserProject(parsed.project, label, token))) return;
+		} else {
+			applyLoadedProject(parsed.project, label, '');
+		}
 		if (parsed.warning) {
 			statusInfo.textContent = `${statusInfo.textContent}（${parsed.warning}）`;
 		}
